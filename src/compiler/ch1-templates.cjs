@@ -15,6 +15,7 @@ const {
 } = require('../config/schema.cjs');
 const { minifySingleSource } = require('./js-string-pool.cjs');
 const { buildCompactMediaRefreshSource } = require('./compact-media-hook.cjs');
+const { buildOriginalMediaRefreshSource } = require('./original-media-hook.cjs');
 
 // Channel 1 自身实际消费的最小运行时 key 集（Home Studio / Omni / InlineDiff 各自通道内自带所需词条，无需打入 Ch1 bootCfg）
 const CH1_RUNTIME_UI_KEYS = Object.freeze([
@@ -181,6 +182,7 @@ function createCh1Templates({
         if (cfg.__pmAuto) T(() => (W.__agDomBus || G.__agDomBus)?.resolveAutoBootPerfMode?.(cfg, W));
         if (api.refreshConfig(cfg) === false) return { refreshed: true, skippedStale: true, version: api.version };
         __AG_REF_COMPACT_MEDIA__
+        __AG_REF_ORIGINAL_MEDIA__
         const e = api.getState?.()?.cfg || cfg, de = D.documentElement;
         const qa = (s) => D.querySelectorAll?.(s) || [];
         const rm = (s) => qa(s).forEach((n) => n.remove?.());
@@ -255,7 +257,8 @@ function createCh1Templates({
       .replace('__AG_REF_CFG__', () => JSON.stringify(bootCfg))
       .replace('__AG_REF_VER__', () => JSON.stringify(pluginVersion))
       .replace('__AG_REF_HASH__', () => JSON.stringify(codeHash))
-      .replace('__AG_REF_COMPACT_MEDIA__', () => buildCompactMediaRefreshSource(rootDir, config));
+      .replace('__AG_REF_COMPACT_MEDIA__', () => buildCompactMediaRefreshSource(rootDir, config))
+      .replace('__AG_REF_ORIGINAL_MEDIA__', () => buildOriginalMediaRefreshSource(rootDir, config));
   }
 
   function getInjectWrapperTemplate() {

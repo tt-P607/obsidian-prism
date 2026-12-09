@@ -8,6 +8,7 @@ import {
   INLINE_DIFF_BINDING,
   SIDEBAR_BINDING,
   PRISM_DOCK_BINDING,
+  MEDIA_ORIGIN_BINDING,
   isEligibleTarget,
 } from './constants.mjs';
 import {
@@ -475,6 +476,7 @@ export class SessionRegistry {
       });
 
       const liveCdp = this._deps.getCdp();
+      const mediaOriginEnabled = Boolean(liveCdp?.readConfig?.()?.originalMediaPaths === true);
       const omniEnabled = Boolean(this._deps.isOmniEnabled?.());
       const sidebarEnabled = Boolean(this._deps.isSidebarStudioEnabled?.());
       const inlineDiffEnabled = this._deps.isInlineDiffEnabled ? Boolean(this._deps.isInlineDiffEnabled()) : true;
@@ -499,6 +501,7 @@ export class SessionRegistry {
         addUniqueBinding(USAGE_BINDING),
         inlineDiffEnabled ? addUniqueBinding(INLINE_DIFF_BINDING) : null,
         addUniqueBinding(PRISM_DOCK_BINDING),
+        mediaOriginEnabled ? addUniqueBinding(MEDIA_ORIGIN_BINDING) : null,
         omniEnabled ? addUniqueBinding(OMNI_BINDING) : null,
         sidebarEnabled ? addUniqueBinding(SIDEBAR_BINDING) : null,
       ].filter(Boolean);
@@ -506,6 +509,7 @@ export class SessionRegistry {
       entry.thoughtBindingAdded = true;
       if (inlineDiffEnabled) entry.inlineDiffBindingAdded = true;
       entry.prismDockBindingAdded = true;
+      if (mediaOriginEnabled) entry.mediaOriginBindingAdded = true;
       if (omniEnabled) entry.omniBindingAdded = true;
       if (sidebarEnabled) entry.sidebarBindingAdded = true;
 

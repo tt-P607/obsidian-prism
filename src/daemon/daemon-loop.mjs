@@ -13,6 +13,7 @@ import { evalFireAndForgetSafe } from './channel-sync-engine.mjs';
 import { isAutomatedTestRuntime } from './pid-lock.mjs';
 import { cleanupAllSceneWindows } from './wallpaper-scene-ledger.mjs';
 import { DEFAULT_COMPILE_CACHE_CLEANUP_DELAY_MS, resolveDefaultCompileCacheDir, scheduleCompileCacheMaintenance } from './compile-cache-guard.mjs';
+import { scheduleMediaOriginMaintenance } from './media-origin-store.mjs';
 
 const require = createRequire(import.meta.url);
 const runInBgRecovery = require('../platform/run-in-bg-recovery.cjs');
@@ -63,6 +64,7 @@ export class DaemonLoop {
       logger = null, pidLock = null, relaunchGuard = null, sessionRegistry = null,
       channelOrchestrator = null, telemetrySubsystem = null, updateStorageSubsystem = null,
       enableCompileCacheGuard = !isAutomatedTestRuntime(), compileCacheDir = '',
+      enableMediaOriginCleanup = !isAutomatedTestRuntime(),
       compileCacheAllowedBaseDir = '', compileCacheCleanupDelayMs = DEFAULT_COMPILE_CACHE_CLEANUP_DELAY_MS,
     } = opts;
     Object.assign(this, {
@@ -77,10 +79,12 @@ export class DaemonLoop {
       _portWatchers: [], _portRetryTimers: new Set(),
       _reloadTimer: null, _aiReloadTimer: null, _scheduleAiReload: null, _pendingTick: false,
       _enableCompileCacheGuard: Boolean(enableCompileCacheGuard),
+      _enableMediaOriginCleanup: Boolean(enableMediaOriginCleanup),
       _compileCacheDir: trimNonEmpty(compileCacheDir),
       _compileCacheAllowedBaseDir: trimNonEmpty(compileCacheAllowedBaseDir),
       _compileCacheCleanupDelayMs: Math.max(0, Number(compileCacheCleanupDelayMs) || 0),
       _compileCacheMaint: null,
+      _mediaOriginMaint: null,
     });
     for (const k of INVOKE_HOOKS) this[`_invoke${k}`] = opts[`invoke${k}`] ?? null;
     this._resetLegacyWatchState();
@@ -615,6 +619,14 @@ export class DaemonLoop {
         log: (m) => this.log(m),
       });
     }
+    if (this._enableMediaOriginCleanup) {
+      this._mediaOriginMaint?.cancel?.();
+      this._mediaOriginMaint = scheduleMediaOriginMaintenance({
+        getConfig: () => this._getCdp?.()?.readConfig?.() || null,
+        isRunning: () => this.running,
+        log: (m) => this.log(m),
+      });
+    }
   }
 
   async stop(cleanPageDom = false, _testOverrides = null) {
@@ -629,6 +641,8 @@ export class DaemonLoop {
     this.running = false;
     this._compileCacheMaint?.cancel?.();
     this._compileCacheMaint = null;
+    this._mediaOriginMaint?.cancel?.();
+    this._mediaOriginMaint = null;
     upd.stopTimers();
     this._clearTimer('timer');
     this._clearTimer('_reloadTimer');

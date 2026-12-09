@@ -4,6 +4,7 @@ import {
   THOUGHT_BINDING, SIDEBAR_BINDING, INLINE_DIFF_BINDING,
   WALLPAPER_BINDING, SUGGESTER_BINDING, PROMPT_ENHANCER_BINDING, COMPOSER_DRAFTS_BINDING, PARTITIONS_BINDING, PRISM_DOCK_BINDING,
 } from './constants.mjs';
+import { syncMediaOriginBinding } from './media-origin-rpc.mjs';
 import {
   ENTRY_FSM_STATES, ensureEntryFsm, transitionEntryState, recordEntryCh1Outcome,
   resetAllChannelCircuits, recordChannelSuccess, recordChannelSkipped, recordChannelOff,
@@ -333,6 +334,7 @@ export async function teardownAllEntryChannelScripts(
 
   if (removeBindings) {
     for (const id of TEARDOWN_BINDING_CHANNELS) await removeChannelBinding(orch, entry, id);
+    await syncMediaOriginBinding(entry, false);
   }
 }
 
@@ -671,6 +673,7 @@ export async function runBroadcastConfigRefresh(orch) {
             if (hostI18nOffNow && !entry.session.closed) isoPauseRes = await orch.swarmManager.syncIsolatedHostI18n(entry, true);
             if (abortIfStale()) return;
 
+            await syncMediaOriginBinding(entry, currentCfg?.originalMediaPaths === true);
             const refreshExpr = canFastRefresh && entryAck > 0 ? cdp.buildConfigRefreshExpression(null, { __ackEpoch: entryAck }) : baseRefreshExpr;
             let refreshedFast = false;
             let skippedStale = false;

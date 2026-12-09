@@ -21,6 +21,7 @@ const {
 } = require('./cache-validate.cjs');
 const { createBundleCacheIo } = require('./bundle-cache-io.cjs');
 const { wrapCompactMediaInject } = require('./compact-media-hook.cjs');
+const { wrapOriginalMediaInject } = require('./original-media-hook.cjs');
 
 function createInitialBundleCacheStats() {
   const channelHitsByName = {};
@@ -526,7 +527,7 @@ function createBundleCache({
             },
             deferredExpr: expr,
           };
-          return wrapCompactMediaInject(rootDir, config, expr);
+          return wrapOriginalMediaInject(rootDir, config, wrapCompactMediaInject(rootDir, config, expr));
         }
       } catch {}
     }
@@ -572,7 +573,7 @@ function createBundleCache({
               };
             } catch {}
           }
-          return wrapCompactMediaInject(rootDir, config, lookup.expr);
+          return wrapOriginalMediaInject(rootDir, config, wrapCompactMediaInject(rootDir, config, lookup.expr));
         }
         if (!sourceHash) sourceHash = ensureSourceHash();
         if (!configHash) configHash = ensureConfigHash();
@@ -684,7 +685,7 @@ function createBundleCache({
       }
     }
 
-    return wrapCompactMediaInject(rootDir, config, expr);
+    return wrapOriginalMediaInject(rootDir, config, wrapCompactMediaInject(rootDir, config, expr));
   }
 
   return {

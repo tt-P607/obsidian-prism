@@ -6,6 +6,7 @@ import {
   METRICS_BINDING, REPO_BINDING, THOUGHT_BINDING, USAGE_BINDING, INLINE_DIFF_BINDING,
   SIDEBAR_BINDING, WALLPAPER_BINDING, SUGGESTER_BINDING, PROMPT_ENHANCER_BINDING, COMPOSER_DRAFTS_BINDING, PARTITIONS_BINDING, PRISM_DOCK_BINDING,
   WALLPAPER_MAX_PAYLOAD_BYTES, WALLPAPER_ALLOWED_ACTIONS, SUGGESTER_MAX_PAYLOAD_BYTES, SUGGESTER_ALLOWED_ACTIONS,
+  MEDIA_ORIGIN_BINDING,
 } from './constants.mjs';
 import { serializeJsonForEval, formatJsonArgForEval } from './fs-atomic.mjs';
 import { isAutomatedTestRuntime } from './pid-lock.mjs';
@@ -18,6 +19,7 @@ import { handlePromptEnhancerBinding } from './prompt-enhancer-rpc.mjs';
 import { handleComposerDraftsBinding } from './composer-drafts-rpc.mjs';
 import { createPrismDockDispatcher } from './rpc-dock-dispatch.mjs';
 import { handlePrismDockBinding, REFRESH_DOCK_AI, refreshLlmCacheFromLegacy } from './prism-dock-rpc.mjs';
+import { handleMediaOriginBinding } from './media-origin-rpc.mjs';
 
 const require = createRequire(import.meta.url);
 const { applyLegacyMascotTogglePatch } = require('../config/schema.cjs');
@@ -574,6 +576,7 @@ const dispatchProjectPartitionsBinding = (rpc, entry, payload, ctxId) => handleP
 const dispatchPromptEnhancerBinding = (rpc, entry, payload, ctxId) => handlePromptEnhancerBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
 const dispatchComposerDraftsBinding = (rpc, entry, payload, ctxId) => handleComposerDraftsBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
 const dispatchPrismDockBinding = createPrismDockDispatcher(handlePrismDockBinding, PARTITIONS_RPC_HELPERS);
+const dispatchMediaOriginBinding = (rpc, entry, payload, ctxId) => handleMediaOriginBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
 
 const STATIC_BINDING_TABLE = Object.freeze({
   [REPO_BINDING]: handleRepoBinding, [METRICS_BINDING]: handleMetricsBinding, [THOUGHT_BINDING]: handleThoughtBinding,
@@ -582,6 +585,7 @@ const STATIC_BINDING_TABLE = Object.freeze({
   [PROMPT_ENHANCER_BINDING]: dispatchPromptEnhancerBinding, [PARTITIONS_BINDING]: dispatchProjectPartitionsBinding,
   [COMPOSER_DRAFTS_BINDING]: dispatchComposerDraftsBinding,
   [PRISM_DOCK_BINDING]: dispatchPrismDockBinding,
+  [MEDIA_ORIGIN_BINDING]: dispatchMediaOriginBinding,
 });
 
 export class RpcDispatcher {
