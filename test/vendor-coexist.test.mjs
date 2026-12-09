@@ -2685,6 +2685,7 @@ test('Battle 5: pulse-dashboard metrics.mjs BigInt/cadence drift guards & store.
         clientModelConfigs: [
           { label: 'Gemini 4 Carbon', modelOrAlias: { model: 'gemini-4-carbon' }, quotaInfo: { remainingFraction: 0.8, resetTime: isoFuture } },
           { label: 'Gemini 4 Flash', modelOrAlias: { model: 'gemini-4-flash' }, quotaInfo: { remainingFraction: 0.65, resetTime: isoFuture } },
+          { label: 'Orchestrator (Neon)', modelOrAlias: { model: 'orchestrator-neon' }, quotaInfo: { remainingFraction: 0.72, resetTime: isoFuture } },
           { label: 'Claude Opus 4.6', modelOrAlias: { model: 'claude-opus-4-6' }, quotaInfo: { remainingFraction: 0.42, resetTime: isoFuture } },
         ],
       },

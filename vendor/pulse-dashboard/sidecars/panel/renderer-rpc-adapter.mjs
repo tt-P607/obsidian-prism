@@ -649,7 +649,61 @@ if (params.method === 'GetAllCascadeTrajectories' && params.signalsOnly) {
   };
 }
 let ls = findLs(false);
-if (!ls) return { ok: false, error: 'renderer_ls_unavailable' };
+const projectQuotaSummary = (r) => {
+  const root = (r && r.response) || r || {};
+  const groups = Array.isArray(root.groups) ? root.groups.map((grp) => ({
+    displayName: grp && grp.displayName,
+    description: grp && grp.description,
+    buckets: Array.isArray(grp && grp.buckets) ? grp.buckets.map((b) => ({
+      bucketId: b && b.bucketId,
+      displayName: b && b.displayName,
+      description: b && b.description,
+      window: b && b.window,
+      disabled: Boolean(b && b.disabled),
+      remaining: b && b.remaining ? { case: b.remaining.case, value: b.remaining.value !== undefined ? numVal(b.remaining.value) : undefined } : undefined,
+      remainingFraction: b && b.remainingFraction,
+      remainingAmount: b && b.remainingAmount !== undefined ? numStr(b.remainingAmount) : undefined,
+      resetTime: ts(b && b.resetTime),
+    })) : [],
+  })) : [];
+  return { ok: true, data: { response: { groups } } };
+};
+const fetchQuotaSummaryFallback = async (forceRefresh) => {
+  if (!g || typeof g.fetch !== 'function') return null;
+  const loc = g.location;
+  if (!loc || !/^(?:http|https):$/i.test(String(loc.protocol || '')) || !/^(?:127\.0\.0\.1|localhost|\[::1\])$/i.test(String(loc.hostname || ''))) {
+    return null;
+  }
+  let csrf = '';
+  try {
+    csrf = String(g.sessionStorage?.getItem?.('agy_session_csrf_token') || g.localStorage?.getItem?.('agy_session_csrf_token') || '').trim();
+  } catch {}
+  if (!csrf) return null;
+  const reqJson = JSON.stringify(forceRefresh ? { forceRefresh: true } : {});
+  const resp = await g.fetch('/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', 'x-codeium-csrf-token': csrf },
+    body: reqJson,
+  });
+  if (!resp || !resp.ok) return null;
+  const payload = await resp.json().catch(() => null);
+  return payload && typeof payload === 'object' ? projectQuotaSummary(payload) : null;
+};
+if (!ls) {
+  if (params.method === 'RetrieveUserQuotaSummary') {
+    try {
+      const cc = g?.core?.cloudCodeService;
+      if (cc && typeof cc.retrieveUserQuotaSummary === 'function') {
+        const r = await cc.retrieveUserQuotaSummary(Boolean(params.forceRefresh));
+        if (r && typeof r === 'object') return projectQuotaSummary(r);
+      }
+      const viaFetch = await fetchQuotaSummaryFallback(Boolean(params.forceRefresh));
+      if (viaFetch) return viaFetch;
+    } catch {}
+  }
+  return { ok: false, error: 'renderer_ls_unavailable' };
+}
 if (params.method === 'Probe') return { ok: true, data: { available: true } };
 const execWithLs = async (activeLs, retry = false) => {
   if (params.method === 'GetUserStatus') {
@@ -675,24 +729,19 @@ const execWithLs = async (activeLs, retry = false) => {
     };
   }
   if (params.method === 'RetrieveUserQuotaSummary') {
-    const r = await activeLs.retrieveUserQuotaSummary(!retry && params.forceRefresh ? { forceRefresh: true } : {});
-    const root = (r && r.response) || r || {};
-    const groups = Array.isArray(root.groups) ? root.groups.map((g) => ({
-      displayName: g && g.displayName,
-      description: g && g.description,
-      buckets: Array.isArray(g && g.buckets) ? g.buckets.map((b) => ({
-        bucketId: b && b.bucketId,
-        displayName: b && b.displayName,
-        description: b && b.description,
-        window: b && b.window,
-        disabled: Boolean(b && b.disabled),
-        remaining: b && b.remaining ? { case: b.remaining.case, value: b.remaining.value !== undefined ? numVal(b.remaining.value) : undefined } : undefined,
-        remainingFraction: b && b.remainingFraction,
-        remainingAmount: b && b.remainingAmount !== undefined ? numStr(b.remainingAmount) : undefined,
-        resetTime: ts(b && b.resetTime),
-      })) : [],
-    })) : [];
-    return { ok: true, data: { response: { groups } } };
+    const reqBody = !retry && params.forceRefresh ? { forceRefresh: true } : {};
+    if (typeof activeLs.retrieveUserQuotaSummary === 'function') {
+      return projectQuotaSummary(await activeLs.retrieveUserQuotaSummary(reqBody));
+    }
+    if (usedCache && !retry) return { ok: false, error: 'renderer_quota_method_missing' };
+    const cc = g?.core?.cloudCodeService;
+    if (cc && typeof cc.retrieveUserQuotaSummary === 'function') {
+      const r = await cc.retrieveUserQuotaSummary(Boolean(reqBody.forceRefresh));
+      if (r && typeof r === 'object') return projectQuotaSummary(r);
+    }
+    const viaFetch = await fetchQuotaSummaryFallback(Boolean(reqBody.forceRefresh));
+    if (viaFetch) return viaFetch;
+    throw new Error('activeLs.retrieveUserQuotaSummary is not a function');
   }
   if (params.method === 'GetAllCascadeTrajectories') {
     const maxEntries = Number.isInteger(params.maxEntries) && params.maxEntries >= 1 && params.maxEntries <= 4096 ? params.maxEntries : 1024;
@@ -1014,10 +1063,11 @@ const execWithLs = async (activeLs, retry = false) => {
 };
 try {
   const firstRes = await execWithLs(ls);
-  if (firstRes && !firstRes.ok && usedCache && firstRes.error === 'renderer_summaries_unavailable') {
+  if (firstRes && !firstRes.ok && usedCache && (firstRes.error === 'renderer_summaries_unavailable' || firstRes.error === 'renderer_quota_method_missing')) {
     clearCachedLs();
     const retryLs = findLs(true);
     if (retryLs && retryLs !== ls) return await execWithLs(retryLs, true);
+    if (firstRes.error === 'renderer_quota_method_missing') return await execWithLs(retryLs || ls, true);
   }
   return firstRes;
 } catch (err) {

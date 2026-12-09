@@ -616,6 +616,43 @@ test('v2.34.0 renderer-proxy perf: WeakRef LS cache, stale fallback rescan, in-f
   assert.equal((await vm.runInContext(buildRendererRpcExpression('RetrieveUserQuotaSummary', { forceRefresh: true }), sandbox)).ok, true);
   assert.deepEqual(forced, [true, undefined]);
 
+  // Antigravity v2.39.0: activeLs lacks retrieveUserQuotaSummary -> fall back to same-origin Connect fetch
+  delete ls1.retrieveUserQuotaSummary;
+  delete ls2.retrieveUserQuotaSummary;
+  const fetchCalls = [];
+  sandbox.location = { protocol: 'https:', hostname: '127.0.0.1' };
+  sandbox.sessionStorage = { getItem: (k) => (k === 'agy_session_csrf_token' ? 'tok-v239' : null) };
+  sandbox.fetch = async (url, init) => {
+    fetchCalls.push({ url, init });
+    return {
+      ok: true,
+      async json() {
+        return {
+          response: {
+            groups: [
+              {
+                displayName: 'Gemini Models',
+                buckets: [
+                  { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.28, resetTime: '2026-12-12T21:51:25Z' },
+                  { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.96, resetTime: '2026-12-09T00:51:25Z' },
+                ],
+              },
+            ],
+          },
+        };
+      },
+    };
+  };
+  const v239Quota = await vm.runInContext(buildRendererRpcExpression('RetrieveUserQuotaSummary', { forceRefresh: true }), sandbox);
+  assert.equal(v239Quota.ok, true);
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(fetchCalls[0].url, '/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary');
+  assert.equal(fetchCalls[0].init.headers['x-codeium-csrf-token'], 'tok-v239');
+  assert.equal(v239Quota.data.response.groups[0].buckets.length, 2);
+  delete sandbox.fetch;
+  delete sandbox.sessionStorage;
+  delete sandbox.location;
+
   let nowMs = 2_000_000;
   let trajCalls = 0;
   let releasePending = null;
