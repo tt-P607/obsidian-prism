@@ -1,0 +1,81 @@
+name: Sync Upstream
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Merge Upstream Into Main
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout fork main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+
+      - name: Fetch and merge upstream
+        id: merge
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote remove upstream 2>/dev/null || true
+          git remote add upstream https://github.com/RMvdesi/obsidian-prism.git
+          git fetch upstream main --tags
+
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "synced=false" >> "$GITHUB_OUTPUT"
+            echo "Already up to date with upstream/main."
+            exit 0
+          fi
+
+          if ! git merge --no-edit upstream/main; then
+            {
+              echo "### Upstream sync paused due to merge conflict"
+              echo "Conflicting files:"
+              git diff --name-only --diff-filter=U || true
+            } >> "$GITHUB_STEP_SUMMARY"
+            git merge --abort || true
+            exit 1
+          fi
+
+          echo "synced=true" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js 22
+        if: steps.merge.outputs.synced == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Run gates, version check, and custom smoke tests
+        if: steps.merge.outputs.synced == 'true'
+        shell: bash
+        run: |
+          npm run test:gates
+          npm run version:check
+          node --test test/compact-media-budget.test.mjs test/v234-compat.test.mjs test/vendor-coexist.test.mjs
+
+      - name: Push synced main
+        if: steps.merge.outputs.synced == 'true'
+        shell: bash
+        run: |
+          if ! git push origin HEAD:refs/heads/main; then
+            {
+              echo "### Push failed"
+              echo "If upstream changed files under .github/workflows/, add a PAT with workflow scope as secret UPSTREAM_SYNC_TOKEN or run one manual sync."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
