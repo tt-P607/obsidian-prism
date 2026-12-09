@@ -20,6 +20,7 @@ const {
   extractValidChannelsMap,
 } = require('./cache-validate.cjs');
 const { createBundleCacheIo } = require('./bundle-cache-io.cjs');
+const { wrapCompactMediaInject } = require('./compact-media-hook.cjs');
 
 function createInitialBundleCacheStats() {
   const channelHitsByName = {};
@@ -525,7 +526,7 @@ function createBundleCache({
             },
             deferredExpr: expr,
           };
-          return expr;
+          return wrapCompactMediaInject(rootDir, config, expr);
         }
       } catch {}
     }
@@ -571,7 +572,7 @@ function createBundleCache({
               };
             } catch {}
           }
-          return lookup.expr;
+          return wrapCompactMediaInject(rootDir, config, lookup.expr);
         }
         if (!sourceHash) sourceHash = ensureSourceHash();
         if (!configHash) configHash = ensureConfigHash();
@@ -683,7 +684,7 @@ function createBundleCache({
       }
     }
 
-    return expr;
+    return wrapCompactMediaInject(rootDir, config, expr);
   }
 
   return {
