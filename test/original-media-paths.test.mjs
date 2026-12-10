@@ -374,8 +374,75 @@ test('Ch1 inject, configRefresh budget, SYNC_ROOT_FILES, and teardown integrate 
   ctx.top = ctx;
   ctx.globalThis = ctx;
 
-  // Verify the complete combined inject bundle compiles without syntax errors
-  new vm.Script(enabledExpr);
+  // Verify the complete combined inject bundle compiles and keeps hooks alive even when ui-runtime drains __agCsCleanups on cold boot
+  const coldRoot = {
+    getAttribute() { return null; },
+    hasAttribute() { return false; },
+    setAttribute() {},
+    removeAttribute() {},
+    attributes: [],
+    style: { removeProperty() {}, setProperty() {} },
+    classList: { contains() { return false; }, add() {}, remove() {} },
+  };
+  const coldEl = () => ({
+    ...coldRoot,
+    style: { removeProperty() {}, setProperty() {}, textContent: '' },
+    appendChild() {},
+    remove() {},
+    querySelectorAll() { return []; },
+    addEventListener() {},
+    removeEventListener() {},
+  });
+  const coldCtx = {
+    ...win,
+    setInterval() { return 1; },
+    clearInterval() {},
+    performance: { now: () => 0 },
+    MutationObserver: class { observe() {} disconnect() {} },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    CSS: undefined,
+    localStorage: undefined,
+    navigator: { userAgent: 'Mozilla/5.0', language: 'zh-CN', languages: ['zh-CN'] },
+    location: { href: ORIGIN, origin: ORIGIN, protocol: 'https:', hostname: '127.0.0.1' },
+    document: {
+      readyState: 'complete',
+      title: 'Antigravity',
+      documentElement: coldRoot,
+      head: coldEl(),
+      body: { ...coldEl(), classList: { contains(c) { return c === 'agy-shell'; }, remove() {} } },
+      getElementById() { return null; },
+      querySelector(sel) { return sel.includes('.agy-shell') ? {} : null; },
+      querySelectorAll() { return []; },
+      createElement: coldEl,
+      addEventListener() {},
+      removeEventListener() {},
+    },
+    requestAnimationFrame() { return 0; },
+    cancelAnimationFrame() {},
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+  };
+  coldCtx.window = coldCtx;
+  coldCtx.top = coldCtx;
+  coldCtx.globalThis = coldCtx;
+  const bothExpr = cdp.buildInjectExpression(
+    { ...cdp.DEFAULT_CONFIG, compactMediaBudget: true, originalMediaPaths: true },
+    { noDiskCache: true }
+  );
+  const coldRes = vm.runInNewContext(bothExpr, coldCtx);
+  assert.equal(coldRes.status, 'ok', `Cold boot Ch1 inject failed: ${coldRes?.status}`);
+  assert.equal(typeof coldCtx.__agPrismCompactMediaBudgetCleanup, 'function', 'compactMediaBudget hook must survive ui-runtime cold boot');
+  assert.equal(typeof coldCtx.__agPrismOriginalMediaPathsCleanup, 'function', 'originalMediaPaths hook must survive ui-runtime cold boot');
+  new coldCtx.WebSocket().send(makeRpcFrame(SEND, {
+    items: [{ text: 'cold' }],
+    media: [{ uri: 'C:\\cold\\a.png', description: 'a.png' }],
+    cascadeConfig: { checkpointConfig: { maxUserRequestMediaTokens: 500 } },
+  }));
+  const coldPayload = JSON.parse(sent.pop().data).payload;
+  assert.equal(coldPayload.cascadeConfig.checkpointConfig.maxUserRequestMediaTokens, 1);
+  assert.ok(coldPayload.items.some((it) => typeof it?.text === 'string' && it.text.includes('C:\\cold\\a.png')));
+  vm.runInNewContext(cdp.REMOVE_EXPRESSION, coldCtx);
+  assert.equal(coldCtx.__agPrismOriginalMediaPathsCleanup, undefined);
+
   // Boot the original-media prefix injected into Ch1, then test configRefresh & teardown
   const { buildOriginalMediaInjectSource } = require('../src/compiler/original-media-hook.cjs');
   const prefix = buildOriginalMediaInjectSource(path.resolve(import.meta.dirname, '..'), { originalMediaPaths: true });

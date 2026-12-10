@@ -452,6 +452,7 @@ function createCh1Templates({
           Q('[data-testid="prism-thought-ai-config"],[data-testid="prism-thought-general-config"],.ag-cs-ctx-menu,.ag-cs-ctx-toast,.ag-cs-inline-diff-box,.ag-cs-diff-ctx-menu,.ag-pp-hold-ring,.ag-pp-mini-keycap').forEach((n) => n.remove());
         });
         j('Repo,Thought,Usage,Omni', (x) => T(() => W['__agPrism' + x + 'Bridge']?.dispose?.()));
+        j('CompactMediaBudget,OriginalMediaPaths', (x) => T(() => (W['__agPrism' + x] || G['__agPrism' + x])?.uninstall?.(W)));
         [I, L, ...j('settings-v101,studio-v101,omni,inline-diff,periodic-stub,periodic-picker', (x) => 'ag-prism-' + x + '-css')].map((i) => T(() => g(i)?.remove()));
         [...j('CssMgr,PeriodicStub,PeriodicStubFactory,Thought,ThoughtSettingsUi,InlineDiff,InlineDiffFactory,InlineDiffResolve,Omni,ContextMenu', (x) => '__agPrism' + x), ...j('PeriodicPendingOpen,PeriodicFullLoaded,PeriodicStubHash,Prism,ClaudeStyle,B91', (x) => '__ag' + x)].map((k) => { delete W[k]; delete G[k]; });
         j(',Factory,Ui,Host', (x) => { const k = '__agPrismProjectPartitions' + x; delete W[k]; delete G[k]; });
@@ -497,6 +498,7 @@ function createCh1Templates({
           z ? (W.__agClaudeStyle = z) : W.__agClaudeStyle && (z = W.__agPrism = W.__agClaudeStyle);
           J(z);
           const c = (f(z?.getState) ? z.getState()?.cfg : null) || b;
+          j('CompactMediaBudget:compactMediaBudget,OriginalMediaPaths:originalMediaPaths', (s) => { const [m, k] = s.split(':'); T(() => (W['__agPrism' + m] || G['__agPrism' + m])?.sync?.(c?.[k] === true, W)); });
           T(() => M()?.sync?.());
           const x = W.__agPrismOmni;
           T(() => (c?.omniModule == 'off' ? x?.destroy?.() : x?.sync?.(c, W.__agPrismOmniServerMeta || null)));
