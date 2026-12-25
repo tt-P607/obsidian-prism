@@ -46,13 +46,13 @@ function isStepInProgress(status) {
   return /PENDING|RUNNING|GENERATING|WAITING|QUEUED/i.test(String(status));
 }
 
-function isStepFailedOrCanceled(status) {
+export function isStepFailedOrCanceled(status) {
   if (status === undefined || status === null) return false;
   if (typeof status === 'number' || typeof status === 'bigint') {
     const n = Number(status);
     return n === 4 || n === 5 || n === 6 || n === 7 || n === 12;
   }
-  return /INVALID|CLEARED|CANCEL|ERROR|INTERRUPT/i.test(String(status));
+  return /INVALID|CLEARED|CANCEL|ERROR|INTERRUPT|ABORT|FAIL|RATE_LIMIT|RESOURCE_EXHAUSTED/i.test(String(status));
 }
 
 export function extractCheckpointPayload(step) {
@@ -60,19 +60,20 @@ export function extractCheckpointPayload(step) {
   const typeStr = String(step.type || '');
   const stepCase = step.stepCase || step.step?.case || '';
   const hasCpObj = step.checkpoint && typeof step.checkpoint === 'object';
-  if (!/CHECKPOINT|COMPACT/i.test(typeStr) && stepCase !== 'checkpoint' && !hasCpObj) return null;
+  if (!/CHECKPOINT|COMPACT/i.test(typeStr) && typeStr !== 'CORTEX_STEP_TYPE_23' && Number(step.type) !== 23 && stepCase !== 'checkpoint' && !hasCpObj) return null;
   return (hasCpObj ? step.checkpoint : null) || (stepCase === 'checkpoint' && step.step?.value && typeof step.step.value === 'object' ? step.step.value : null) || {};
 }
 
 export function findPostChatCompaction(response, trajectory, steps, lastChatInfo, lastActiveAt) {
-  const totalSteps = Number(steps?.length) || 0;
+  const stepCount = Array.isArray(steps) ? steps.length : 0;
+  const totalSteps = Math.max(stepCount, safeNonNegInt(response?.numTotalSteps) || 0);
   let latestCp = null;
-  if (totalSteps > 0) {
+  if (stepCount > 0) {
     const lowerBound =
       lastChatInfo?.anchorStepIndex !== null && lastChatInfo?.anchorStepIndex !== undefined
         ? Math.max(0, lastChatInfo.anchorStepIndex)
-        : Math.max(0, totalSteps - 64);
-    for (let i = totalSteps - 1; i >= lowerBound; i--) {
+        : Math.max(0, stepCount - 64);
+    for (let i = stepCount - 1; i >= lowerBound; i--) {
       const step = steps[i];
       const cp = extractCheckpointPayload(step);
       if (!cp) continue;
@@ -133,7 +134,7 @@ export function findPostChatCompaction(response, trajectory, steps, lastChatInfo
   }
 
   if (maxCompactedIdx !== null) {
-    const stepAt = maxCompactedIdx < totalSteps ? steps[maxCompactedIdx] : null;
+    const stepAt = maxCompactedIdx < stepCount ? steps[maxCompactedIdx] : null;
     const stepTimeIso = firstValidIso(stepAt?.metadata?.completedAt, stepAt?.metadata?.startedAt, stepAt?.metadata?.createdAt, lastActiveAt);
     const stepMs = stepTimeIso ? Date.parse(stepTimeIso) : NaN;
     let idxAfter = false;
@@ -198,34 +199,93 @@ function estimatePostCompactionTokens(compaction, totalSteps, prevUsed, maxToken
   return Math.max(0, Math.round(est));
 }
 
-function chatUsageContextTokens(chat, tokenCountFn) {
+export function chatPromptTokens(chat, tokenCountFn) {
   const usage = chat?.usage;
   if (!usage || typeof usage !== 'object') return null;
   const input = tokenCountFn(usage.inputTokens);
   const read = tokenCountFn(usage.cacheReadTokens);
   const write = tokenCountFn(usage.cacheWriteTokens);
   if (input === null && read === null && write === null) return null;
+  const prompt = (input ?? 0) + (read ?? 0) + (write ?? 0);
+  return Number.isSafeInteger(prompt) && prompt > 0 ? prompt : null;
+}
+
+function chatUsageContextTokens(chat, tokenCountFn) {
+  const prompt = chatPromptTokens(chat, tokenCountFn);
+  if (prompt === null) return null;
+  const usage = chat.usage;
   const output = tokenCountFn(usage.outputTokens);
   const visible = tokenCountFn(usage.responseOutputTokens);
   const thinking = tokenCountFn(usage.thinkingOutputTokens);
   const nonThinkingOutput = visible ?? (output !== null && thinking !== null ? Math.max(0, output - thinking) : output);
-  const total = (input ?? 0) + (read ?? 0) + (write ?? 0) + (nonThinkingOutput ?? 0);
+  const total = prompt + (nonThinkingOutput ?? 0);
   return Number.isSafeInteger(total) && total >= 0 ? total : null;
 }
 
-export function resolveContextMetrics(response, trajectory, steps, lastChatInfo, lastChatWithCw, lastActiveAt, tokenCountFn) {
+function scanValidPromptFallback(trajectory, steps, tokenCountFn) {
+  const gens = trajectory?.generatorMetadata;
+  if (!gens || typeof gens[Symbol.iterator] !== 'function') return null;
+  let found = null;
+  let idx = 0;
+  for (const g of gens) {
+    const chat = g?.chatModel;
+    if (chat && typeof chat === 'object' && chatPromptTokens(chat, tokenCountFn) !== null) {
+      const gSteps = Array.isArray(g.stepIndices) ? g.stepIndices.map(safeNonNegInt).filter((i) => i !== null) : [];
+      const genStepObjs = gSteps.map((i) => (i < (steps?.length || 0) ? steps[i] : null)).filter(Boolean);
+      const isCp = genStepObjs.length > 0 && genStepObjs.every((s) => /CHECKPOINT|COMPACT/i.test(String(s.type || '')) || String(s.type || '') === 'CORTEX_STEP_TYPE_23' || Number(s.type) === 23 || s.stepCase === 'checkpoint' || Boolean(s.checkpoint && typeof s.checkpoint === 'object'));
+      const isFail = genStepObjs.length > 0 && genStepObjs.every((s) => isStepFailedOrCanceled(s.status));
+      if (!isCp && !isFail) {
+        const maxStepIndex = gSteps.length ? Math.max(...gSteps) : null;
+        const startStepIndex = safeNonNegInt(chat.chatStartMetadata?.startStepIndex);
+        found = {
+          index: idx,
+          chat,
+          maxStepIndex,
+          startStepIndex,
+          anchorStepIndex: maxStepIndex !== null ? maxStepIndex : (startStepIndex !== null && startStepIndex > 0 ? startStepIndex : null),
+          createdAt: firstValidIso(chat.chatStartMetadata?.createdAt),
+        };
+      }
+    }
+    idx += 1;
+  }
+  return found;
+}
+
+export function resolveContextMetrics(response, trajectory, steps, lastChatInfo, lastChatWithCw, lastActiveAt, tokenCountFn, routingMeta = null) {
   const lastChat = lastChatInfo?.chat || null;
   const rawLastChatCw = lastChat?.chatStartMetadata?.contextWindowMetadata || null;
   const lastChatCw = rawLastChatCw && typeof rawLastChatCw === 'object' ? rawLastChatCw : null;
   const fallbackCw = lastChatWithCw?.chat?.chatStartMetadata?.contextWindowMetadata || null;
   const model =
+    routingMeta?.effectiveModel ||
     lastChat?.modelDisplayName ||
+    lastChat?.selectedModel ||
+    lastChat?.responseModelFull ||
     lastChat?.responseModel ||
     String(lastChat?.model || '') ||
     lastChatWithCw?.chat?.modelDisplayName ||
+    lastChatWithCw?.chat?.selectedModel ||
+    lastChatWithCw?.chat?.responseModelFull ||
     lastChatWithCw?.chat?.responseModel ||
     String(lastChatWithCw?.chat?.model || '') ||
     '';
+  const routeFields = routingMeta ? {
+    routedModel: routingMeta.routedModel ?? null,
+    selectedModel: routingMeta.selectedModel ?? null,
+    modelEnum: routingMeta.modelEnum ?? null,
+    routeMismatch: routingMeta.routeMismatch === true,
+  } : {};
+  const stepCount = Array.isArray(steps) ? steps.length : 0;
+  const totalSteps = Math.max(stepCount, safeNonNegInt(response?.numTotalSteps) || 0);
+  const stepsOmitted = stepCount === 0 && totalSteps > 0;
+  const rawIndices =
+    response?.compactedAtStepIndices ??
+    response?.compactionInfo?.compactedAtStepIndices ??
+    trajectory?.compactedAtStepIndices ??
+    trajectory?.compactionInfo?.compactedAtStepIndices;
+  const compactedStepCount = Array.isArray(rawIndices) ? rawIndices.length : 0;
+  const buildCtx = (meta, extra = {}) => contextMetrics(meta, { model, ...routeFields, ...extra });
   const modelRefMax = modelContextCapacity(model);
   const hostFallbackMax =
     positiveTokenCount(lastChatCw?.maxContextTokens, tokenCountFn) ||
@@ -233,18 +293,46 @@ export function resolveContextMetrics(response, trajectory, steps, lastChatInfo,
     null;
   const fallbackMax = hostFallbackMax || modelRefMax || null;
 
-  const latestCompaction = findPostChatCompaction(response, trajectory, steps, lastChatInfo, lastActiveAt);
+  const validPromptInfo =
+    lastChatInfo?.lastValidPromptInfo ||
+    (lastChatInfo && !lastChatInfo.isCheckpointOnly && !lastChatInfo.hasFailedStep && chatPromptTokens(lastChatInfo.chat, tokenCountFn) !== null
+      ? lastChatInfo
+      : scanValidPromptFallback(trajectory, steps, tokenCountFn));
+  const compactionBaselineChat =
+    lastChatInfo && !lastChatInfo.hasFailedStep && (lastChatInfo.hasValidPrompt || (lastChatInfo.hasCw && !validPromptInfo))
+      ? lastChatInfo
+      : (validPromptInfo || lastChatWithCw || null);
+  const latestCompaction = findPostChatCompaction(response, trajectory, steps, compactionBaselineChat, lastActiveAt);
+  const fallbackCwStale = Boolean(
+    lastChatWithCw &&
+    validPromptInfo &&
+    lastChatWithCw.index !== null &&
+    validPromptInfo.index !== null &&
+    lastChatWithCw.index < validPromptInfo.index
+  );
+  const usableFallbackCw = fallbackCwStale ? null : fallbackCw;
   const usageChat =
-    lastChatInfo && !lastChatInfo.isCheckpointOnly && (lastChatInfo.hasCw || lastChatInfo.hasPlanner)
+    lastChatInfo && !lastChatInfo.isCheckpointOnly && !lastChatInfo.hasFailedStep && chatUsageContextTokens(lastChatInfo.chat, tokenCountFn) !== null
       ? lastChatInfo.chat
-      : (lastChatWithCw && !lastChatWithCw.isCheckpointOnly ? lastChatWithCw.chat : null);
+      : (validPromptInfo?.chat || (lastChatWithCw && !lastChatWithCw.isCheckpointOnly && !lastChatWithCw.hasFailedStep ? lastChatWithCw.chat : null));
   const rawUsageTokens = chatUsageContextTokens(usageChat, tokenCountFn);
+  const validAnchor = validPromptInfo?.anchorStepIndex ?? lastChatWithCw?.anchorStepIndex ?? lastChatInfo?.anchorStepIndex ?? -1;
+  const hasTrailingFailedStep = Boolean(
+    Array.isArray(steps) && steps.some((s, i) => i > validAnchor && !/CHECKPOINT|COMPACT/i.test(String(s?.type || '')) && String(s?.type || '') !== 'CORTEX_STEP_TYPE_23' && Number(s?.type) !== 23 && isStepFailedOrCanceled(s?.status))
+  );
+  const hasUnrecoveredFailure = Boolean(
+    (validPromptInfo || lastChatWithCw?.chat) && (
+      lastChatInfo?.hasFailedStep ||
+      (lastChatInfo && !lastChatInfo.hasValidPrompt && validPromptInfo) ||
+      hasTrailingFailedStep
+    )
+  );
   const capUsage = (limit) => {
     if (rawUsageTokens === null) return null;
     return limit > 0 ? Math.min(rawUsageTokens, limit) : rawUsageTokens;
   };
 
-  // 1) Host-reported live ContextWindowUsage (supports same-step updates; rejects stale pre-compaction values)
+  // 1) Host-reported live ContextWindowUsage (supports same-step updates; rejects stale pre-compaction & failed-step bloat)
   const rawCwu = response?.contextWindowUsage || trajectory?.contextWindowUsage || null;
   const cwuUsed = rawCwu && typeof rawCwu === 'object' ? tokenCountFn(rawCwu.estimatedTokensUsed) : null;
   if (cwuUsed !== null) {
@@ -253,29 +341,32 @@ export function resolveContextMetrics(response, trajectory, steps, lastChatInfo,
     const cwuGmIdx = safeNonNegInt(rawCwu.generatorMetadataIndex);
     const cwuLastStepIdx = safeNonNegInt(rawCwu.lastStepIndex);
     const cwuAfterCompact = rawCwu.estimatedAfterCompaction === true;
-    const chatNewerByGm = Boolean(lastChatInfo && cwuGmIdx !== null && lastChatInfo.index !== null && lastChatInfo.index > cwuGmIdx);
+    const cwuOnFailedStep = Boolean(cwuLastStepIdx !== null && isStepFailedOrCanceled(steps?.[cwuLastStepIdx]?.status));
+    const blockFailedCwu = Boolean(!cwuAfterCompact && (hasUnrecoveredFailure || cwuOnFailedStep) && (rawUsageTokens !== null || lastChatWithCw?.chat || latestCompaction));
+    const chatRef = compactionBaselineChat || lastChatInfo;
+    const chatNewerByGm = Boolean(chatRef && cwuGmIdx !== null && chatRef.index !== null && chatRef.index > cwuGmIdx);
     const chatNewerByStep = Boolean(
-      lastChatInfo &&
-      lastChatInfo.anchorStepIndex !== null &&
+      chatRef &&
+      chatRef.anchorStepIndex !== null &&
       cwuLastStepIdx !== null &&
-      lastChatInfo.anchorStepIndex > cwuLastStepIdx
+      chatRef.anchorStepIndex > cwuLastStepIdx
     );
     const chatStrictlyNewer = Boolean(chatNewerByGm || chatNewerByStep);
-    const prevChatUsed = tokenCountFn(lastChatCw?.estimatedTokensUsed) ?? tokenCountFn(fallbackCw?.estimatedTokensUsed);
+    const prevChatUsed = tokenCountFn(lastChatCw?.estimatedTokensUsed) ?? tokenCountFn(usableFallbackCw?.estimatedTokensUsed);
     const lastChatHasCw = tokenCountFn(lastChatCw?.estimatedTokensUsed) !== null;
     const cwuNewerStep = Boolean(
-      lastChatInfo &&
-      lastChatInfo.anchorStepIndex !== null &&
+      chatRef &&
+      chatRef.anchorStepIndex !== null &&
       cwuLastStepIdx !== null &&
-      cwuLastStepIdx > lastChatInfo.anchorStepIndex
+      cwuLastStepIdx > chatRef.anchorStepIndex
     );
     const cwuSameStep = Boolean(
-      lastChatInfo &&
-      ((lastChatInfo.anchorStepIndex !== null &&
+      chatRef &&
+      ((chatRef.anchorStepIndex !== null &&
         cwuLastStepIdx !== null &&
-        cwuLastStepIdx === lastChatInfo.anchorStepIndex &&
+        cwuLastStepIdx === chatRef.anchorStepIndex &&
         !chatNewerByGm) ||
-        (cwuLastStepIdx === null && cwuGmIdx !== null && lastChatInfo.index !== null && cwuGmIdx === lastChatInfo.index))
+        (cwuLastStepIdx === null && cwuGmIdx !== null && chatRef.index !== null && cwuGmIdx === chatRef.index))
     );
     const cwuSharpDrop = Boolean(
       prevChatUsed !== null &&
@@ -287,21 +378,21 @@ export function resolveContextMetrics(response, trajectory, steps, lastChatInfo,
       latestCompaction &&
       !cwuAfterCompact &&
       !cwuSharpDrop &&
-      (cwuLastStepIdx === null || cwuLastStepIdx < latestCompaction.stepIndex)
+      ((!stepsOmitted && cwuLastStepIdx === null) || (cwuLastStepIdx !== null && cwuLastStepIdx < latestCompaction.stepIndex))
     );
 
-    if (!chatStrictlyNewer && !cwuBeforeCompaction && (cwuAfterCompact || !lastChatHasCw || latestCompaction !== null || cwuNewerStep || cwuSameStep || cwuSharpDrop)) {
+    if (!blockFailedCwu && !chatStrictlyNewer && !cwuBeforeCompaction && (cwuAfterCompact || !lastChatHasCw || latestCompaction !== null || cwuNewerStep || cwuSameStep || cwuSharpDrop)) {
       const isCompacted = cwuAfterCompact || Boolean(latestCompaction) || cwuSharpDrop;
       const calibratedUsage = !isCompacted ? capUsage(cwuMax) : null;
       const boundedCwuUsed = cwuMax > 0 ? Math.min(cwuUsed, cwuMax) : cwuUsed;
       const used = calibratedUsage !== null ? Math.max(boundedCwuUsed, calibratedUsage) : boundedCwuUsed;
-      return contextMetrics(
+      return buildCtx(
         { estimatedTokensUsed: used, maxContextTokens: hostCwuMax },
         {
-          model,
           sampledAt: latestCompaction?.timeIso || lastActiveAt || lastChatInfo?.createdAt || null,
           compacted: isCompacted,
           estimatedAfterCompaction: isCompacted,
+          compactedCount: isCompacted ? Math.max(1, compactedStepCount) : compactedStepCount,
           source: 'Antigravity context window usage',
         }
       );
@@ -316,36 +407,39 @@ export function resolveContextMetrics(response, trajectory, steps, lastChatInfo,
     const cpCwMax = hostCpMax || modelRefMax || null;
     if (cpCwUsed !== null) {
       const boundedCpUsed = cpCwMax > 0 ? Math.min(cpCwUsed, cpCwMax) : cpCwUsed;
-      return contextMetrics(
+      return buildCtx(
         { estimatedTokensUsed: boundedCpUsed, maxContextTokens: hostCpMax },
         {
-          model,
           sampledAt: latestCompaction.timeIso || lastActiveAt || lastChatInfo?.createdAt || null,
           compacted: true,
           estimatedAfterCompaction: true,
+          compactedCount: Math.max(1, compactedStepCount),
           source: 'Antigravity context window usage',
         }
       );
     }
     const prevUsed = tokenCountFn(lastChatCw?.estimatedTokensUsed) ?? tokenCountFn(fallbackCw?.estimatedTokensUsed);
-    const est = estimatePostCompactionTokens(latestCompaction, Number(steps?.length) || 0, prevUsed, fallbackMax);
-    return contextMetrics(
+    const est = estimatePostCompactionTokens(latestCompaction, totalSteps, prevUsed, fallbackMax);
+    return buildCtx(
       { estimatedTokensUsed: est, maxContextTokens: hostFallbackMax },
       {
-        model,
         sampledAt: latestCompaction.timeIso || lastActiveAt || lastChatInfo?.createdAt || null,
         compacted: true,
         estimatedAfterCompaction: true,
+        compactedCount: Math.max(1, compactedStepCount),
         source: 'Antigravity post-compaction estimate',
       }
     );
   }
 
-  // 3) Latest main chat chatStartMetadata.contextWindowMetadata (calibrated & bounded, clean fallback)
-  const rawCwUsed = tokenCountFn(lastChatCw?.estimatedTokensUsed);
-  const fallbackCwUsed = !lastChatInfo?.hasCw && rawUsageTokens === null ? tokenCountFn(fallbackCw?.estimatedTokensUsed) : null;
+  // 3) Latest valid chat contextWindowMetadata / API-reported baseline (preserving baseline on failed steps)
+  const effectiveCw = hasUnrecoveredFailure && !lastChatInfo?.hasValidPrompt
+    ? (validPromptInfo?.chat?.chatStartMetadata?.contextWindowMetadata || usableFallbackCw)
+    : lastChatCw;
+  const rawCwUsed = tokenCountFn(effectiveCw?.estimatedTokensUsed);
+  const fallbackCwUsed = (!lastChatInfo?.hasCw || hasUnrecoveredFailure) && rawUsageTokens === null ? tokenCountFn(usableFallbackCw?.estimatedTokensUsed) : null;
   const cwUsed = rawCwUsed ?? fallbackCwUsed;
-  const hostCwMax = positiveTokenCount(lastChatCw?.maxContextTokens, tokenCountFn) || hostFallbackMax;
+  const hostCwMax = positiveTokenCount(effectiveCw?.maxContextTokens, tokenCountFn) || hostFallbackMax;
   const cwMax = hostCwMax || modelRefMax || null;
   const calibratedUsage = capUsage(cwMax);
   if (cwUsed !== null || calibratedUsage !== null) {
@@ -354,9 +448,10 @@ export function resolveContextMetrics(response, trajectory, steps, lastChatInfo,
       boundedCwUsed !== null && calibratedUsage !== null
         ? Math.max(boundedCwUsed, calibratedUsage)
         : (boundedCwUsed ?? calibratedUsage);
-    return contextMetrics(
+    const fallbackCwCreatedAt = fallbackCwStale ? null : lastChatWithCw?.createdAt;
+    return buildCtx(
       { estimatedTokensUsed: finalUsed, maxContextTokens: hostCwMax },
-      { model, sampledAt: lastChatInfo?.createdAt || lastChatWithCw?.createdAt || null }
+      { sampledAt: validPromptInfo?.createdAt || lastChatInfo?.createdAt || lastActiveAt || fallbackCwCreatedAt || null }
     );
   }
   return null;

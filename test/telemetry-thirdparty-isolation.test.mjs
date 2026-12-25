@@ -342,7 +342,7 @@ test('telemetryModule="off" keeps Antigravity Dashboard and third-party CTX trig
   }
 });
 
-test('ui-runtime isolates telemetryModule="off": injects CSS override against style.css:169, skips footer role heal/bridge clicks, and skips external icon injection', async () => {
+test('ui-runtime isolates telemetryModule="off": style.css never hides external bars (0 ext-guard hack), skips footer role heal/bridge clicks, and skips external icon injection', async () => {
   const env = createIsolationDom();
   env.extBar.setAttribute('data-layout', 'blocked');
 
@@ -401,13 +401,17 @@ test('ui-runtime isolates telemetryModule="off": injects CSS override against st
 
   try {
     assert.equal(env.html.getAttribute('data-ag-cs-telemetry'), 'off');
-    const guardStyle = env.doc.getElementById('ag-prism-telemetry-ext-guard');
-    assert.ok(guardStyle, 'telemetryModule="off" must mount #ag-prism-telemetry-ext-guard to counteract style.css:169');
-    assert.equal(guardStyle.getAttribute('data-ag-owned'), '1');
-    assert.ok(
-      guardStyle.textContent.includes('html[data-ag-cs-style][data-ag-cs-telemetry="off"] :is(#ag-pulse-status-bar,[data-ag-pulse-bar="true"]):not([data-ag-prism-fallback="1"]):not([hidden]):not([data-ag-prism-hidden="1"]):not([data-layout="blocked"])') &&
-        guardStyle.textContent.includes('{display:inline-flex!important}'),
-      'Guard CSS must have higher specificity than style.css:169 and restore external bars cleanly'
+    const styleSheet = env.doc.getElementById('ag-claude-style-main');
+    const styleText = styleSheet?.textContent || fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+    assert.equal(
+      styleText.includes('[data-ag-cs-telemetry="off"] :is(#ag-pulse-status-bar'),
+      false,
+      'v1.1.0: style.css must never hide external #ag-pulse-status-bar in off mode'
+    );
+    assert.equal(
+      env.doc.getElementById('ag-prism-telemetry-ext-guard'),
+      null,
+      'v1.1.0: ui-runtime no longer needs #ag-prism-telemetry-ext-guard override style'
     );
     assert.equal(env.footer.getAttribute('role'), null, 'off mode must NOT run healBlockedExternalPulseBar role mutation');
     assert.equal(env.win.resizeEvents, 0, 'off mode must NOT dispatch synthetic resize events for external bar');
@@ -422,17 +426,83 @@ test('ui-runtime isolates telemetryModule="off": injects CSS override against st
     assert.equal(env.spdBtn.getAttribute('data-ag-cs-icon-injected'), null);
     assert.equal(env.ringBtn.querySelector('.ag-anim-icon'), null);
 
-    // Switching telemetry back to auto removes the ext guard style symmetrically
+    // Switching telemetry back to auto and tearing down cleans root state symmetrically
     sandbox.__agPrism.sync({ telemetryModule: 'auto' });
     assert.equal(env.html.getAttribute('data-ag-cs-telemetry'), 'auto');
-    assert.equal(env.doc.getElementById('ag-prism-telemetry-ext-guard'), null, 'guard style must remove when telemetry leaves off');
+    assert.equal(env.doc.getElementById('ag-prism-telemetry-ext-guard'), null);
 
-    // Switching back to off re-mounts guard style, and REMOVE_EXPRESSION removes it completely
     sandbox.__agPrism.sync({ telemetryModule: 'off' });
-    assert.ok(env.doc.getElementById('ag-prism-telemetry-ext-guard'));
     vm.runInNewContext(cdp.REMOVE_EXPRESSION, sandbox);
-    assert.equal(env.doc.getElementById('ag-prism-telemetry-ext-guard'), null, 'REMOVE_EXPRESSION must clean guard style');
+    assert.equal(env.doc.getElementById('ag-prism-telemetry-ext-guard'), null, 'REMOVE_EXPRESSION leaves no guard style');
     assert.equal(env.html.hasAttribute('data-ag-cs-telemetry'), false);
+  } finally {
+    try { sandbox.__agPrism?.destroy?.(); } catch {}
+    env.win.cleanupTimers();
+  }
+});
+
+test('Issue #368: telemetryModule="off" guard Rule 2 unblocks [data-layout="blocked"] external bars without mutating DOM or matching fallback/hidden nodes', () => {
+  const env = createIsolationDom();
+  env.extBar.setAttribute('data-layout', 'blocked');
+
+  const sandbox = {
+    ...env.win,
+    window: null,
+    globalThis: null,
+    document: env.doc,
+    navigator: env.win.navigator,
+    location: env.win.location,
+    console,
+    Date,
+    Math,
+    JSON,
+    Set,
+    Map,
+    WeakSet,
+    WeakMap,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Error,
+    Promise,
+    CSS: { supports: () => true },
+    setInterval: () => 0,
+    clearInterval: () => {},
+    performance: { now: () => Date.now() },
+    localStorage: env.win.localStorage,
+    setTimeout: env.win.setTimeout,
+    clearTimeout: env.win.clearTimeout,
+    requestAnimationFrame: env.win.requestAnimationFrame,
+    cancelAnimationFrame: env.win.cancelAnimationFrame,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  const expr = cdp.buildInjectExpression({
+    ...cdp.DEFAULT_CONFIG,
+    telemetryModule: 'off',
+    language: 'zh-CN',
+    motionLevel: 'standard',
+  });
+  vm.runInNewContext(expr, sandbox);
+
+  try {
+    assert.equal(env.html.getAttribute('data-ag-cs-telemetry'), 'off');
+    const styleText = env.doc.getElementById('ag-claude-style-main')?.textContent || fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+    assert.equal(
+      /\[data-ag-cs-telemetry="off"\]\s*:is\([^)]*(?:#ag-pulse-status-bar|\[data-ag-pulse-bar)/.test(styleText),
+      false,
+      'Issue #368 + #291: style.css must never hide [data-layout="blocked"] external #ag-pulse-status-bar when telemetryModule="off"'
+    );
+    assert.equal(env.doc.getElementById('ag-prism-telemetry-ext-guard'), null, 'Root fix needs no #ag-prism-telemetry-ext-guard CSS hack');
+    assert.equal(env.extBar.getAttribute('data-layout'), 'blocked');
+    assert.equal(env.extBar.getAttribute('data-ag-prism-hidden'), null);
+    assert.equal(env.extBar.style.getPropertyValue('display'), '');
+    assert.equal(env.footer.getAttribute('role'), null, 'off mode must NOT run healBlockedExternalPulseBar');
+    assert.equal(env.win.resizeEvents, 0, 'off mode must NOT dispatch synthetic resize events');
   } finally {
     try { sandbox.__agPrism?.destroy?.(); } catch {}
     env.win.cleanupTimers();
@@ -558,8 +628,8 @@ test('host-i18n and TELEMETRY_REMOVE_EXPRESSION stay isolated from third-party C
   assert.ok(env.doc.getElementById('ag-prism-pulse-bar') === null);
   assert.ok(env.extBar.isConnected, 'TELEMETRY_REMOVE_EXPRESSION must NEVER remove external #ag-pulse-status-bar');
   assert.equal(env.extBar.getAttribute('data-ag-prism-hidden'), null);
-  assert.equal(env.extBar.getAttribute('data-t'), null);
-  assert.equal(env.extBar.getAttribute('data-wide'), null);
+  assert.equal(env.extBar.getAttribute('data-t'), '1 2', 'TELEMETRY_REMOVE_EXPRESSION must preserve external #ag-pulse-status-bar data-t');
+  assert.equal(env.extBar.getAttribute('data-wide'), '1', 'TELEMETRY_REMOVE_EXPRESSION must preserve external #ag-pulse-status-bar data-wide');
   assert.equal(env.extBar.style.getPropertyValue('opacity'), '');
   assert.equal(env.extSr.querySelector('style[data-pt="1"]')?.tagName || null, null);
   assert.ok(env.doc.getElementById('ag-prism-telemetry-ext-guard'), 'TELEMETRY_REMOVE_EXPRESSION must keep ext guard while Prism CSS remains mounted');

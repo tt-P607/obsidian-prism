@@ -2,16 +2,10 @@
 // 关闭态严格 0 编译 / 0 注入 / 0 常驻内存（返回 ''），支持工厂装配与独立直调双模式
 'use strict';
 
-const fs = require('fs');
 const path = require('path');
-const {
-  getFileSig,
-  sha256Text,
-  computeHash,
-  serializeJsonForEval,
-} = require('../utils/fs-safe.cjs');
+const { serializeJsonForEval } = require('../utils/fs-safe.cjs');
 const { DEFAULT_CONFIG, reconcileConfigAliases } = require('../config/schema.cjs');
-const { resolveBundleCachePathOption } = require('../compiler/cache-validate.cjs');
+const { readCompiledChannelAssets, unwrapConfigAndOpts, buildBootConfigSlice } = require('./channel-assets.cjs');
 const { minifySingleSource } = require('../compiler/js-string-pool.cjs');
 const { CHANNEL_MAIN_FRAME_HOST_GUARD } = require('./host-guard.cjs');
 const { tagChannelExpressionHash } = require('./channel-spec.cjs');
@@ -57,7 +51,7 @@ const PROMPT_ENHANCER_CLEANUP_SNIPPET = `
       try { ((typeof window !== 'undefined' && window.__agPrismPromptEnhancerBridge) || globalThis.__agPrismPromptEnhancerBridge)?.dispose?.(); } catch {}
       try { document.getElementById?.('ag-prism-prompt-enhancer-css')?.remove?.(); } catch {}
       try { document.documentElement?.removeAttribute?.('data-ag-prism-prompt-enhancer'); } catch {}
-      try { document.querySelectorAll?.('[data-testid^="prism-prompt-enhancer-"],[data-ag-prism-pe-owned="1"]')?.forEach?.((n) => n.remove?.()); } catch {}
+      try { document.querySelectorAll?.('[data-ag-prism-pe-owned="1"],[data-testid^="prism-prompt-enhancer-"]')?.forEach?.((n) => { if (n?.getAttribute?.('data-ag-prism-pe-owned') === '1' || String(n?.getAttribute?.('data-testid') || '').startsWith('prism-prompt-enhancer-')) n.remove?.(); }); } catch {}
       if (clearUndo) {
         try {
           const ss = (typeof window !== 'undefined' && window.sessionStorage) || (typeof sessionStorage !== 'undefined' ? sessionStorage : null);
@@ -72,6 +66,7 @@ const PROMPT_ENHANCER_CLEANUP_SNIPPET = `
         '__agPrismPromptEnhancerPanelFactory',
         '__agPrismPromptEnhancerI18n',
         '__agPrismPromptEnhancerPending',
+        '__agPrismPromptEnhancerChunk',
       ]) {
         try { if (typeof window !== 'undefined') delete window[k]; } catch {}
         try { delete globalThis[k]; } catch {}
@@ -111,6 +106,7 @@ const CONTEXT_GUARD_CLEANUP_SNIPPET = `
         '__agPrismContextGuard',
         '__agPrismContextGuardFactory',
         '__agPrismContextGuardShield',
+        '__agPrismContextGuardUi',
         '__agPrismContextGuardI18n',
         '__agPrismContextGuardPending',
       ]) {
@@ -150,124 +146,7 @@ function shouldEnableContextGuard(cfg) {
   return cfg.contextGuard === 'on' || cfg.contextGuard === true;
 }
 
-function unwrapConfigAndOpts(config, opts, cfgKeys) {
-  let resolvedCfg = config;
-  let resolvedOpts = opts;
-  if (
-    !resolvedOpts &&
-    config &&
-    typeof config === 'object' &&
-    ('cachePath' in config || 'noDiskCache' in config || 'deferCacheWrite' in config || 'rootDir' in config) &&
-    !cfgKeys.some((k) => k in config)
-  ) {
-    resolvedOpts = config;
-    resolvedCfg = null;
-  }
-  return { resolvedCfg, resolvedOpts };
-}
-
-function resolveEffectiveRootDir(baseRootDir, opts) {
-  if (opts && typeof opts.rootDir === 'string' && opts.rootDir.trim()) {
-    return path.resolve(opts.rootDir.trim());
-  }
-  return typeof baseRootDir === 'string' && baseRootDir.trim()
-    ? path.resolve(baseRootDir.trim())
-    : DEFAULT_ROOT_DIR;
-}
-
-function setStandaloneMemCache(key, value) {
-  if (STANDALONE_MEM_CACHE.has(key)) STANDALONE_MEM_CACHE.delete(key);
-  STANDALONE_MEM_CACHE.set(key, value);
-  if (STANDALONE_MEM_CACHE.size > MAX_STANDALONE_CACHE_ENTRIES) {
-    const oldestKey = STANDALONE_MEM_CACHE.keys().next().value;
-    if (oldestKey !== undefined) STANDALONE_MEM_CACHE.delete(oldestKey);
-  }
-}
-
-function readCompiledChannelAssets({
-  channelName,
-  relFiles,
-  baseRootDir,
-  bundleCache,
-  opts,
-}) {
-  const effectiveRootDir = resolveEffectiveRootDir(baseRootDir, opts);
-  const list = Array.isArray(relFiles) ? relFiles : [];
-  if (!list.length) return { sig: '', minRuntime: '', codeHash: '' };
-  const resolved = list.map((rel) => ({ rel, fullPath: path.join(effectiveRootDir, ...rel.split('/')) }));
-  const mainEntry = resolved[resolved.length - 1];
-  if (!fs.existsSync(mainEntry.fullPath)) {
-    return { sig: '', minRuntime: '', codeHash: '' };
-  }
-  const existing = resolved.filter((e) => fs.existsSync(e.fullPath));
-  const sig = resolved.map((e) => (fs.existsSync(e.fullPath) ? getFileSig(e.fullPath) : '0')).join('|');
-  const fileEntries = existing;
-
-  const compileFn = () => {
-    const parts = existing.map((e) =>
-      minifySingleSource(fs.readFileSync(e.fullPath, 'utf8'), { allowMemberProps: false })
-    );
-    const minRuntime = parts.filter(Boolean).join(';\n');
-    const codeHash = minRuntime ? computeHash(minRuntime) : '';
-    return { minRuntime, codeHash };
-  };
-
-  const normalizedBaseRoot = path.resolve(baseRootDir || DEFAULT_ROOT_DIR);
-  const useBundleCache =
-    bundleCache &&
-    typeof bundleCache.getChannelMemCache === 'function' &&
-    typeof bundleCache.resolveChannelAssetsWithDiskCache === 'function' &&
-    effectiveRootDir === normalizedBaseRoot;
-
-  if (useBundleCache) {
-    const cachePath = resolveBundleCachePathOption(opts);
-    const curMem = bundleCache.getChannelMemCache(channelName);
-    if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
-      return curMem;
-    }
-    return bundleCache.resolveChannelAssetsWithDiskCache({
-      channelName,
-      sig,
-      fileEntries,
-      opts,
-      compileFn,
-      toCacheEntry: (assets, sourceHash) => ({
-        sourceHash,
-        codeHash: assets.codeHash,
-        minRuntime: assets.minRuntime,
-        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minRuntime}`),
-        updatedAt: Date.now(),
-      }),
-      fromCacheEntry: (entry) => ({
-        minRuntime: entry.minRuntime,
-        codeHash: entry.codeHash,
-      }),
-    });
-  }
-
-  const cacheKey = `${channelName}:${effectiveRootDir}`;
-  const bypassMem = Boolean(opts && opts.noCache === true);
-  const cached = !bypassMem ? STANDALONE_MEM_CACHE.get(cacheKey) : null;
-  if (cached && cached.sig === sig && cached.codeHash) {
-    return cached;
-  }
-  const compiled = compileFn();
-  const record = { ...compiled, sig };
-  if (!bypassMem && record.codeHash) {
-    setStandaloneMemCache(cacheKey, record);
-  }
-  return record;
-}
-
-function buildBootConfigSlice(cfg, prefix, extraFields) {
-  const out = { ...extraFields };
-  for (const [k, v] of Object.entries(cfg)) {
-    if (k.startsWith(prefix) && v !== undefined) {
-      out[k] = v;
-    }
-  }
-  return out;
-}
+const WRAPPED_TEMPLATE_CACHE = new Map();
 
 function wrapChannelRuntimeIife({
   channelName,
@@ -284,7 +163,10 @@ function wrapChannelRuntimeIife({
   hashJson,
   minRuntime,
 }) {
-  return tagChannelExpressionHash(`(() => {
+  const cKey = `${channelName}\0${globalKey}\0${factoryKey}\0${pendingKey}\0${mountMethodName}\0${liveCheckExpr}\0${cleanupBody}\0${cleanupOffArg}\0${cleanupRemountArg}`;
+  let minWrap = WRAPPED_TEMPLATE_CACHE.get(cKey);
+  if (!minWrap) {
+    const rawTpl = `(() => {
   try {
 ${CHANNEL_MAIN_FRAME_HOST_GUARD}
 
@@ -301,8 +183,8 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       }
     };
 
-    const bootCfg = ${bootCfgJson};
-    const targetHash = ${hashJson};
+    const bootCfg = __BC__;
+    const targetHash = __TH__;
     const mountOrReuse = () => {
       if (needDomMarkerOnReady && !hasDomMarker() && (isPlainHttpLocalhost || !/\\bantigravity\\b/i.test(String(document.title || '')))) {
         return { ok: false, status: 'skipped-non-host' };
@@ -333,7 +215,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       }
 
       cleanupChannel(${cleanupRemountArg});
-      ;${minRuntime};
+      __RAW_BODY__;
 
       let mounted = (typeof window !== 'undefined' && window.${globalKey}) || globalThis.${globalKey};
       const factory = (typeof window !== 'undefined' && window.${factoryKey}) || globalThis.${factoryKey};
@@ -384,9 +266,17 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     }
     return mountOrReuse();
   } catch (err) {
-    return { ok: false, status: 'error', channel: '${channelName}', error: String(err && err.message || err).slice(0, 300), stack: String(err && err.stack || '').slice(0, 600) };
+    return __ERR_BND__(err);
   }
-})()`, codeHash);
+})()`;
+    minWrap = minifySingleSource(rawTpl, { allowMemberProps: false })
+      .replace(/__ERR_BND__\(([^)]+)\)/, (_, errVar) => `{ ok: false, status: 'error', channel: '${channelName}', error: String(${errVar} && ${errVar}.message || ${errVar}).slice(0, 300), stack: String(${errVar} && ${errVar}.stack || '').slice(0, 600) }`);
+    WRAPPED_TEMPLATE_CACHE.set(cKey, minWrap);
+  }
+  return tagChannelExpressionHash(
+    minWrap.replace('__BC__', () => bootCfgJson).replace('__TH__', () => hashJson).replace('__RAW_BODY__', () => minRuntime),
+    codeHash
+  );
 }
 
 function createCh23Ch24Builders({ rootDir = DEFAULT_ROOT_DIR, readConfig = null, bundleCache = null } = {}) {
@@ -414,6 +304,7 @@ function createCh23Ch24Builders({ rootDir = DEFAULT_ROOT_DIR, readConfig = null,
     if (!shouldEnablePromptEnhancer(cfg)) return '';
 
     const { minRuntime, codeHash } = readCompiledChannelAssets({
+      standalone: STANDALONE_MEM_CACHE, limit: MAX_STANDALONE_CACHE_ENTRIES,
       channelName: 'promptEnhancer',
       relFiles: CH23_FILES,
       baseRootDir: rootDir,
@@ -465,6 +356,7 @@ function createCh23Ch24Builders({ rootDir = DEFAULT_ROOT_DIR, readConfig = null,
     if (!shouldEnableContextGuard(cfg)) return '';
 
     const { minRuntime, codeHash } = readCompiledChannelAssets({
+      standalone: STANDALONE_MEM_CACHE, limit: MAX_STANDALONE_CACHE_ENTRIES,
       channelName: 'contextGuard',
       relFiles: CH24_FILES,
       baseRootDir: rootDir,

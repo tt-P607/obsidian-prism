@@ -1,17 +1,11 @@
 // Obsidian Prism 可插拔按需扩展底座 (sidecars/daemon/addon-registry.mjs)
-// 纯 Node 内置零外部 npm 依赖：
-// - 持久化目录默认 ~/.gemini/antigravity/sidecar_data/obsidian-prism/addons/（与 telemetry/ 同级）
-// - 严格白名单 HTTPS 下载 + 逐跳重定向重校验（防 SSRF / 开放重定向劫持）
-// - 先全量内存 SHA-256 验签再临时目录原子 rename 落盘
-// - 100% 拦截路径穿越与 Symlink/Junction 逃逸
-// - 内置声明 periodic-picker (bundled)，本地状态查询严格 0 隐藏网络请求
-// - 受 OBSIDIAN_PRISM_ADDONS_LAB=1 开发者隐藏标志门控，默认对普通用户完全不可见
 
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { resolveTrustedWindowsGeminiRootJunction as resWinJunc } from '../../src/utils/fs-safe.cjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -143,7 +137,8 @@ export function hasRedlineSegment(targetPath) {
 function expandAllowedRoots({ homeDir = os.homedir(), tmpDir = os.tmpdir(), extraAllowedRoots = [] } = {}) {
   const rawRoots = [];
   if (typeof homeDir === 'string' && homeDir.trim()) {
-    rawRoots.push(path.join(path.resolve(homeDir), '.gemini'));
+    const g = path.join(path.resolve(homeDir), '.gemini');
+    rawRoots.push(g, ...['config', 'antigravity', 'antigravity-cli'].map((s) => resWinJunc(path.join(g, s), { homeDir })).filter(Boolean));
   }
   if (typeof tmpDir === 'string' && tmpDir.trim()) {
     rawRoots.push(path.resolve(tmpDir));
@@ -225,7 +220,8 @@ export function hasSymlinkInChain(targetPath, stopRoot, lstatSyncFn = fs.lstatSy
 }
 
 export function getDefaultAddonsDir(homeDir = os.homedir()) {
-  return path.join(path.resolve(homeDir), '.gemini', 'antigravity', 'sidecar_data', 'obsidian-prism', 'addons');
+  const agy = path.join(path.resolve(homeDir), '.gemini', 'antigravity');
+  return path.join(resWinJunc(agy, { homeDir }) || agy, 'sidecar_data', 'obsidian-prism', 'addons');
 }
 
 /**

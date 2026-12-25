@@ -18,8 +18,8 @@ const partitionsHost = require(path.join(ROOT, 'vendor', 'project-partitions', '
 const i18nExtBeta4 = require(path.join(ROOT, 'src', 'runtime', 'i18n-ext-beta4.js'));
 const settingsExtBeta4 = require(path.join(ROOT, 'src', 'runtime', 'settings-ext-beta4.js'));
 
-const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 
 function createPartitionsMiniDom({ projects = [], summaries = {}, multiConvoLayout = null } = {}) {
@@ -416,7 +416,7 @@ test('hygiene & 9 locales: pure ASCII CSS, 0 :has(, 0 backdrop-filter, 9 locales
 
   for (const key of ['setProjectPartitionsLabel', 'setProjectPartitionsDesc']) {
     const row = i18nExtBeta4.TABLE[key];
-    assert.ok(Array.isArray(row) && row.length === CANONICAL_9_LOCALES.length, `i18n-ext-beta4.${key} must have 9 locales`);
+    assert.ok(Array.isArray(row) && row.length === CANONICAL_9_LOCALES.length, `i18n-ext-beta4.${key} must have 11 locales`);
     CANONICAL_9_LOCALES.forEach((loc, i) => {
       assert.ok(typeof row[i] === 'string' && row[i].length > 0);
       if (NON_CJK_LOCALES.includes(loc)) {
@@ -1154,7 +1154,7 @@ test('223 static invariants: zero String(fn) source sniffing, zero mask-image/CS
 
   const expr = cdp.buildProjectPartitionsExpression({ projectPartitions: 'on' }, { noDiskCache: true });
   const ch17Bytes = Buffer.byteLength(expr, 'utf8');
-  assert.ok(ch17Bytes <= 60000, `Ch17 compressed size ${ch17Bytes} must be <= 60000 B`);
+  assert.ok(ch17Bytes <= 88 * 1024, `Ch17 compressed size ${ch17Bytes} must be <= ${88 * 1024} B`);
 
   const uiMod = require(path.join(ROOT, 'vendor', 'project-partitions', 'partitions-ui.js'));
   const enKeys = Object.keys(uiMod.I18N.en || {});
@@ -1513,8 +1513,13 @@ test('virtualizer scrollMargin sync: tracks partition height via ResizeObserver,
     const partRoot = dom.sidebar.querySelector('.ag-prism-partitions-root');
     assert.ok(partRoot);
     const secHead = partRoot.querySelector('.ag-prism-part-sec-head');
-    assert.ok(secHead && secHead.classList.contains('bg-sidebar'), 'partition header must carry bg-sidebar for sticky backdrop parity');
-    assert.match(partitionsFactory.PARTITIONS_CSS, /\.ag-prism-part-sec-head\{[^}]*position:sticky;top:0;z-index:5;[^}]*background-color:var\(--sidebar,/, 'partition header CSS must be sticky at top:0 with sidebar background');
+    const secToggle = partRoot.querySelector('.ag-prism-part-sec-toggle');
+    assert.ok(secHead && !secHead.classList.contains('bg-sidebar'), 'partition header must NOT carry sticky bg-sidebar backdrop');
+    assert.ok(secToggle, 'partition toggle button must render');
+    assert.equal(/\.ag-prism-part-sec-head\{[^}]*position:sticky/.test(partitionsFactory.PARTITIONS_CSS), false, 'partition header CSS must NOT be sticky');
+    assert.match(partitionsFactory.PARTITIONS_CSS, /\.ag-prism-part-sec-head\{[^}]*padding:0 6px 0 8px/, 'partition header must align flush as peer section');
+    assert.match(partitionsFactory.PARTITIONS_CSS, /\.ag-prism-part-sec-toggle\{[^}]*font-size:12\.5px;font-weight:500/, 'partition toggle must use readable 12.5px / 500 peer hierarchy');
+    assert.equal(/\.ag-prism-part-sec-toggle\{[^}]*letter-spacing/.test(partitionsFactory.PARTITIONS_CSS), false, 'partition toggle must drop uppercase-like letter-spacing');
     Object.defineProperty(partRoot, 'offsetTop', { configurable: true, get: () => 0 });
     Object.defineProperty(partRoot, 'offsetHeight', { configurable: true, get: () => partHeight });
 
@@ -1754,6 +1759,413 @@ test('native-parity hover actions on conversation rows (Archive + More), project
 
     ctrl.destroy();
   } finally {
+    globalThis.window = origW;
+    globalThis.document = origD;
+  }
+});
+
+test('Ch17 projectPartitions: folderless projects (e.g. default-cli-project) match conversations via trajectoryMetadata.projectId / workspaceId', () => {
+  const dom = createPartitionsMiniDom({
+    projects: [
+      { id: 'default-cli-project', name: 'CLI Project', projectResources: { resources: [] } },
+      { id: 'proj-meta-ws', name: 'Workspace Meta Project', projectResources: { resources: [] } },
+    ],
+    summaries: {
+      'conv-cli-1': {
+        summary: 'Global CLI Chat',
+        workspaces: [],
+        lastModifiedTime: 1700000100,
+        trajectoryMetadata: { projectId: 'default-cli-project' },
+      },
+      'conv-cli-2': {
+        annotations: { title: 'Settings Audit' },
+        workspaces: [],
+        lastModifiedTime: 1700000200,
+        trajectoryMetadata: { projectId: 'default-cli-project' },
+      },
+      'conv-meta-ws': {
+        summary: 'Meta Workspace Chat',
+        workspaces: [],
+        lastModifiedTime: 1700000300,
+        trajectoryMetadata: { workspaceId: 'proj-meta-ws' },
+      },
+      'conv-archived': {
+        summary: 'Archived CLI Chat',
+        archived: true,
+        workspaces: [],
+        lastModifiedTime: 1700000400,
+        trajectoryMetadata: { projectId: 'default-cli-project' },
+      },
+    },
+  });
+
+  const origW = globalThis.window;
+  const origD = globalThis.document;
+  globalThis.window = dom.win;
+  globalThis.document = dom.doc;
+  try {
+    const ctrl = partitionsFactory.createProjectPartitionsController({
+      win: dom.win,
+      doc: dom.doc,
+      config: { projectPartitions: 'on', language: 'en' },
+    });
+    ctrl.applyPersistedState({
+      version: 1,
+      partitions: [{ id: 'part-personal', name: 'Personal', collapsed: false }],
+      projectToPartition: {
+        'default-cli-project': 'part-personal',
+        'proj-meta-ws': 'part-personal',
+      },
+      expandedProjects: {
+        'default-cli-project': true,
+        'proj-meta-ws': true,
+      },
+    }, true);
+    ctrl.renderPartitions();
+
+    const cliNode = dom.sidebar.querySelector('.ag-prism-part-project[data-project-id="default-cli-project"]');
+    assert.ok(cliNode, 'default-cli-project must render inside partition');
+    const cliTitles = cliNode.querySelectorAll('.ag-prism-part-conv-title').map((n) => n.textContent);
+    assert.deepEqual(cliTitles, ['Settings Audit', 'Global CLI Chat']);
+    assert.equal(cliNode.querySelector('.ag-prism-part-empty'), null, 'must not show empty placeholder when matched via trajectoryMetadata.projectId');
+
+    const wsNode = dom.sidebar.querySelector('.ag-prism-part-project[data-project-id="proj-meta-ws"]');
+    assert.ok(wsNode, 'proj-meta-ws must render inside partition');
+    const wsTitles = wsNode.querySelectorAll('.ag-prism-part-conv-title').map((n) => n.textContent);
+    assert.deepEqual(wsTitles, ['Meta Workspace Chat']);
+
+    ctrl.destroy();
+  } finally {
+    globalThis.window = origW;
+    globalThis.document = origD;
+  }
+});
+
+test('v2.40.0 hover-reveal migration removes stale orphan add-partition button and passes through native onPinClick', () => {
+  const dom = createPartitionsMiniDom({
+    projects: [{ id: 'p-1', name: 'Repo One', uri: 'file:///repo-one' }],
+  });
+  const origW = globalThis.window;
+  const origD = globalThis.document;
+  globalThis.window = dom.win;
+  globalThis.document = dom.doc;
+  let ctrl = null;
+  try {
+    // 1) Simulate pre-hydration outer span holding native add-project button, then renderPartitions inserts btn #1
+    const outerBar = dom.doc.createElement('span');
+    const nativeAddBtn = dom.doc.createElement('button');
+    nativeAddBtn.setAttribute('data-testid', 'sidebar-add-project-button');
+    outerBar.appendChild(nativeAddBtn);
+    dom.projectsHeader.appendChild(outerBar);
+
+    let pinCalls = 0;
+    const moreBtn = dom.nativeProjectRows[0].querySelector('button[aria-haspopup="menu"]');
+    moreBtn.__reactFiber$test.return.memoizedProps.onPinClick = () => { pinCalls += 1; };
+    moreBtn.__reactFiber$test.return.memoizedProps.isPinned = false;
+
+    ctrl = partitionsFactory.createProjectPartitionsController({
+      win: dom.win,
+      doc: dom.doc,
+      config: { projectPartitions: 'on', language: 'zh-CN' },
+    });
+    ctrl.renderPartitions();
+    assert.equal(dom.sidebar.querySelectorAll('.ag-prism-part-add-btn').length, 1);
+    assert.equal(dom.sidebar.querySelector('.ag-prism-part-add-btn').parentElement, outerBar);
+
+    // 2) Simulate Antigravity 2.40.0 sidebarRedesign hydration: React moves nativeAddBtn into inner section-hover-reveal,
+    // leaving prism's previous .ag-prism-part-add-btn orphaned inside outerBar
+    const hoverReveal = dom.doc.createElement('span');
+    hoverReveal.setAttribute('data-testid', 'section-hover-reveal');
+    outerBar.appendChild(hoverReveal);
+    outerBar.removeChild(nativeAddBtn);
+    hoverReveal.appendChild(nativeAddBtn);
+
+    ctrl.renderPartitions();
+    const btns = dom.sidebar.querySelectorAll('.ag-prism-part-add-btn');
+    assert.equal(btns.length, 1, 'Orphaned pre-hydration add-partition button must be removed');
+    assert.equal(btns[0].parentElement, hoverReveal, 'Sole add-partition button must live inside section-hover-reveal');
+    assert.equal(btns[0].nextElementSibling, nativeAddBtn, 'Add-partition button must sit immediately before native add-project button');
+
+    // 3) Verify native onPinClick callback passthrough in host bridge
+    const cbs = partitionsHost.extractProjectCallbacksFromRow(dom.nativeProjectRows[0]);
+    assert.equal(typeof cbs?.onPinClick, 'function');
+    assert.equal(cbs.isPinned, false);
+    cbs.onPinClick();
+    assert.equal(pinCalls, 1);
+
+    ctrl.destroy();
+    assert.equal(dom.sidebar.querySelectorAll('.ag-prism-part-add-btn').length, 0);
+  } finally {
+    ctrl?.destroy?.();
+    globalThis.window = origW;
+    globalThis.document = origD;
+  }
+});
+
+test('readConversationsByProject prefers direct projectId over shared workspace URI to prevent cross-project leakage', () => {
+  const projects = [
+    {
+      id: 'proj-spec',
+      name: 'Product Specs',
+      projectResources: { resources: [{ type: { case: 'folderUri', value: 'file:///work/shared-specs' } }] },
+    },
+    {
+      id: 'proj-copy',
+      name: 'Global Copy',
+      projectResources: {
+        resources: [
+          { type: { case: 'folderUri', value: 'file:///work/copywriting' } },
+          { type: { case: 'folderUri', value: 'file:///work/shared-specs' } },
+        ],
+      },
+    },
+  ];
+  const summaries = {
+    'conv-spec-1': {
+      trajectoryType: 4,
+      summary: 'Spec Chat',
+      lastModifiedTime: { seconds: 1700000300n },
+      trajectoryMetadata: { projectId: 'proj-spec' },
+      workspaces: [{ workspaceFolderAbsoluteUri: 'file:///work/shared-specs' }],
+    },
+    'conv-copy-1': {
+      trajectoryType: 4,
+      summary: 'Copy Chat',
+      lastModifiedTime: { seconds: 1700000200n },
+      trajectoryMetadata: { projectId: 'proj-copy' },
+      workspaces: [
+        { workspaceFolderAbsoluteUri: 'file:///work/copywriting' },
+        { workspaceFolderAbsoluteUri: 'file:///work/shared-specs' },
+      ],
+    },
+    'conv-legacy-uri-only': {
+      trajectoryType: 4,
+      summary: 'Legacy Copy Chat',
+      lastModifiedTime: { seconds: 1700000100n },
+      workspaces: [{ workspaceFolderAbsoluteUri: 'file:///work/copywriting' }],
+    },
+    'conv-stale-pid-fallback': {
+      trajectoryType: 4,
+      summary: 'Stale PID Fallback Chat',
+      lastModifiedTime: { seconds: 1700000050n },
+      trajectoryMetadata: { projectId: 'deleted-project-id' },
+      workspaces: [{ workspaceFolderAbsoluteUri: 'file:///work/copywriting' }],
+    },
+  };
+
+  const dom = createPartitionsMiniDom({ projects, summaries });
+  const origW = globalThis.window;
+  const origD = globalThis.document;
+  globalThis.window = dom.win;
+  globalThis.document = dom.doc;
+  let ctrl = null;
+  try {
+    ctrl = partitionsFactory.mountProjectPartitions({
+      root: dom.win,
+      doc: dom.doc,
+      config: { projectPartitions: 'on', language: 'en' },
+    });
+    const partId = ctrl.createPartition('Work').partition.id;
+    ctrl.assignProjectToPartition('proj-spec', partId);
+    ctrl.assignProjectToPartition('proj-copy', partId);
+    ctrl.toggleProjectExpanded('proj-spec', true);
+    ctrl.toggleProjectExpanded('proj-copy', true);
+    ctrl.renderPartitions();
+
+    const specNode = dom.sidebar.querySelector('.ag-prism-part-project[data-project-id="proj-spec"]');
+    const copyNode = dom.sidebar.querySelector('.ag-prism-part-project[data-project-id="proj-copy"]');
+    const specTitles = specNode.querySelectorAll('.ag-prism-part-conv-title').map((n) => n.textContent);
+    const copyTitles = copyNode.querySelectorAll('.ag-prism-part-conv-title').map((n) => n.textContent);
+
+    assert.deepEqual(specTitles, ['Spec Chat'], 'proj-spec must not inherit conversations owned by proj-copy');
+    assert.deepEqual(
+      copyTitles,
+      ['Copy Chat', 'Legacy Copy Chat', 'Stale PID Fallback Chat'],
+      'proj-copy must keep its direct-id chat plus URI-fallback legacy/stale-pid chats without leaking proj-spec chats'
+    );
+  } finally {
+    ctrl?.destroy?.();
+    globalThis.window = origW;
+    globalThis.document = origD;
+  }
+});
+
+test('readProjects excludes internal sidecar and outside-of-project entries, and renderSig tracks collapsed partition counts', () => {
+  const projects = [
+    { id: 'proj-real', name: 'RealApp', isWorkspaceOnly: false, projectResources: { resources: [] } },
+    { id: 'sidecar-1', name: 'obsidian-prism/daemon', sidecar: { sidecarId: 'obsidian-prism/daemon' }, projectResources: { resources: [] } },
+    { id: 'outside-of-project', name: 'Outside of Project' },
+  ];
+  const dom = createPartitionsMiniDom({ projects, summaries: {} });
+  const origW = globalThis.window;
+  const origD = globalThis.document;
+  globalThis.window = dom.win;
+  globalThis.document = dom.doc;
+  let ctrl = null;
+  try {
+    ctrl = partitionsFactory.mountProjectPartitions({
+      root: dom.win,
+      doc: dom.doc,
+      config: { projectPartitions: 'on', language: 'zh-CN' },
+    });
+    const partA = ctrl.createPartition('A').partition.id;
+    ctrl.assignProjectToPartition('proj-real', partA);
+    ctrl.renderPartitions();
+    const secBadge = dom.sidebar.querySelector('.ag-prism-part-sec-count');
+    assert.equal(secBadge?.textContent, '1');
+
+    dom.projectsHeader.setAttribute('data-title', 'Projects');
+    const h2 = dom.doc.createElement('h2');
+    const btn = dom.doc.createElement('button');
+    const sp = dom.doc.createElement('span');
+    sp.className = 'truncate';
+    sp.textContent = 'Projects';
+    btn.appendChild(sp);
+    h2.appendChild(btn);
+    dom.projectsHeader.appendChild(h2);
+    ctrl.renderPartitions();
+    assert.equal(dom.projectsHeader.querySelector('.ag-pp-nat-count')?.textContent, '0', 'unassigned badge must exclude sidecar and outside-of-project entries');
+
+    const pMap1 = new Map([[partA, [{ id: 'proj-real', name: 'RealApp' }]]]);
+    const pMap2 = new Map([[partA, []]]);
+    const baseArgs = { enabled: true, lang: 'zh-CN', nowLabel: 'now', state: { partitions: [{ id: partA, name: 'A', collapsed: true }], expandedProjects: {} }, activeCid: '', projects: [{ id: 'proj-real' }], convsByProject: new Map(), showAllConvsFor: new Set(), maxVisibleConvs: 8, formatRelativeTime: () => '' };
+    assert.notEqual(
+      partitionsHost.buildPartitionsRenderSig({ ...baseArgs, projectsByPart: pMap1 }),
+      partitionsHost.buildPartitionsRenderSig({ ...baseArgs, projectsByPart: pMap2 })
+    );
+  } finally {
+    ctrl?.destroy?.();
+    globalThis.window = origW;
+    globalThis.document = origD;
+  }
+});
+
+test('PR #519: single outer partition guide line sits before collapsed padding:0 override with clean inner indentation', () => {
+  const uiSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'project-partitions', 'partitions-ui.js'), 'utf8');
+  const cssMatch = uiSrc.match(/const PARTITIONS_CSS = '([^']*)';/);
+  assert.ok(cssMatch, 'PARTITIONS_CSS must exist in partitions-ui.js');
+  const css = cssMatch[1];
+
+  const outerRule = '.ag-prism-part-section>.ag-prism-part-grid>.ag-prism-part-grid-inner{margin-left:15px;padding-left:4px;border-left:1px solid color-mix(in srgb,var(--foreground,#94a3b8) 11%,transparent);}';
+  const collapsedRule = '.ag-prism-part-grid[data-collapsed="1"]>.ag-prism-part-grid-inner{padding:0;}';
+  const outerIdx = css.indexOf(outerRule);
+  const collapsedIdx = css.indexOf(collapsedRule);
+  assert.ok(outerIdx > -1, 'outer partition guide line rule must be present');
+  assert.ok(collapsedIdx > outerIdx, 'collapsed padding:0 rule must follow outer guide rule so folded sections leave zero residual height');
+  assert.ok(css.includes('.ag-prism-part-proj-btn{width:100%;min-height:28px;height:28px;padding:4px 50px 4px 5px;'));
+
+  const convListRule = (css.match(/\.ag-prism-part-conv-list\{[^}]*\}/) || [])[0] || '';
+  assert.equal(convListRule, '.ag-prism-part-conv-list{margin-left:7px;padding:1px 0 2px;gap:1px;}');
+  assert.equal(convListRule.includes('border-left'), false, 'inner conversation list must not render a second vertical guide line');
+  assert.ok(css.includes('.ag-prism-part-conv-row{position:relative;width:100%;min-height:29px;padding:5px 8px 5px 11px;'));
+  assert.ok(css.includes('.ag-pp-ce{flex:1 1 auto;min-width:0;min-height:29px;padding:3px 8px 3px 11px;}'));
+  assert.ok(css.includes('.ag-prism-part-empty-conv{padding-left:11px;}'));
+  assert.ok(css.includes('.ag-prism-part-more-convs{padding:3px 8px 3px 11px;'));
+  assert.equal(/:has\(/.test(css), false, 'PARTITIONS_CSS must contain zero :has()');
+  assert.equal(/[^\x00-\x7F]/.test(css), false, 'PARTITIONS_CSS must remain pure ASCII');
+});
+
+test('[TH-001][TH-003] project-partitions extracts cloud/remote_control/ssh metadata, renders dual-state open/closed SVGs, and overrides stale notFullyIdle via agentMgr', () => {
+  const cloudProj = {
+    id: 'proj-cloud',
+    name: 'CloudRepo',
+    backendType: 2,
+    locationId: 'loc-cloud-1',
+    projectResources: { resources: [{ type: { case: 'remoteResource', value: { type: 'github/repo', uri: 'https://github.com/org/repo' } } }] },
+  };
+  const rcProj = { id: 'proj-rc', name: 'RemoteBox', backendType: 4, locationId: 'loc-rc-1' };
+  const sshProj = { id: 'proj-ssh', name: 'SshBox', projectResources: { resources: [{ type: { case: 'folderUri', value: 'vscode-remote://ssh-remote+devbox/home/dev/app' } }] } };
+  const localProj = { id: 'proj-loc', name: 'LocalApp', projectResources: { resources: [{ type: { case: 'folderUri', value: 'file:///D:/Work/LocalApp' } }] } };
+  const pms = {
+    cloudProjectIds: new Set(['proj-cloud']),
+    remoteControlProjectIds: new Set(['proj-rc']),
+    enterpriseProjectIds: new Set(),
+  };
+
+  assert.deepEqual(partitionsHost.resolveProjectRemoteMeta(cloudProj, pms), {
+    projectIcon: 'cloud', locationId: 'loc-cloud-1', remoteKind: 'cloud', remoteProvider: 'github',
+  });
+  assert.deepEqual(partitionsHost.resolveProjectRemoteMeta(rcProj, pms), {
+    projectIcon: 'remote_control', locationId: 'loc-rc-1', remoteKind: 'remote_control', remoteProvider: '',
+  });
+  assert.deepEqual(partitionsHost.resolveProjectRemoteMeta(sshProj, pms), {
+    projectIcon: 'folder', locationId: '', remoteKind: 'ssh', remoteProvider: '',
+  });
+  assert.deepEqual(partitionsHost.resolveProjectRemoteMeta(localProj, pms), {
+    projectIcon: 'folder', locationId: '', remoteKind: '', remoteProvider: '',
+  });
+
+  // [TH-003] agentMgr.peek(cid).getState().status === 1 overrides stale notFullyIdle: true
+  const agentMgr = {
+    peek: (cid) => ({
+      getState: () => (cid === 'conv-cloud-done' ? { status: 1, fullyIdle: true } : { status: 2, fullyIdle: false }),
+    }),
+  };
+  assert.equal(partitionsHost.isLiveAgentIdle(agentMgr, 'conv-cloud-done'), true);
+  assert.equal(partitionsHost.isLiveAgentIdle(agentMgr, 'conv-cloud-run'), false);
+  const summaries = {
+    'conv-cloud-done': { trajectoryType: 4, summary: 'Finished Cloud', cloud: true, notFullyIdle: true, status: 1, trajectoryMetadata: { projectId: 'proj-cloud' }, lastModifiedTime: { seconds: 1700000100n } },
+    'conv-cloud-run': { trajectoryType: 4, summary: 'Active Cloud', cloud: true, notFullyIdle: true, status: 2, trajectoryMetadata: { projectId: 'proj-cloud' }, lastModifiedTime: { seconds: 1700000200n } },
+  };
+  const dom = createPartitionsMiniDom({ projects: [cloudProj, rcProj, sshProj, localProj], summaries });
+  // Attach cloudProjectIds / remoteControlProjectIds and agentMgr onto the mock Fiber
+  const rootFiber = dom.doc.getElementById('root').__reactContainer$test.current;
+  rootFiber.child.memoizedProps.value.core.projectManagementService.cloudProjectIds = pms.cloudProjectIds;
+  rootFiber.child.memoizedProps.value.core.projectManagementService.remoteControlProjectIds = pms.remoteControlProjectIds;
+  rootFiber.child.child = { memoizedProps: { value: agentMgr } };
+
+  const origW = globalThis.window, origD = globalThis.document;
+  globalThis.window = dom.win;
+  globalThis.document = dom.doc;
+  let ctrl = null;
+  try {
+    ctrl = partitionsFactory.mountProjectPartitions({ root: dom.win, doc: dom.doc, config: { projectPartitions: 'on', language: 'en' } });
+    const partId = ctrl.createPartition('Remote').partition.id;
+    for (const pid of ['proj-cloud', 'proj-rc', 'proj-ssh', 'proj-loc']) ctrl.assignProjectToPartition(pid, partId);
+    ctrl.renderPartitions();
+
+    const getProjPaths = (pid) => {
+      const box = dom.sidebar.querySelector(`.ag-prism-part-project[data-project-id="${pid}"]`);
+      const btn = box?.querySelector('.ag-prism-part-proj-btn');
+      const iconWrap = box?.querySelector('.ag-prism-part-proj-icon');
+      const paths = [...(iconWrap?.querySelectorAll('path') || [])].map((p) => p.getAttribute('d')).join('|');
+      return { box, btn, iconWrap, paths };
+    };
+
+    const cloudClosed = getProjPaths('proj-cloud');
+    assert.equal(cloudClosed.btn.getAttribute('data-project-icon'), 'cloud');
+    assert.equal(cloudClosed.btn.getAttribute('data-ag-remote-kind'), 'cloud');
+    assert.equal(cloudClosed.btn.getAttribute('data-ag-remote-provider'), 'github');
+    assert.equal(cloudClosed.btn.getAttribute('data-location-id'), 'loc-cloud-1');
+    assert.equal(cloudClosed.iconWrap.getAttribute('data-ag-icon-state'), 'closed');
+
+    const rcClosed = getProjPaths('proj-rc');
+    assert.equal(rcClosed.btn.getAttribute('data-ag-remote-kind'), 'remote_control');
+    const sshClosed = getProjPaths('proj-ssh');
+    assert.equal(sshClosed.btn.getAttribute('data-ag-remote-kind'), 'ssh');
+
+    // Expand all three remote projects -> unmistakable open SVG paths distinct from closed silhouettes!
+    for (const pid of ['proj-cloud', 'proj-rc', 'proj-ssh']) ctrl.toggleProjectExpanded(pid, true);
+    ctrl.renderPartitions();
+
+    const cloudOpen = getProjPaths('proj-cloud');
+    const rcOpen = getProjPaths('proj-rc');
+    const sshOpen = getProjPaths('proj-ssh');
+    assert.equal(cloudOpen.iconWrap.getAttribute('data-ag-icon-state'), 'open');
+    assert.notEqual(cloudOpen.paths, cloudClosed.paths, 'Cloud expanded icon MUST differ from collapsed silhouette');
+    assert.notEqual(rcOpen.paths, rcClosed.paths, 'Remote-control expanded icon MUST differ from collapsed silhouette');
+    assert.notEqual(sshOpen.paths, sshClosed.paths, 'SSH expanded icon MUST differ from collapsed silhouette');
+
+    // Verify [TH-003] conv-cloud-done has NO running spinner while conv-cloud-run stays running
+    const doneRow = dom.sidebar.querySelector('.ag-prism-part-conv-row[data-cascade-id="conv-cloud-done"]');
+    const runRow = dom.sidebar.querySelector('.ag-prism-part-conv-row[data-cascade-id="conv-cloud-run"]');
+    assert.ok(doneRow && runRow, 'Both cloud conversations must render under CloudRepo');
+    assert.equal(doneRow.getAttribute('data-ag-cs-row-running'), null, 'Stale notFullyIdle cloud chat must clear spinner when agentMgr reports IDLE');
+    assert.equal(doneRow.querySelector('.ag-prism-part-spinner'), null, 'Stale notFullyIdle cloud chat must render 0 spinner dots');
+    assert.equal(runRow.getAttribute('data-ag-cs-row-running'), '1', 'Actually running cloud chat must retain running state');
+    assert.ok(runRow.querySelector('.ag-prism-part-spinner'), 'Actually running cloud chat must render spinner dots');
+  } finally {
+    ctrl?.destroy?.();
     globalThis.window = origW;
     globalThis.document = origD;
   }

@@ -4,13 +4,16 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { createProxyFetch } from '../../sidecars/daemon/proxy-fetch.mjs';
 import { verifyOutboundUrlSafety } from '../security/net-guard.mjs';
-import { DLC_PARADIGM_REGISTRY, MAX_DLC_FILE_COUNT, MAX_DLC_UNCOMPRESSED_BYTES, isDlcExtensionAllowed } from './dlc-paradigm.mjs';
+import { DLC_PARADIGM_REGISTRY, MAX_DLC_FILE_COUNT, MAX_DLC_UNCOMPRESSED_BYTES, isDlcExtensionAllowed, isOfficialSignedTheme } from './dlc-paradigm.mjs';
 
 export { MAX_DLC_FILE_COUNT, MAX_DLC_UNCOMPRESSED_BYTES } from './dlc-paradigm.mjs';
 
 export const UA = 'Obsidian-Prism-DlcManager';
 export const MAX_DLC_ZIP_BYTES = 64 * 1024 * 1024;
+export const MAX_OUTER_ZIP_ENTRIES = 4096;
 export const MAX_DLC_MANIFEST_BYTES = 512 * 1024;
+export const DEFAULT_DLC_MANIFEST_TIMEOUT_MS = 6_000;
+export const DEFAULT_DLC_ZIP_TIMEOUT_MS = 90_000;
 export const MAX_REDIRECTS = 5;
 
 export const BLOCKED_DLC_EXTENSIONS = Object.freeze([
@@ -25,9 +28,9 @@ export const TRUSTED_DLC_HOSTS = Object.freeze([
 const TRUSTED_HOST_SET = new Set(TRUSTED_DLC_HOSTS);
 const REDIRECT_ONLY_CDN_HOSTS = new Set(TRUSTED_DLC_HOSTS.slice(3));
 const HOST_PREFIX_ALLOWLIST = Object.freeze({
-  'rmvdesi.github.io': ['/obsidian-prism/', '/prism-periodic-console/'],
-  'github.com': ['/rmvdesi/obsidian-prism/', '/rmvdesi/prism-periodic-console/'],
-  'raw.githubusercontent.com': ['/rmvdesi/obsidian-prism/', '/rmvdesi/prism-periodic-console/'],
+  'rmvdesi.github.io': ['/obsidian-prism/', '/prism-periodic-console/', '/prism-borealis-console/', '/borealis/'],
+  'github.com': ['/rmvdesi/obsidian-prism/', '/rmvdesi/prism-periodic-console/', '/rmvdesi/prism-borealis-console/', '/rmvdesi/borealis/'],
+  'raw.githubusercontent.com': ['/rmvdesi/obsidian-prism/', '/rmvdesi/prism-periodic-console/', '/rmvdesi/prism-borealis-console/', '/rmvdesi/borealis/'],
 });
 
 const EXPLICIT_PORT_RE = /^https:\/\/[^/?#]*:\d+(?:[/?#]|$)/i;
@@ -81,7 +84,7 @@ export function isTrustedDlcUrl(rawUrl, opts = {}) {
   return Array.isArray(prefixes) && prefixes.some((pre) => u.pathname.toLowerCase().startsWith(pre) && u.pathname.length > pre.length);
 }
 
-function validateZipEntryPathInternal(rawName, { isDir = false, kind = 'ui-addon', checkExtension = true } = {}) {
+function validateZipEntryPathInternal(rawName, { isDir = false, kind = 'ui-addon', checkExtension = true, allowThemeJs = false } = {}) {
   if (typeof rawName !== 'string' || !rawName || rawName.length > 256) return fail('invalid_zip_entry_path');
   if (/[\x00-\x1f\x7f]/.test(rawName) || rawName.includes('\\') || rawName.startsWith('/') || /^[a-zA-Z]:/.test(rawName) || rawName.includes(':')) {
     return fail('zip_slip_detected');
@@ -99,7 +102,7 @@ function validateZipEntryPathInternal(rawName, { isDir = false, kind = 'ui-addon
   const normalized = segments.join('/');
   if (!isDir) {
     const ext = path.posix.extname(normalized);
-    if (checkExtension && !isDlcExtensionAllowed(kind, normalized)) return fail('dlc_disallowed_extension', { file: normalized, ext });
+    if (checkExtension && !isDlcExtensionAllowed(kind, normalized, { allowThemeJs })) return fail('dlc_disallowed_extension', { file: normalized, ext });
     if (path.posix.basename(normalized).toLowerCase() === '.dlc-meta.json') return fail('reserved_dlc_filename', { file: normalized });
   }
   return { ok: true, normalized, segments, isDir };
@@ -108,11 +111,11 @@ function validateZipEntryPathInternal(rawName, { isDir = false, kind = 'ui-addon
 export function validateZipEntryPath(rawName, opts = {}) {
   const kind = Object.hasOwn(opts, 'kind') ? opts.kind : (opts.allowEngineBinaries ? 'engine-dlc' : 'ui-addon');
   if (!Object.hasOwn(DLC_PARADIGM_REGISTRY, kind)) return fail('dlc_unknown_kind');
-  return validateZipEntryPathInternal(rawName, { isDir: opts.isDir, kind });
+  return validateZipEntryPathInternal(rawName, { isDir: opts.isDir, kind, allowThemeJs: opts.allowThemeJs === true });
 }
 
 /** Pure Node (zlib.inflateRawSync + Buffer) safe ZIP parser blocking Zip-Slip, symlinks, blocked exts, and Zip bombs. */
-export function parseSafeZipBuffer(z, { maxBytes: requestedBytes, maxFiles: requestedFiles, kind = null, allowEngineBinaries = false } = {}) {
+export function parseSafeZipBuffer(z, { maxBytes: requestedBytes, maxFiles: requestedFiles, kind = null, allowEngineBinaries = false, trustedEd25519Pubkeys = null } = {}) {
   if (kind !== null && !Object.hasOwn(DLC_PARADIGM_REGISTRY, kind)) return fail('dlc_unknown_kind');
   const maxBytes = Math.floor(Math.min(MAX_DLC_UNCOMPRESSED_BYTES, Math.max(1, Number(requestedBytes) || MAX_DLC_UNCOMPRESSED_BYTES)));
   const maxFiles = Math.floor(Math.min(MAX_DLC_FILE_COUNT, Math.max(1, Number(requestedFiles) || MAX_DLC_FILE_COUNT)));
@@ -128,32 +131,60 @@ export function parseSafeZipBuffer(z, { maxBytes: requestedBytes, maxFiles: requ
   if (u16(eocd + 4) !== 0 || u16(eocd + 6) !== 0 || u16(eocd + 8) !== nEnt) return fail('unsupported_multipart_zip');
   if (nEnt === 0xffff || cdSize === 0xffffffff || cdOff === 0xffffffff) return fail('zip_size_limit_exceeded');
   if (nEnt === 0) return fail('empty_zip_archive');
-  if (nEnt > maxFiles) return fail('zip_too_many_entries');
+  if (nEnt > MAX_OUTER_ZIP_ENTRIES) return fail('zip_too_many_entries');
   if (cdOff + cdSize > eocd) return fail('corrupt_zip_central_dir');
 
-  const entries = [], seen = new Set();
-  let totU = 0, p = cdOff;
+  const rawHeaders = [];
+  let hasRootManifest = false;
+  let hasPrismDlcManifest = false;
+  let scanP = cdOff;
   for (let i = 0; i < nEnt; i += 1) {
-    if (p + 46 > cdOff + cdSize || u32(p) !== 0x02014b50) return fail('corrupt_zip_entry');
-    const fl = u16(p + 8), meth = u16(p + 10), crc = u32(p + 16), cSz = u32(p + 20), uSz = u32(p + 24);
-    const nLen = u16(p + 28), eLen = u16(p + 30), cLen = u16(p + 32), attr = u32(p + 38), lfh = u32(p + 42);
-    const nx = p + 46 + nLen + eLen + cLen;
+    if (scanP + 46 > cdOff + cdSize || u32(scanP) !== 0x02014b50) return fail('corrupt_zip_entry');
+    const fl = u16(scanP + 8), meth = u16(scanP + 10), crc = u32(scanP + 16), cSz = u32(scanP + 20), uSz = u32(scanP + 24);
+    const nLen = u16(scanP + 28), eLen = u16(scanP + 30), cLen = u16(scanP + 32), attr = u32(scanP + 38), lfh = u32(scanP + 42);
+    const nx = scanP + 46 + nLen + eLen + cLen;
     if (nx > cdOff + cdSize) return fail('corrupt_zip_entry');
-    const raw = z.subarray(p + 46, p + 46 + nLen).toString('utf8');
-    p = nx;
-    if (fl & 1) return fail('zip_encrypted_entry', { file: raw });
-    if (cSz === 0xffffffff || uSz === 0xffffffff || lfh === 0xffffffff) return fail('zip_size_limit_exceeded', { file: raw });
+    const raw = z.subarray(scanP + 46, scanP + 46 + nLen).toString('utf8');
+    scanP = nx;
     const um = (attr >>> 16) & 0o170000;
-    if (um === 0o120000) return fail('zip_symlink_not_allowed', { file: raw });
-    if (um !== 0 && um !== 0o100000 && um !== 0o040000) return fail('zip_special_file_not_allowed', { file: raw });
     const isDir = raw.endsWith('/') || um === 0o040000;
-    const pc = validateZipEntryPathInternal(raw, { isDir, checkExtension: false });
-    if (!pc.ok) return fail(pc.error, { file: raw });
-    if (isDir) continue;
+    if (!isDir) {
+      if (raw === 'dlc.manifest.json' || raw === 'manifest.json') hasRootManifest = true;
+      else if (raw === 'prism-dlc/dlc.manifest.json') hasPrismDlcManifest = true;
+    }
+    rawHeaders.push({ raw, fl, meth, crc, cSz, uSz, um, isDir, lfh });
+  }
+
+  const stripPrefix = !hasRootManifest && hasPrismDlcManifest ? 'prism-dlc/' : '';
+  if (!stripPrefix && nEnt > maxFiles) return fail('zip_too_many_entries');
+
+  const entries = [], seen = new Set();
+  let totU = 0, keptFiles = 0, keptDirs = 0;
+  for (let i = 0; i < rawHeaders.length; i += 1) {
+    const { raw, fl, meth, crc, cSz, uSz, um, isDir, lfh } = rawHeaders[i];
+    let entryName = raw;
+    if (stripPrefix) {
+      if (!raw.startsWith(stripPrefix)) continue;
+      entryName = raw.slice(stripPrefix.length);
+      if (!entryName && isDir) continue;
+    }
+    if (fl & 1) return fail('zip_encrypted_entry', { file: entryName });
+    if (cSz === 0xffffffff || uSz === 0xffffffff || lfh === 0xffffffff) return fail('zip_size_limit_exceeded', { file: entryName });
+    if (um === 0o120000) return fail('zip_symlink_not_allowed', { file: entryName });
+    if (um !== 0 && um !== 0o100000 && um !== 0o040000) return fail('zip_special_file_not_allowed', { file: entryName });
+    const pc = validateZipEntryPathInternal(entryName, { isDir, checkExtension: false });
+    if (!pc.ok) return fail(pc.error, { file: entryName });
+    if (isDir) {
+      if (stripPrefix && ++keptDirs > maxFiles * 4) return fail('zip_too_many_entries');
+      continue;
+    }
+    if (stripPrefix && ++keptFiles > maxFiles) return fail('zip_too_many_entries');
     const nm = pc.normalized, low = nm.toLowerCase();
     if (seen.has(low)) return fail('duplicate_zip_entry', { file: nm });
     seen.add(low);
-    if (uSz > maxBytes || totU + uSz > maxBytes) return fail('zip_size_limit_exceeded', { file: nm });
+    const cap = low === 'dlc.manifest.json' || low === 'manifest.json'
+      ? Math.min(maxBytes - totU, MAX_DLC_MANIFEST_BYTES) : maxBytes - totU;
+    if (uSz > cap) return fail('zip_size_limit_exceeded', { file: nm });
     if (lfh + 30 > cdOff || u32(lfh) !== 0x04034b50) return fail('corrupt_zip_local_header', { file: nm });
     const ds = lfh + 30 + u16(lfh + 26) + u16(lfh + 28);
     if (ds + cSz > cdOff) return fail('corrupt_zip_data_bounds', { file: nm });
@@ -163,7 +194,7 @@ export function parseSafeZipBuffer(z, { maxBytes: requestedBytes, maxFiles: requ
       if (cSz !== uSz) return fail('corrupt_zip_stored_size', { file: nm });
       data = Buffer.from(slice);
     } else if (meth === 8) {
-      try { data = zlib.inflateRawSync(slice, { maxOutputLength: Math.max(1, maxBytes - totU) }); } catch (e) {
+      try { data = zlib.inflateRawSync(slice, { maxOutputLength: Math.max(1, uSz) }); } catch (e) {
         return fail(e?.code === 'ERR_BUFFER_TOO_LARGE' || /maxOutputLength|too large/i.test(String(e?.message || '')) ? 'zip_size_limit_exceeded' : 'zip_inflate_failed', { file: nm });
       }
     } else return fail('zip_unsupported_method', { file: nm });
@@ -173,17 +204,19 @@ export function parseSafeZipBuffer(z, { maxBytes: requestedBytes, maxFiles: requ
     entries.push({ path: nm, segments: pc.segments, data, size: data.byteLength });
   }
   let packageKind = kind || null;
-  if (!packageKind) {
-    const manifestEntry = entries.find((entry) => entry.path === 'dlc.manifest.json') || entries.find((entry) => entry.path === 'manifest.json');
+  let parsedRawManifest = null;
+  const manifestEntry = entries.find((entry) => entry.path === 'dlc.manifest.json') || entries.find((entry) => entry.path === 'manifest.json');
+  if (manifestEntry) {
     try {
-      const rawManifest = JSON.parse(manifestEntry?.data.toString('utf8').replace(/^\uFEFF/, '') || '{}');
-      if (typeof rawManifest.kind === 'string') packageKind = rawManifest.kind;
+      parsedRawManifest = JSON.parse(manifestEntry.data.toString('utf8').replace(/^\uFEFF/, '') || '{}');
+      if (!packageKind && typeof parsedRawManifest?.kind === 'string') packageKind = parsedRawManifest.kind;
     } catch {}
   }
   if (!packageKind) packageKind = allowEngineBinaries ? 'engine-dlc' : 'ui-addon';
+  const allowThemeJs = packageKind === 'theme' && isOfficialSignedTheme(parsedRawManifest, trustedEd25519Pubkeys);
   if (Object.hasOwn(DLC_PARADIGM_REGISTRY, packageKind)) {
     for (const entry of entries) {
-      const extensionCheck = validateZipEntryPath(entry.path, { kind: packageKind });
+      const extensionCheck = validateZipEntryPath(entry.path, { kind: packageKind, allowThemeJs });
       if (!extensionCheck.ok) return fail(extensionCheck.error, { file: entry.path, ext: extensionCheck.ext });
     }
   }
@@ -239,7 +272,11 @@ export async function safeTrustedFetch(rawUrl, opts = {}, rc = 0) {
         }));
   const fetchFn = hasCustomFetch ? opts.fetchFn : proxyFetch;
   if (typeof fetchFn !== 'function') throw new Error('fetch_unavailable');
-  const sig = opts.signal || (typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(Math.max(500, Number(opts.timeoutMs) || 15_000)) : undefined);
+  const timeoutMs = Math.max(500, Number(opts.timeoutMs) || 15_000);
+  const timeoutSig = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(timeoutMs) : undefined;
+  const sig = opts.signal && timeoutSig && typeof AbortSignal?.any === 'function'
+    ? AbortSignal.any([opts.signal, timeoutSig])
+    : (opts.signal || timeoutSig);
   const proxyInfo = !hasCustomFetch && typeof proxyFetch.resolveProxyForUrl === 'function'
     ? await proxyFetch.resolveProxyForUrl(rawUrl, sig)
     : null;

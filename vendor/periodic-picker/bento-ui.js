@@ -1,6 +1,6 @@
 // Periodic Picker Bento UI & Theme Engine
 (function (root, factory) {
-  var api = factory();
+  var api = factory(root);
   if (typeof module === 'object' && module && typeof module.exports === 'object') {
     module.exports = api;
   }
@@ -15,8 +15,29 @@
   }
 })(
   typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this,
-  function () {
+  function (root) {
     'use strict';
+
+    function resolveCatalogApi() {
+      if (root && root.__agPeriodicModelCatalog && typeof root.__agPeriodicModelCatalog === 'object') {
+        return root.__agPeriodicModelCatalog;
+      }
+      if (typeof globalThis === 'object' && globalThis && globalThis.__agPeriodicModelCatalog) {
+        return globalThis.__agPeriodicModelCatalog;
+      }
+      if (typeof window === 'object' && window && window.__agPeriodicModelCatalog) {
+        return window.__agPeriodicModelCatalog;
+      }
+      if (typeof require === 'function') {
+        try {
+          var mod = require('./model-catalog.js');
+          if (mod && typeof mod === 'object') return mod;
+        } catch (e) {}
+      }
+      return null;
+    }
+
+    var CAT = resolveCatalogApi() || {};
 
     var STYLE_ID = 'ag-prism-periodic-picker-css';
     var ROOT_ID = 'ag-prism-periodic-picker-root';
@@ -24,28 +45,32 @@
     var SVG_NS = 'http://www.w3.org/2000/svg';
 
     var BENCHMARK_SOURCE_CITATION =
-      'Artificial Analysis v5.0 · Terminal-Bench · SWE-bench (2026Q4)';
-    var BENCHMARK_SOURCE_CITATION_SHORT = 'AA v5 · TermBench · SWE-bench (2026Q4)';
+      CAT.BENCHMARK_SOURCE_CITATION || 'Artificial Analysis v5.0 · Terminal-Bench · SWE-bench (2026Q4)';
+    var BENCHMARK_SOURCE_CITATION_SHORT =
+      CAT.BENCHMARK_SOURCE_CITATION_SHORT || 'AA v5 · TermBench · SWE-bench (2026Q4)';
+    var RADAR_AXES = CAT.RADAR_AXES || [];
 
-    var RADAR_AXES = [
-      { key: 'aa', zh: 'AA v5', en: 'AA v5', vertexZh: '推理', vertexEn: 'AA' },
-      { key: 'term', zh: 'TermBench', en: 'TermBench', vertexZh: '终端', vertexEn: 'Term' },
-      { key: 'sci', zh: 'HLE-D', en: 'HLE-D', vertexZh: '科学', vertexEn: 'Sci' },
-      { key: 'swe', zh: 'SWE-Pro', en: 'SWE-Pro', vertexZh: '工程', vertexEn: 'SWE' },
-      { key: 'tps', zh: '吞吐极速', en: 'Velocity', vertexZh: '极速', vertexEn: 'Speed' },
-    ];
-
-    var BENTO_I18N = {
-  'zh-CN': { detailsOpen: '展开面板 ▾', detailsClose: '收起面板 ▴', teleOff: '遥测未开启', teleOffTitle: '实时遥测未开启', teleDisabledTitle: '实时遥测已关闭', teleOffSub: '仅展示真实上下文指标 · 已禁用模拟数据', badgeDisabled: '已关闭', badgeOffline: '未开启', badgeTight: '紧凑 TIGHT', badgeOptimal: '充裕 OPTIMAL', kv: '缓存 ', free: '余量 ', specBtn: '规格', flipToSpec: '切换回 MOD-01 评测规格面板', flipToTele: '切换至 MOD-02 512K 实时遥测面板', metaKicker: '原生模型元信息', metaModel: '名称', metaEffort: '推理档位', metaDefault: '默认', metaId: '原生标识', metaNote: '未收录于 2026Q4 基准库 · 仅展示真实宿主元数据', ttHead: '2026Q4 评测口径与思考档位说明', infoAria: '评测指标与思考档位说明', ttLines: ['AA v5：Artificial Analysis 综合智力指数（满分 100）', 'TermBench：命令行与终端自主排障通过率（%）', 'HLE-D / GPQA-D：前沿科学与多步难题推理（%）', 'SWE-Pro / AutoBench：真实软件工程修复率（%）', '思考档位：Low 极速响应 · Med 均衡 · High 深度 · XHigh 极限推理'], locked: '锁定态', hoverTag: '预览', activeTag: '当前', orchTopo: '双核路由拓扑 · DUAL-CORE', planner: '规划核', runner: '执行核', inFlowDock: '内嵌底坞', stage3d: '全屏展台', dockReturn: '收起回输入框正下方内嵌底坞 (F)', stageExpand: '展开全屏 3D 展台并解锁自由旋转 (F)', unmute: '开启机械音效', mute: '静音', closeDock: '收起底坞 (Esc / Enter)', auxPrev: '上一页副盘模型', auxNext: '下一页副盘模型', pagePre: '第 ', pageSuf: ' 页', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', '吞吐极速'], radarVerts: ['推理', '终端', '科学', '工程', '极速'], },
-  'zh-TW': { detailsOpen: '展開面板 ▾', detailsClose: '收起面板 ▴', teleOff: '遙測未開啟', teleOffTitle: '即時遙測未開啟', teleDisabledTitle: '即時遙測已關閉', teleOffSub: '僅顯示真實上下文指標 · 已停用模擬資料', badgeDisabled: '已關閉', badgeOffline: '未開啟', badgeTight: '緊湊 TIGHT', badgeOptimal: '充裕 OPTIMAL', kv: '快取 ', free: '餘量 ', specBtn: '規格', flipToSpec: '切換回 MOD-01 評測規格面板', flipToTele: '切換至 MOD-02 512K 即時遙測面板', metaKicker: '原生模型中繼資料', metaModel: '名稱', metaEffort: '推理檔位', metaDefault: '預設', metaId: '原生識別', metaNote: '未收錄於 2026Q4 基準庫 · 僅顯示真實宿主中繼資料', ttHead: '2026Q4 評測口徑與思考檔位說明', infoAria: '評測指標與思考檔位說明', ttLines: ['AA v5：Artificial Analysis 綜合智力指數（滿分 100）', 'TermBench：命令列與終端自主排障通過率（%）', 'HLE-D / GPQA-D：前沿科學與多步難題推理（%）', 'SWE-Pro / AutoBench：真實軟體工程修復率（%）', '思考檔位：Low 極速響應 · Med 均衡 · High 深度 · XHigh 極限推理'], locked: '鎖定態', hoverTag: '預覽', activeTag: '目前', orchTopo: '雙核路由拓樸 · DUAL-CORE', planner: '規劃核', runner: '執行核', inFlowDock: '內嵌底塢', stage3d: '全螢幕展台', dockReturn: '收合回輸入框下方內嵌底塢 (F)', stageExpand: '展開全螢幕 3D 展台並解鎖自由旋轉 (F)', unmute: '開啟機械音效', mute: '靜音', closeDock: '收合底塢 (Esc / Enter)', auxPrev: '上一頁副盤模型', auxNext: '下一頁副盤模型', pagePre: '第 ', pageSuf: ' 頁', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', '吞吐極速'], radarVerts: ['推理', '終端', '科學', '工程', '極速'], },
-  en: { detailsOpen: 'Details ▾', detailsClose: 'Hide Panel ▴', teleOff: 'Telemetry Off', teleOffTitle: 'Telemetry Offline', teleDisabledTitle: 'Telemetry Disabled', teleOffSub: 'Live metrics only · Synthetic fallback disabled', badgeDisabled: 'DISABLED', badgeOffline: 'OFFLINE', badgeTight: 'TIGHT', badgeOptimal: 'OPTIMAL', kv: 'KV ', free: 'Free ', specBtn: 'Spec', flipToSpec: 'Switch to MOD-01 Spec & Benchmarks', flipToTele: 'Switch to MOD-02 512K Telemetry', metaKicker: 'NATIVE MODEL METADATA', metaModel: 'MODEL', metaEffort: 'EFFORT', metaDefault: 'Default', metaId: 'TAG / ID', metaNote: 'Not listed in 2026Q4 benchmarks · Showing live host metadata', ttHead: '2026Q4 Benchmarks & Thinking Tiers', infoAria: 'Benchmark metrics and thinking tiers explanation', ttLines: ['AA v5: Artificial Analysis Intelligence Index (0-100)', 'TermBench: Autonomous terminal & CLI task accuracy (%)', 'HLE-D / GPQA-D: Frontier science & deep reasoning (%)', 'SWE-Pro / AutoBench: Real-world software engineering (%)', 'Effort: Low Fast · Med Balanced · High Deep · XHigh Max'], locked: 'Locked', hoverTag: 'Hover', activeTag: 'Active', orchTopo: 'Dual-Core Routing Topology', planner: 'PLANNER', runner: 'RUNNER', inFlowDock: 'In-Flow Dock', stage3d: '3D Stage', dockReturn: 'Return to In-Flow Desk Dock below Input Box (F)', stageExpand: 'Expand Fullscreen 3D Stage & Free Orbit (F)', unmute: 'Unmute Audio', mute: 'Mute Audio', closeDock: 'Collapse Dock (Esc / Enter)', auxPrev: 'Previous aux pad page', auxNext: 'Next aux pad page', pagePre: 'Page ', pageSuf: '', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Velocity'], radarVerts: ['AA', 'Term', 'Sci', 'SWE', 'Speed'], },
-  ja: { detailsOpen: '詳細 ▾', detailsClose: 'パネルを閉じる ▴', teleOff: '計測オフ', teleOffTitle: 'テレメトリ未接続', teleDisabledTitle: 'テレメトリ無効', teleOffSub: '実測コンテキスト指標のみ表示 · 擬似データ無効', badgeDisabled: '無効', badgeOffline: 'オフライン', badgeTight: '逼迫 TIGHT', badgeOptimal: '余裕 OPTIMAL', kv: 'KV ', free: '残 ', specBtn: '仕様', flipToSpec: 'MOD-01 ベンチマーク仕様へ戻る', flipToTele: 'MOD-02 512K リアルタイム計測へ切替', metaKicker: 'ネイティブモデルメタ情報', metaModel: 'モデル', metaEffort: '推論レベル', metaDefault: '既定', metaId: '識別子', metaNote: '2026Q4 ベンチ対象外 · ホスト実メタデータを表示中', ttHead: '2026Q4 評価指標と推論レベル説明', infoAria: '評価指標と推論レベルの説明', ttLines: ['AA v5：Artificial Analysis 総合知能指数 (100点満点)', 'TermBench：端末・CLI 自律修復成功率 (%)', 'HLE-D / GPQA-D：先端科学・多段推論正答率 (%)', 'SWE-Pro / AutoBench：実ソフトウェア修正率 (%)', '推論レベル：Low 高速 · Med 均衡 · High 深層 · XHigh 極限'], locked: 'ロック中', hoverTag: 'プレビュー', activeTag: '現在', orchTopo: 'デュアルコア経路トポロジ', planner: '計画コア', runner: '実行コア', inFlowDock: 'インラインドック', stage3d: '3Dステージ', dockReturn: '入力欄下のインラインドックへ戻す (F)', stageExpand: '全画面 3D ステージを展開して自由回転 (F)', unmute: 'メカニカル音を有効化', mute: 'ミュート', closeDock: 'ドックを閉じる (Esc / Enter)', auxPrev: '前のサブキーページ', auxNext: '次のサブキーページ', pagePre: '', pageSuf: ' ページ', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', '生成速度'], radarVerts: ['AA', 'Term', '科学', 'SWE', '速度'], },
-  ko: { detailsOpen: '상세 ▾', detailsClose: '패널 접기 ▴', teleOff: '텔레메트리 꺼짐', teleOffTitle: '텔레메트리 오프라인', teleDisabledTitle: '텔레메트리 비활성', teleOffSub: '실시간 컨텍스트 지표만 표시 · 가상 데이터 비활성화', badgeDisabled: '꺼짐', badgeOffline: '오프라인', badgeTight: '부족 TIGHT', badgeOptimal: '여유 OPTIMAL', kv: '캐시 ', free: '여유 ', specBtn: '사양', flipToSpec: 'MOD-01 벤치마크 사양으로 전환', flipToTele: 'MOD-02 512K 실시간 텔레메트리로 전환', metaKicker: '기본 모델 메타데이터', metaModel: '모델', metaEffort: '추론 수준', metaDefault: '기본값', metaId: '태그 / ID', metaNote: '2026Q4 벤치마크 미등재 · 호스트 메타데이터 표시 중', ttHead: '2026Q4 벤치마크 및 사고 수준 안내', infoAria: '벤치마크 지표 및 사고 수준 안내', ttLines: ['AA v5: Artificial Analysis 종합 지능 지수 (0-100)', 'TermBench: 터미널·CLI 자율 작업 정확도 (%)', 'HLE-D / GPQA-D: 첨단 과학 및 심층 추론 (%)', 'SWE-Pro / AutoBench: 실제 소프트웨어 엔지니어링 (%)', '수준: Low 고속 · Med 균형 · High 심층 · XHigh 최대'], locked: '잠김', hoverTag: '미리보기', activeTag: '활성', orchTopo: '듀얼 코어 라우팅 토폴로지', planner: '플래너', runner: '러너', inFlowDock: '인라인 독', stage3d: '3D 스테이지', dockReturn: '입력창 아래 인라인 독으로 복귀 (F)', stageExpand: '전체 화면 3D 스테이지 및 자유 회전 (F)', unmute: '키캡 사운드 켜기', mute: '음소거', closeDock: '독 닫기 (Esc / Enter)', auxPrev: '이전 보조 키 페이지', auxNext: '다음 보조 키 페이지', pagePre: '', pageSuf: '페이지', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', '처리 속도'], radarVerts: ['AA', 'Term', '과학', 'SWE', '속도'], },
-  es: { detailsOpen: 'Detalles ▾', detailsClose: 'Ocultar ▴', teleOff: 'Telemetría apagada', teleOffTitle: 'Telemetría desconectada', teleDisabledTitle: 'Telemetría desactivada', teleOffSub: 'Solo métricas reales · Datos sintéticos desactivados', badgeDisabled: 'APAGADA', badgeOffline: 'OFFLINE', badgeTight: 'JUSTO', badgeOptimal: 'ÓPTIMO', kv: 'KV ', free: 'Libre ', specBtn: 'Espec.', flipToSpec: 'Volver a especificaciones MOD-01', flipToTele: 'Cambiar a telemetría MOD-02 512K', metaKicker: 'METADATOS DEL MODELO', metaModel: 'MODELO', metaEffort: 'ESFUERZO', metaDefault: 'Predet.', metaId: 'TAG / ID', metaNote: 'Fuera de benchmarks 2026Q4 · Mostrando metadatos reales', ttHead: 'Benchmarks 2026Q4 y niveles de esfuerzo', infoAria: 'Explicación de métricas y niveles de razonamiento', ttLines: ['AA v5: Índice de inteligencia Artificial Analysis (0-100)', 'TermBench: Precisión autónoma en terminal y CLI (%)', 'HLE-D / GPQA-D: Ciencia de frontera y razonamiento (%)', 'SWE-Pro / AutoBench: Ingeniería de software real (%)', 'Esfuerzo: Low Rápido · Med Equil. · High Prof. · XHigh Máx'], locked: 'Bloqueado', hoverTag: 'Vista previa', activeTag: 'Activo', orchTopo: 'Topología de doble núcleo', planner: 'PLANIF.', runner: 'EJECUTOR', inFlowDock: 'Dock integrado', stage3d: 'Escena 3D', dockReturn: 'Volver al dock bajo el editor (F)', stageExpand: 'Expandir escena 3D y órbita libre (F)', unmute: 'Activar sonido', mute: 'Silenciar', closeDock: 'Contraer dock (Esc / Enter)', auxPrev: 'Página anterior', auxNext: 'Página siguiente', pagePre: 'Página ', pageSuf: '', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Velocidad'], radarVerts: ['AA', 'Term', 'Cienc.', 'SWE', 'Vel.'], },
-  fr: { detailsOpen: 'Détails ▾', detailsClose: 'Masquer ▴', teleOff: 'Télémétrie coupée', teleOffTitle: 'Télémétrie hors ligne', teleDisabledTitle: 'Télémétrie désactivée', teleOffSub: 'Métriques réelles uniquement · Secours synthétique coupé', badgeDisabled: 'COUPÉE', badgeOffline: 'HORS LIGNE', badgeTight: 'SERRÉ', badgeOptimal: 'OPTIMAL', kv: 'KV ', free: 'Libre ', specBtn: 'Spéc.', flipToSpec: 'Revenir au panneau MOD-01', flipToTele: 'Passer à la télémétrie MOD-02 512K', metaKicker: 'MÉTADONNÉES NATIVES', metaModel: 'MODÈLE', metaEffort: 'EFFORT', metaDefault: 'Défaut', metaId: 'TAG / ID', metaNote: 'Absent des benchmarks 2026Q4 · Métadonnées hôte réelles', ttHead: 'Benchmarks 2026Q4 et niveaux de réflexion', infoAria: 'Explication des benchmarks et niveaux de réflexion', ttLines: ['AA v5 : Indice d’intelligence Artificial Analysis (0-100)', 'TermBench : Précision autonome terminal & CLI (%)', 'HLE-D / GPQA-D : Science avancée & raisonnement (%)', 'SWE-Pro / AutoBench : Génie logiciel réel (%)', 'Effort : Low Rapide · Med Équil. · High Prof. · XHigh Max'], locked: 'Verrouillé', hoverTag: 'Aperçu', activeTag: 'Actif', orchTopo: 'Topologie double cœur', planner: 'PLANIF.', runner: 'EXÉC.', inFlowDock: 'Dock intégré', stage3d: 'Scène 3D', dockReturn: 'Revenir au dock sous la zone de saisie (F)', stageExpand: 'Agrandir la scène 3D en plein écran (F)', unmute: 'Activer le son', mute: 'Couper le son', closeDock: 'Fermer le dock (Esc / Enter)', auxPrev: 'Page précédente', auxNext: 'Page suivante', pagePre: 'Page ', pageSuf: '', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Vélocité'], radarVerts: ['AA', 'Term', 'Sci', 'SWE', 'Vit.'], },
-  de: { detailsOpen: 'Details ▾', detailsClose: 'Ausblenden ▴', teleOff: 'Telemetrie aus', teleOffTitle: 'Telemetrie offline', teleDisabledTitle: 'Telemetrie deaktiviert', teleOffSub: 'Nur Live-Kontextmetriken · Synthetik deaktiviert', badgeDisabled: 'AUS', badgeOffline: 'OFFLINE', badgeTight: 'KNAPP', badgeOptimal: 'OPTIMAL', kv: 'KV ', free: 'Frei ', specBtn: 'Daten', flipToSpec: 'Zurück zu MOD-01 Spezifikationen', flipToTele: 'Zu MOD-02 512K-Telemetrie wechseln', metaKicker: 'NATIVE MODELL-METADATEN', metaModel: 'MODELL', metaEffort: 'AUFWAND', metaDefault: 'Standard', metaId: 'TAG / ID', metaNote: 'Nicht in 2026Q4-Benchmarks · Zeige echte Host-Metadaten', ttHead: '2026Q4-Benchmarks & Denkstufen', infoAria: 'Erklärung zu Benchmarks und Denkstufen', ttLines: ['AA v5: Artificial Analysis Intelligence Index (0-100)', 'TermBench: Autonome Terminal- & CLI-Aufgaben (%)', 'HLE-D / GPQA-D: Spitzenwissenschaft & Tiefenlogik (%)', 'SWE-Pro / AutoBench: Reale Softwareentwicklung (%)', 'Aufwand: Low Schnell · Med Ausgew. · High Tief · XHigh Max'], locked: 'Gesperrt', hoverTag: 'Vorschau', activeTag: 'Aktiv', orchTopo: 'Dual-Core-Routingtopologie', planner: 'PLANER', runner: 'RUNNER', inFlowDock: 'Inline-Dock', stage3d: '3D-Bühne', dockReturn: 'Zurück zum Inline-Dock unter dem Eingabefeld (F)', stageExpand: 'Vollbild-3D-Bühne & freies Drehen (F)', unmute: 'Ton einschalten', mute: 'Stummschalten', closeDock: 'Dock schließen (Esc / Enter)', auxPrev: 'Vorherige Aux-Seite', auxNext: 'Nächste Aux-Seite', pagePre: 'Seite ', pageSuf: '', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Tempo'], radarVerts: ['AA', 'Term', 'Wiss.', 'SWE', 'Tempo'], },
-  tr: { detailsOpen: 'Ayrıntılar ▾', detailsClose: 'Paneli Gizle ▴', teleOff: 'Telemetri Kapalı', teleOffTitle: 'Telemetri Çevrimdışı', teleDisabledTitle: 'Telemetri Devre Dışı', teleOffSub: 'Yalnızca canlı bağlam metrikleri · Sentetik veri kapalı', badgeDisabled: 'KAPALI', badgeOffline: 'ÇEVRİMDIŞI', badgeTight: 'DAR', badgeOptimal: 'OPTİMAL', kv: 'KV ', free: 'Boş ', specBtn: 'Özellik', flipToSpec: 'MOD-01 Özellik ve Kıyaslama paneline geç', flipToTele: 'MOD-02 512K Telemetri paneline geç', metaKicker: 'YEREL MODEL ÜSTVERİSİ', metaModel: 'MODEL', metaEffort: 'DÜZEY', metaDefault: 'Varsayılan', metaId: 'ETİKET / ID', metaNote: '2026Q4 kıyaslamasında yok · Yalnızca gerçek ana makine üstverisi', ttHead: '2026Q4 Kıyaslama Ölçütleri ve Düşünme Düzeyleri', infoAria: 'Kıyaslama metrikleri ve düşünme düzeyleri açıklaması', ttLines: ['AA v5: Artificial Analysis Zeka Endeksi (0-100)', 'TermBench: Otonom terminal ve CLI sorun giderme (%)', 'HLE-D / GPQA-D: İleri bilim ve çok adımlı akıl yürütme (%)', 'SWE-Pro / AutoBench: Gerçek yazılım mühendisliği çözümü (%)', 'Düzey: Low Hızlı · Med Dengeli · High Derin · XHigh Maks'], locked: 'Kilitli', hoverTag: 'Önizleme', activeTag: 'Aktif', orchTopo: 'ÇİFT ÇEKİRDEK YÖNLENDİRME TOPOLOJİSİ', planner: 'PLANLAYICI', runner: 'YÜRÜTÜCÜ', inFlowDock: 'Satır İçi Yuva', stage3d: '3D Sahne', dockReturn: 'Giriş kutusunun altındaki yuvaya dön (F)', stageExpand: 'Tam ekran 3D sahneyi aç ve serbest döndür (F)', unmute: 'Mekanik sesi aç', mute: 'Sesi kapat', closeDock: 'Yuvayı kapat (Esc / Enter)', auxPrev: 'Önceki yardımcı sayfa', auxNext: 'Sonraki yardımcı sayfa', pagePre: 'Sayfa ', pageSuf: '', radarAxes: ['AA v5', 'TermBench', 'HLE-D', 'SWE-Pro', 'Hız'], radarVerts: ['AA', 'Term', 'Bilim', 'SWE', 'Hız'], },
-    };
+    var BENTO_I18N = (function (ks, ak) {
+      var out = {}, rows = [
+        "zh-CN:展开面板 ▾|收起面板 ▴|遥测未开启|实时遥测未开启|实时遥测已关闭|仅展示真实上下文指标 · 已禁用模拟数据|已关闭|未开启|紧凑 TIGHT|充裕 OPTIMAL|缓存 |余量 |规格|切换回 MOD-01 评测规格面板|切换至 MOD-02 512K 实时遥测面板|原生模型元信息|名称|推理档位|默认|原生标识|未收录于 2026Q4 基准库 · 仅展示真实宿主元数据|2026Q4 评测口径与思考档位说明|评测指标与思考档位说明|AA v5：Artificial Analysis 综合智力指数（满分 100）~TermBench：命令行与终端自主排障通过率（%）~HLE-D / GPQA-D：前沿科学与多步难题推理（%）~SWE-Pro / AutoBench：真实软件工程修复率（%）~思考档位：Low 极速响应 · Med 均衡 · High 深度 · XHigh 极限推理|锁定态|预览|当前|双核路由拓扑 · DUAL-CORE|规划核|执行核|内嵌底坞|全屏展台|收起回输入框正下方内嵌底坞 (F)|展开全屏 3D 展台并解锁自由旋转 (F)|开启机械音效|静音|收起底坞 (Esc / Enter)|上一页副盘模型|下一页副盘模型|第 | 页|AA v5~TermBench~HLE-D~SWE-Pro~吞吐极速|推理~终端~科学~工程~极速",
+        "zh-TW:展開面板 ▾|收起面板 ▴|遙測未開啟|即時遙測未開啟|即時遙測已關閉|僅顯示真實上下文指標 · 已停用模擬資料|已關閉|未開啟|緊湊 TIGHT|充裕 OPTIMAL|快取 |餘量 |規格|切換回 MOD-01 評測規格面板|切換至 MOD-02 512K 即時遙測面板|原生模型中繼資料|名稱|推理檔位|預設|原生識別|未收錄於 2026Q4 基準庫 · 僅顯示真實宿主中繼資料|2026Q4 評測口徑與思考檔位說明|評測指標與思考檔位說明|AA v5：Artificial Analysis 綜合智力指數（滿分 100）~TermBench：命令列與終端自主排障通過率（%）~HLE-D / GPQA-D：前沿科學與多步難題推理（%）~SWE-Pro / AutoBench：真實軟體工程修復率（%）~思考檔位：Low 極速響應 · Med 均衡 · High 深度 · XHigh 極限推理|鎖定態|預覽|目前|雙核路由拓樸 · DUAL-CORE|規劃核|執行核|內嵌底塢|全螢幕展台|收合回輸入框下方內嵌底塢 (F)|展開全螢幕 3D 展台並解鎖自由旋轉 (F)|開啟機械音效|靜音|收合底塢 (Esc / Enter)|上一頁副盤模型|下一頁副盤模型|第 | 頁|AA v5~TermBench~HLE-D~SWE-Pro~吞吐極速|推理~終端~科學~工程~極速",
+        "en:Details ▾|Hide Panel ▴|Telemetry Off|Telemetry Offline|Telemetry Disabled|Live metrics only · Synthetic fallback disabled|DISABLED|OFFLINE|TIGHT|OPTIMAL|KV |Free |Spec|Switch to MOD-01 Spec & Benchmarks|Switch to MOD-02 512K Telemetry|NATIVE MODEL METADATA|MODEL|EFFORT|Default|TAG / ID|Not listed in 2026Q4 benchmarks · Showing live host metadata|2026Q4 Benchmarks & Thinking Tiers|Benchmark metrics and thinking tiers explanation|AA v5: Artificial Analysis Intelligence Index (0-100)~TermBench: Autonomous terminal & CLI task accuracy (%)~HLE-D / GPQA-D: Frontier science & deep reasoning (%)~SWE-Pro / AutoBench: Real-world software engineering (%)~Effort: Low Fast · Med Balanced · High Deep · XHigh Max|Locked|Hover|Active|Dual-Core Routing Topology|PLANNER|RUNNER|In-Flow Dock|3D Stage|Return to In-Flow Desk Dock below Input Box (F)|Expand Fullscreen 3D Stage & Free Orbit (F)|Unmute Audio|Mute Audio|Collapse Dock (Esc / Enter)|Previous aux pad page|Next aux pad page|Page ||AA v5~TermBench~HLE-D~SWE-Pro~Velocity|AA~Term~Sci~SWE~Speed",
+        "ja:詳細 ▾|パネルを閉じる ▴|計測オフ|テレメトリ未接続|テレメトリ無効|実測コンテキスト指標のみ表示 · 擬似データ無効|無効|オフライン|逼迫 TIGHT|余裕 OPTIMAL|KV |残 |仕様|MOD-01 ベンチマーク仕様へ戻る|MOD-02 512K リアルタイム計測へ切替|ネイティブモデルメタ情報|モデル|推論レベル|既定|識別子|2026Q4 ベンチ対象外 · ホスト実メタデータを表示中|2026Q4 評価指標と推論レベル説明|評価指標と推論レベルの説明|AA v5：Artificial Analysis 総合知能指数 (100点満点)~TermBench：端末・CLI 自律修復成功率 (%)~HLE-D / GPQA-D：先端科学・多段推論正答率 (%)~SWE-Pro / AutoBench：実ソフトウェア修正率 (%)~推論レベル：Low 高速 · Med 均衡 · High 深層 · XHigh 極限|ロック中|プレビュー|現在|デュアルコア経路トポロジ|計画コア|実行コア|インラインドック|3Dステージ|入力欄下のインラインドックへ戻す (F)|全画面 3D ステージを展開して自由回転 (F)|メカニカル音を有効化|ミュート|ドックを閉じる (Esc / Enter)|前のサブキーページ|次のサブキーページ|| ページ|AA v5~TermBench~HLE-D~SWE-Pro~生成速度|AA~Term~科学~SWE~速度",
+        "ko:상세 ▾|패널 접기 ▴|텔레메트리 꺼짐|텔레메트리 오프라인|텔레메트리 비활성|실시간 컨텍스트 지표만 표시 · 가상 데이터 비활성화|꺼짐|오프라인|부족 TIGHT|여유 OPTIMAL|캐시 |여유 |사양|MOD-01 벤치마크 사양으로 전환|MOD-02 512K 실시간 텔레메트리로 전환|기본 모델 메타데이터|모델|추론 수준|기본값|태그 / ID|2026Q4 벤치마크 미등재 · 호스트 메타데이터 표시 중|2026Q4 벤치마크 및 사고 수준 안내|벤치마크 지표 및 사고 수준 안내|AA v5: Artificial Analysis 종합 지능 지수 (0-100)~TermBench: 터미널·CLI 자율 작업 정확도 (%)~HLE-D / GPQA-D: 첨단 과학 및 심층 추론 (%)~SWE-Pro / AutoBench: 실제 소프트웨어 엔지니어링 (%)~수준: Low 고속 · Med 균형 · High 심층 · XHigh 최대|잠김|미리보기|활성|듀얼 코어 라우팅 토폴로지|플래너|러너|인라인 독|3D 스테이지|입력창 아래 인라인 독으로 복귀 (F)|전체 화면 3D 스테이지 및 자유 회전 (F)|키캡 사운드 켜기|음소거|독 닫기 (Esc / Enter)|이전 보조 키 페이지|다음 보조 키 페이지||페이지|AA v5~TermBench~HLE-D~SWE-Pro~처리 속도|AA~Term~과학~SWE~속도",
+        "es:Detalles ▾|Ocultar ▴|Telemetría apagada|Telemetría desconectada|Telemetría desactivada|Solo métricas reales · Datos sintéticos desactivados|APAGADA|OFFLINE|JUSTO|ÓPTIMO|KV |Libre |Espec.|Volver a especificaciones MOD-01|Cambiar a telemetría MOD-02 512K|METADATOS DEL MODELO|MODELO|ESFUERZO|Predet.|TAG / ID|Fuera de benchmarks 2026Q4 · Mostrando metadatos reales|Benchmarks 2026Q4 y niveles de esfuerzo|Explicación de métricas y niveles de razonamiento|AA v5: Índice de inteligencia Artificial Analysis (0-100)~TermBench: Precisión autónoma en terminal y CLI (%)~HLE-D / GPQA-D: Ciencia de frontera y razonamiento (%)~SWE-Pro / AutoBench: Ingeniería de software real (%)~Esfuerzo: Low Rápido · Med Equil. · High Prof. · XHigh Máx|Bloqueado|Vista previa|Activo|Topología de doble núcleo|PLANIF.|EJECUTOR|Dock integrado|Escena 3D|Volver al dock bajo el editor (F)|Expandir escena 3D y órbita libre (F)|Activar sonido|Silenciar|Contraer dock (Esc / Enter)|Página anterior|Página siguiente|Página ||AA v5~TermBench~HLE-D~SWE-Pro~Velocidad|AA~Term~Cienc.~SWE~Vel.",
+        "fr:Détails ▾|Masquer ▴|Télémétrie coupée|Télémétrie hors ligne|Télémétrie désactivée|Métriques réelles uniquement · Secours synthétique coupé|COUPÉE|HORS LIGNE|SERRÉ|OPTIMAL|KV |Libre |Spéc.|Revenir au panneau MOD-01|Passer à la télémétrie MOD-02 512K|MÉTADONNÉES NATIVES|MODÈLE|EFFORT|Défaut|TAG / ID|Absent des benchmarks 2026Q4 · Métadonnées hôte réelles|Benchmarks 2026Q4 et niveaux de réflexion|Explication des benchmarks et niveaux de réflexion|AA v5 : Indice d’intelligence Artificial Analysis (0-100)~TermBench : Précision autonome terminal & CLI (%)~HLE-D / GPQA-D : Science avancée & raisonnement (%)~SWE-Pro / AutoBench : Génie logiciel réel (%)~Effort : Low Rapide · Med Équil. · High Prof. · XHigh Max|Verrouillé|Aperçu|Actif|Topologie double cœur|PLANIF.|EXÉC.|Dock intégré|Scène 3D|Revenir au dock sous la zone de saisie (F)|Agrandir la scène 3D en plein écran (F)|Activer le son|Couper le son|Fermer le dock (Esc / Enter)|Page précédente|Page suivante|Page ||AA v5~TermBench~HLE-D~SWE-Pro~Vélocité|AA~Term~Sci~SWE~Vit.",
+        "de:Details ▾|Ausblenden ▴|Telemetrie aus|Telemetrie offline|Telemetrie deaktiviert|Nur Live-Kontextmetriken · Synthetik deaktiviert|AUS|OFFLINE|KNAPP|OPTIMAL|KV |Frei |Daten|Zurück zu MOD-01 Spezifikationen|Zu MOD-02 512K-Telemetrie wechseln|NATIVE MODELL-METADATEN|MODELL|AUFWAND|Standard|TAG / ID|Nicht in 2026Q4-Benchmarks · Zeige echte Host-Metadaten|2026Q4-Benchmarks & Denkstufen|Erklärung zu Benchmarks und Denkstufen|AA v5: Artificial Analysis Intelligence Index (0-100)~TermBench: Autonome Terminal- & CLI-Aufgaben (%)~HLE-D / GPQA-D: Spitzenwissenschaft & Tiefenlogik (%)~SWE-Pro / AutoBench: Reale Softwareentwicklung (%)~Aufwand: Low Schnell · Med Ausgew. · High Tief · XHigh Max|Gesperrt|Vorschau|Aktiv|Dual-Core-Routingtopologie|PLANER|RUNNER|Inline-Dock|3D-Bühne|Zurück zum Inline-Dock unter dem Eingabefeld (F)|Vollbild-3D-Bühne & freies Drehen (F)|Ton einschalten|Stummschalten|Dock schließen (Esc / Enter)|Vorherige Aux-Seite|Nächste Aux-Seite|Seite ||AA v5~TermBench~HLE-D~SWE-Pro~Tempo|AA~Term~Wiss.~SWE~Tempo",
+        "tr:Ayrıntılar ▾|Paneli Gizle ▴|Telemetri Kapalı|Telemetri Çevrimdışı|Telemetri Devre Dışı|Yalnızca canlı bağlam metrikleri · Sentetik veri kapalı|KAPALI|ÇEVRİMDIŞI|DAR|OPTİMAL|KV |Boş |Özellik|MOD-01 Özellik ve Kıyaslama paneline geç|MOD-02 512K Telemetri paneline geç|YEREL MODEL ÜSTVERİSİ|MODEL|DÜZEY|Varsayılan|ETİKET / ID|2026Q4 kıyaslamasında yok · Yalnızca gerçek ana makine üstverisi|2026Q4 Kıyaslama Ölçütleri ve Düşünme Düzeyleri|Kıyaslama metrikleri ve düşünme düzeyleri açıklaması|AA v5: Artificial Analysis Zeka Endeksi (0-100)~TermBench: Otonom terminal ve CLI sorun giderme (%)~HLE-D / GPQA-D: İleri bilim ve çok adımlı akıl yürütme (%)~SWE-Pro / AutoBench: Gerçek yazılım mühendisliği çözümü (%)~Düzey: Low Hızlı · Med Dengeli · High Derin · XHigh Maks|Kilitli|Önizleme|Aktif|ÇİFT ÇEKİRDEK YÖNLENDİRME TOPOLOJİSİ|PLANLAYICI|YÜRÜTÜCÜ|Satır İçi Yuva|3D Sahne|Giriş kutusunun altındaki yuvaya dön (F)|Tam ekran 3D sahneyi aç ve serbest döndür (F)|Mekanik sesi aç|Sesi kapat|Yuvayı kapat (Esc / Enter)|Önceki yardımcı sayfa|Sonraki yardımcı sayfa|Sayfa ||AA v5~TermBench~HLE-D~SWE-Pro~Hız|AA~Term~Bilim~SWE~Hız",
+        "vi:Chi tiết ▾|Ẩn bảng ▴|Tắt đo lường|Đo lường ngoại tuyến|Đo lường đã tắt|Chỉ số thực tế · Tắt dữ liệu giả lập|ĐÃ TẮT|NGOẠI TUYẾN|CHẬT|TỐI ƯU|KV |Trống |Cấu hình|Chuyển sang bảng thông số MOD-01|Chuyển sang đo lường MOD-02 512K|DỮ LIỆU GỐC MÔ HÌNH|MÔ HÌNH|MỨC ĐỘ|Mặc định|THẺ / ID|Ngoài chuẩn 2026Q4 · Hiển thị siêu dữ liệu thực|Thang đo 2026Q4 & Mức suy luận|Giải thích chỉ số đánh giá và mức suy luận|AA v5: Chỉ số trí tuệ Artificial Analysis (0-100)~TermBench: Độ chính xác CLI & terminal tự chủ (%)~HLE-D / GPQA-D: Khoa học chuyên sâu & suy luận (%)~SWE-Pro / AutoBench: Kỹ thuật phần mềm thực tế (%)~Mức: Low Nhanh · Med Cân bằng · High Sâu · XHigh Tối đa|Đã khóa|Xem trước|Đang dùng|ĐỊNH TUYẾN LÕI KÉP · DUAL-CORE|LẬP KẾ HOẠCH|THỰC THI|Dock lồng|Sân khấu 3D|Thu gọn về Dock dưới ô nhập (F)|Mở sân khấu 3D toàn màn hình & xoay tự do (F)|Bật âm phím cơ|Tắt tiếng|Đóng Dock (Esc / Enter)|Trang phụ trước|Trang phụ sau|Trang ||AA v5~TermBench~HLE-D~SWE-Pro~Tốc độ|AA~Term~KH~SWE~Tốc độ",
+        "pt-BR:Detalhes ▾|Ocultar ▴|Telemetria desligada|Telemetria offline|Telemetria desativada|Métricas reais · Sem dados sintéticos|DESLIG.|OFFLINE|APERTADO|ÓTIMO|KV |Livre |Espec.|Voltar às especificações MOD-01|Ir para telemetria MOD-02 512K|METADADOS NATIVOS|MODELO|ESFORÇO|Padrão|TAG / ID|Fora do benchmark 2026Q4 · Exibindo metadados do host|Benchmarks 2026Q4 e níveis de raciocínio|Explicação das métricas e níveis de esforço|AA v5: Índice Artificial Analysis (0-100)~TermBench: Precisão autônoma em terminal e CLI (%)~HLE-D / GPQA-D: Ciência de ponta e raciocínio (%)~SWE-Pro / AutoBench: Engenharia de software real (%)~Esforço: Low Ágil · Med Equil. · High Prof. · XHigh Máx|Travado|Prévia|Ativo|TOPOLOGIA DUAL-CORE|PLANEJADOR|EXECUTOR|Dock integrado|Palco 3D|Recolher para o dock abaixo da entrada (F)|Expandir palco 3D em tela cheia (F)|Ativar som|Silenciar|Fechar dock (Esc / Enter)|Página anterior|Próxima página|Pág. ||AA v5~TermBench~HLE-D~SWE-Pro~Vazão|AA~Term~Ciênc.~SWE~Vel."
+      ];
+      for (var r = 0; r < rows.length; r++) {
+        var p = rows[r].indexOf(':'), l = rows[r].slice(0, p), vs = rows[r].slice(p + 1).split('|'), o = {};
+        for (var i = 0; i < ks.length; i++) o[ks[i]] = ak[ks[i]] ? vs[i].split('~') : vs[i];
+        out[l] = o;
+      }
+      return out;
+    })('detailsOpen,detailsClose,teleOff,teleOffTitle,teleDisabledTitle,teleOffSub,badgeDisabled,badgeOffline,badgeTight,badgeOptimal,kv,free,specBtn,flipToSpec,flipToTele,metaKicker,metaModel,metaEffort,metaDefault,metaId,metaNote,ttHead,infoAria,ttLines,locked,hoverTag,activeTag,orchTopo,planner,runner,inFlowDock,stage3d,dockReturn,stageExpand,unmute,mute,closeDock,auxPrev,auxNext,pagePre,pageSuf,radarAxes,radarVerts'.split(','), { ttLines: 1, radarAxes: 1, radarVerts: 1 });
 
     function normalizePeriodicLang(raw) {
       var s = String(raw || '').trim().toLowerCase().replace(/_/g, '-');
@@ -59,6 +84,8 @@
       if (/^fr(?:$|-)/.test(s) || s === 'french') return 'fr';
       if (/^de(?:$|-)/.test(s) || s === 'german') return 'de';
       if (/^tr(?:$|-)/.test(s) || s === 'turkish' || s === 'türkçe') return 'tr';
+      if (/^vi(?:$|-)/.test(s) || s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
+      if (/^pt(?:$|-)|^portugu/.test(s)) return 'pt-BR';
       if (/^en(?:$|-)/.test(s) || s === 'english') return 'en';
       return '';
     }
@@ -85,119 +112,8 @@
       return BENTO_I18N.en;
     }
 
-    var CORE_FOUR_ELEMENTS = [
-      { slotZ: 1, symbol: 'H' },
-      { slotZ: 6, symbol: 'C' },
-      { slotZ: 10, symbol: 'Ne' },
-      { slotZ: 18, symbol: 'Ar' },
-    ];
-
-    var MINI_BADGE_SOUL_HEX = {
-      1: { dark: '#56C8FA', light: '#0284C7' },
-      6: { dark: '#669DF6', light: '#2563EB' },
-      10: { dark: '#F4845F', light: '#D95D24' },
-      18: { dark: '#9B7DF7', light: '#6D28D9' },
-      orchestrator: { dark: '#E2B354', light: '#A16207' },
-      flash: { dark: '#38BDF8', light: '#0284C7' },
-      claude: { dark: '#DF8458', light: '#B45309' },
-      gpt: { dark: '#4FD1C5', light: '#0F766E' },
-      fallback: { dark: '#8EA4C8', light: '#475569' },
-    };
-
-    var MINI_BADGE_THEME_SUBSTRATES = {
-      'obsidian-dark': {
-        surfaceRgb: [255, 255, 255],
-        surfaceBaseAlpha: 0.038,
-        tintSurfaceAlpha: 0.092,
-        borderRgb: [218, 228, 255],
-        borderAlpha: 0.19,
-        fgRgb: [204, 212, 226],
-        fgTintMix: 0.36,
-        borderTintMix: 0.28,
-      },
-      'warm-dark': {
-        surfaceRgb: [245, 236, 222],
-        surfaceBaseAlpha: 0.046,
-        tintSurfaceAlpha: 0.096,
-        borderRgb: [232, 206, 174],
-        borderAlpha: 0.22,
-        fgRgb: [218, 208, 194],
-        fgTintMix: 0.38,
-        borderTintMix: 0.30,
-      },
-      'crystal-light': {
-        surfaceRgb: [15, 23, 42],
-        surfaceBaseAlpha: 0.056,
-        tintSurfaceAlpha: 0.096,
-        borderRgb: [15, 23, 42],
-        borderAlpha: 0.22,
-        fgRgb: [26, 36, 52],
-        fgTintMix: 0.24,
-        borderTintMix: 0.26,
-      },
-      'alabaster-light': {
-        surfaceRgb: [42, 32, 20],
-        surfaceBaseAlpha: 0.062,
-        tintSurfaceAlpha: 0.096,
-        borderRgb: [42, 32, 20],
-        borderAlpha: 0.23,
-        fgRgb: [36, 30, 24],
-        fgTintMix: 0.22,
-        borderTintMix: 0.24,
-      },
-    };
-
-    var HUD_GEM_STYLES = {
-      1: {
-        dot: 'linear-gradient(135deg, #38BDF8 0%, #7DD3FC 55%, #BAE6FD 100%)',
-        glow: 'rgba(56, 189, 248, 0.36)',
-        ring: 'rgba(56, 189, 248, 0.24)',
-        haloDark: 'rgba(56, 189, 248, 0.032)',
-        haloLight: 'rgba(2, 132, 199, 0.024)',
-      },
-      6: {
-        dot: 'linear-gradient(135deg, #2563EB 0%, #3B82F6 50%, #67E8F9 100%)',
-        glow: 'rgba(59, 130, 246, 0.38)',
-        ring: 'rgba(96, 165, 250, 0.26)',
-        haloDark: 'rgba(59, 130, 246, 0.034)',
-        haloLight: 'rgba(29, 78, 216, 0.024)',
-      },
-      10: {
-        dot: 'linear-gradient(135deg, #FF5A3D 0%, #FF6B4A 52%, #FFB347 100%)',
-        glow: 'rgba(255, 107, 74, 0.38)',
-        ring: 'rgba(255, 138, 92, 0.25)',
-        haloDark: 'rgba(255, 107, 74, 0.032)',
-        haloLight: 'rgba(234, 88, 12, 0.024)',
-      },
-      18: {
-        dot: 'linear-gradient(135deg, #3B66F5 0%, #7C5CFF 55%, #A78BFA 100%)',
-        glow: 'rgba(124, 92, 255, 0.38)',
-        ring: 'rgba(139, 92, 246, 0.26)',
-        haloDark: 'rgba(124, 92, 255, 0.034)',
-        haloLight: 'rgba(109, 40, 217, 0.024)',
-      },
-      fallback: {
-        dot: 'linear-gradient(180deg, #60A5FA 0%, #3B82F6 100%)',
-        glow: 'rgba(59, 130, 246, 0.34)',
-        ring: 'rgba(96, 165, 250, 0.22)',
-        haloDark: 'rgba(59, 130, 246, 0.048)',
-        haloLight: 'rgba(37, 99, 235, 0.036)',
-      },
-      monoDark: {
-        dot: 'linear-gradient(180deg, #F1F5F9 0%, #CBD5E1 100%)',
-        glow: 'rgba(226, 232, 240, 0.36)',
-        ring: 'rgba(226, 232, 240, 0.22)',
-        haloDark: 'rgba(208, 216, 230, 0.058)',
-        haloLight: 'rgba(100, 116, 139, 0.045)',
-      },
-      monoLight: {
-        dot: 'linear-gradient(180deg, #334155 0%, #0F172A 100%)',
-        glow: 'rgba(51, 65, 85, 0.26)',
-        ring: 'rgba(51, 65, 85, 0.18)',
-        haloDark: 'rgba(208, 216, 230, 0.058)',
-        haloLight: 'rgba(71, 85, 105, 0.045)',
-      },
-    };
+    var CORE_FOUR_ELEMENTS = CAT.CORE_FOUR_ELEMENTS || [];
+    var HUD_GEM_STYLES = CAT.HUD_GEM_STYLES || {};
 
     var DRAG_SEL = ' :is(.ag-pp-spatial-dock,.ag-pp-bento-grid,.ag-pp-stage,.ag-pp-gl-canvas,.ag-pp-hit-layer,.ag-pp-right-wing,.ag-pp-bento-card)';
     var RM_SEL = ':is(#ag-prism-periodic-picker-root,.ag-pp-spatial-dock,.ag-pp-bento-grid,.ag-pp-stage,.ag-pp-right-wing,.ag-pp-hud-pill,.ag-pp-hud-reset-btn,.ag-pp-floor-shadow,.ag-pp-radar-poly,.ag-pp-radar-poly-runner,.ag-pp-radar-poly-cmp,.ag-pp-radar-fill,.ag-pp-crystal-fill,.ag-pp-bench-tooltip,.ag-pp-bento-card.is-session-switching .ag-pp-spec-body,.ag-pp-bento-card.is-session-switching .ag-pp-tele-screen,.ag-pp-bento-card.is-session-switching .ag-pp-tele-subscreen)';
@@ -772,78 +688,12 @@
 
     /* ── Theme Profile & Color Computation ─────────────────────────────────── */
 
-    function parseHexRgb255(hex, fallbackRgb) {
-      var s = String(hex || '').trim();
-      if (s.charAt(0) === '#') s = s.slice(1);
-      if (s.length === 3) {
-        s = s.charAt(0) + s.charAt(0) + s.charAt(1) + s.charAt(1) + s.charAt(2) + s.charAt(2);
-      }
-      if (s.length !== 6) return fallbackRgb || [136, 150, 172];
-      var num = parseInt(s, 16);
-      if (isNaN(num)) return fallbackRgb || [136, 150, 172];
-      return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
-    }
-
-    function lerpRgb255(a, b, t) {
-      var k = t < 0 ? 0 : t > 1 ? 1 : t;
-      return [
-        Math.round(a[0] + (b[0] - a[0]) * k),
-        Math.round(a[1] + (b[1] - a[1]) * k),
-        Math.round(a[2] + (b[2] - a[2]) * k),
-      ];
-    }
-
-    function rgba255Css(rgb, alpha) {
-      var a = Math.round((alpha < 0 ? 0 : alpha > 1 ? 1 : alpha) * 1000) / 1000;
-      return 'rgba(' + rgb[0] + ', ' + rgb[1] + ', ' + rgb[2] + ', ' + a + ')';
-    }
-
-    function rgb255ToHex(rgb) {
-      var to2 = function (v) {
-        var h = Math.max(0, Math.min(255, Math.round(v))).toString(16);
-        return h.length === 1 ? '0' + h : h;
-      };
-      return ('#' + to2(rgb[0]) + to2(rgb[1]) + to2(rgb[2])).toUpperCase();
-    }
-
     function resolveThemeNativeMiniBadgeColors(tintKey, profile) {
-      var prof = profile || { id: 'obsidian-dark', isLight: false, isMono: false, accent: 'follow', primaryHex: '#669DF6' };
-      var kitId = MINI_BADGE_THEME_SUBSTRATES[prof.id] ? prof.id : (prof.isLight ? 'crystal-light' : 'obsidian-dark');
-      var sub = MINI_BADGE_THEME_SUBSTRATES[kitId];
-
-      if (prof.isMono || prof.accent === 'mono') {
-        var monoFg = prof.isLight
-          ? (kitId === 'alabaster-light' ? '#3B352E' : '#334155')
-          : (kitId === 'warm-dark' ? '#CFC8BE' : '#C8CDD6');
-        return {
-          bg: rgba255Css(sub.surfaceRgb, sub.surfaceBaseAlpha + 0.012),
-          fg: monoFg,
-          border: rgba255Css(sub.borderRgb, sub.borderAlpha),
-        };
+      var cat = CAT && CAT.resolveThemeNativeMiniBadgeColors ? CAT : resolveCatalogApi();
+      if (cat && typeof cat.resolveThemeNativeMiniBadgeColors === 'function') {
+        return cat.resolveThemeNativeMiniBadgeColors(tintKey, profile);
       }
-
-      var soulEntry = MINI_BADGE_SOUL_HEX[tintKey] || MINI_BADGE_SOUL_HEX.fallback;
-      var soulHex = prof.isLight ? soulEntry.light : soulEntry.dark;
-      var soulRgb = parseHexRgb255(soulHex, sub.fgRgb);
-
-      var harmonyRgb = soulRgb;
-      var acc = String(prof.accent || 'follow');
-      if (acc === 'cobalt' || acc === 'iris' || acc === 'amber') {
-        var hostAccRgb = parseHexRgb255(prof.primaryHex, soulRgb);
-        harmonyRgb = lerpRgb255(hostAccRgb, soulRgb, 0.25);
-      } else if (kitId === 'warm-dark' && tintKey === 'orchestrator') {
-        harmonyRgb = [228, 182, 98];
-      }
-
-      var bgRgb = lerpRgb255(sub.surfaceRgb, harmonyRgb, 0.62);
-      var borderRgb = lerpRgb255(sub.borderRgb, harmonyRgb, sub.borderTintMix);
-      var fgRgb = lerpRgb255(sub.fgRgb, harmonyRgb, sub.fgTintMix);
-
-      return {
-        bg: rgba255Css(bgRgb, sub.tintSurfaceAlpha),
-        fg: rgb255ToHex(fgRgb),
-        border: rgba255Css(borderRgb, sub.borderAlpha + 0.04),
-      };
+      return { bg: 'rgba(255, 255, 255, 0.05)', fg: '#C8CDD6', border: 'rgba(218, 228, 255, 0.19)' };
     }
 
     var cachedComputedThemeByDoc = typeof WeakMap === 'function' ? new WeakMap() : null;
@@ -1002,23 +852,25 @@
     }
 
     function hudGemColorsForZ(slotZ, profile) {
+      var gems = HUD_GEM_STYLES.fallback ? HUD_GEM_STYLES : ((resolveCatalogApi() || {}).HUD_GEM_STYLES || HUD_GEM_STYLES);
       if (profile && profile.isMono) {
-        return profile.isLight ? HUD_GEM_STYLES.monoLight : HUD_GEM_STYLES.monoDark;
+        return profile.isLight ? gems.monoLight : gems.monoDark;
       }
-      return HUD_GEM_STYLES[slotZ] || HUD_GEM_STYLES.fallback;
+      return gems[slotZ] || gems.fallback;
     }
 
     function selectHudIslandElements(entries, availMap) {
+      var core = CORE_FOUR_ELEMENTS.length ? CORE_FOUR_ELEMENTS : ((resolveCatalogApi() || {}).CORE_FOUR_ELEMENTS || CORE_FOUR_ELEMENTS);
       if (!Array.isArray(entries) || entries.length === 0) {
-        return CORE_FOUR_ELEMENTS.slice();
+        return core.slice();
       }
       if (entries.length <= 4) {
         return entries.slice();
       }
       var picked = [];
       var seen = new Set();
-      for (var ci = 0; ci < CORE_FOUR_ELEMENTS.length; ci += 1) {
-        var cz = CORE_FOUR_ELEMENTS[ci].slotZ;
+      for (var ci = 0; ci < core.length; ci += 1) {
+        var cz = core[ci].slotZ;
         if (availMap && availMap.has(cz)) {
           picked.push(availMap.get(cz));
           seen.add(cz);

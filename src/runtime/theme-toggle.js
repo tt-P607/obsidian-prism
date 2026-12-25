@@ -1,4 +1,4 @@
-// Obsidian Prism — Phase 1 Theme Override & ViewTransition Controller (9 locales, 0 innerHTML)
+// Obsidian Prism — Phase 1 Theme Override & ViewTransition Controller (11 locales, 0 innerHTML)
 (function (root, factory) {
   const api = factory();
   if (root) root.__agPrismThemeToggle = api;
@@ -17,9 +17,11 @@
     fr: 'Clair|Sombre|Clic droit: Auto|Mode fond (optique sombre) · Cliquer pour le mode clair|Mode clair activé, fond en pause|Retour au fond',
     de: 'Hell|Dunkel|Rechtsklick: Auto|Hintergrundmodus (dunkle Optik) · Klicken für hellen Modus|Heller Modus aktiv, Hintergrund pausiert|Zurück zu Hintergrund',
     tr: 'Açık|Koyu|Sağ tık: Oto|Duvar kağıdı modu (koyu optik) · Açık mod için tıklayın|Açık moda geçildi, duvar kağıdı duraklatıldı|Duvar kağıdına dön',
+    vi: 'Sáng|Tối|Chuột phải: Tự động|Chế độ hình nền (quang học tối) · Nhấp để sang Sáng|Đã chuyển sang chế độ Sáng, tạm dừng hình nền|Về chế độ hình nền',
+    'pt-BR': 'Claro|Escuro|Botão dir.: Auto|Modo papel de parede (ótica escura) · Clique para claro|Modo claro ativado, papel de parede pausado|Voltar ao papel de parede',
   };
   const TC = 'theme-dark|theme-light|dark|light|dark-theme|light-theme'.split('|');
-  const NT = 'no-transitions';
+  const NT = 'ag-th-sw';
   const CS = 'color-scheme';
 
   function createThemeToggleController(ctx) {
@@ -29,25 +31,54 @@
     const de = () => D.documentElement;
     const qs = (s, r = D) => r?.querySelector?.(s) || null;
     const clHas = (e, c) => Boolean(e?.classList?.contains?.(c));
+    const isExt = (e) => { const t = e?.getAttribute?.('data-ag-theme-id'); return Boolean((t && t !== 'classic') || e?.getAttribute?.('data-ag-prism-theme-pack')); };
     const sp = (e, k, v) => e?.style?.setProperty?.(k, v);
     const gp = (e, k) => e?.style?.getPropertyValue?.(k) || '';
 
-    let sn = null, dm = '', gn = 0, pd = null, gT = 0, tT = 0, lp = 0, ld = 0, bt = null, idEl = null, idHad = false, wpSeq = 1, wg = 0;
-    const clrTr = () => { CT(gT); gT = 0; pd = null; de()?.classList?.remove?.(NT); };
+    let sn = null, dm = '', gn = 0, pd = null, gT = 0, tT = 0, lp = 0, ld = 0, bt = null, idEl = null, idHad = false, wpSeq = 1, wg = 0, vfEl = null, ownFrz = false;
+    const VF_ID = 'ag-br-vt-freeze-style';
+    const setVfCss = (on) => {
+      try {
+        if (!vfEl && on && typeof D.createElement === 'function') {
+          vfEl = D.getElementById?.(VF_ID) || D.createElement('style');
+          if (vfEl) {
+            if (!vfEl.id) vfEl.id = VF_ID;
+            if (!vfEl.textContent) vfEl.textContent = 'button,a,svg,span{transition:none!important}';
+            if (!vfEl.parentNode) (D.head || de())?.appendChild?.(vfEl);
+          }
+        }
+        if (vfEl) vfEl.disabled = !on;
+      } catch {}
+    };
+    const emitVt = (ev) => {
+      if (typeof W.CustomEvent !== 'function') return;
+      for (const tg of [W, D]) try { tg?.dispatchEvent?.(new W.CustomEvent(ev)); } catch {}
+    };
+    const vtFrz = (on) => {
+      const h = de();
+      if (h) on ? sA(h, 'data-ag-br-vt-freeze', '1') : h.removeAttribute?.('data-ag-br-vt-freeze');
+      for (const s of ['[data-testid="sidebar-split"]>div:first-child', '[data-testid="pane-titlebar-toolbar"]']) {
+        const el = qs(s);
+        if (el) on ? sA(el, 'data-ag-br-vt-freeze', '1') : el.removeAttribute?.('data-ag-br-vt-freeze');
+      }
+      setVfCss(on);
+    };
+    const clrTr = (emitRes) => { CT(gT); gT = 0; pd = null; de()?.classList?.remove?.(NT); if (ownFrz) { ownFrz = false; vtFrz(false); if (emitRes) emitVt('ag-br:vt-resume'); } };
     const osD = () => (typeof W.matchMedia === 'function' ? W.matchMedia('(prefers-color-scheme: dark)')?.matches : undefined);
     const ov = () => gC().themeOverride || 'auto';
     const isWpOn = () => {
       const h = de(), l = h?.getAttribute?.('data-ag-wp-live');
-      return Boolean(h && (h.getAttribute?.('data-ag-prism-wallpaper') === 'on' || l === '1' || l === 'dark'));
+      return Boolean(h && (h.getAttribute?.('data-ag-prism-wallpaper') === 'on' || l === '1' || l === 'dark' || l === 'light'));
     };
     const rdC = (e) => TC.filter((c) => clHas(e, c));
     const hd = (a, b) => !(a.length ? a : b).some((c) => c.includes('l'));
-    const dk = () => isWpOn() || (ov() === 'auto' ? hd(rdC(D.body), rdC(de())) : ov() === 'dark');
+    const dk = () => (ov() === 'auto' ? hd(rdC(D.body), rdC(de())) : ov() === 'dark');
     const tx = () => (TI[gL()] || TI.en).split('|');
 
     const dom = (o, h) => {
       const es = [D.body, h || de()], au = o === 'auto';
       if (au && !sn && !idEl) return;
+      if (!au && sn && dm === o && es[0] && clHas(es[0], 'theme-' + o) && (!es[1] || clHas(es[1], 'theme-' + o)) && (!idEl || clHas(idEl, 'dark') === (o === 'dark'))) return;
       if (!au) { if (!sn) sn = [rdC(es[0]), rdC(es[1]), gp(es[0], CS), gp(es[1], CS), osD()]; dm = o; }
       const co = au ? osD() : void 0, osF = au && sn && typeof co === 'boolean' && typeof sn[4] === 'boolean' && co !== sn[4], exC = au && sn && dm && es[0] && !clHas(es[0], 'theme-' + dm);
       const ap = (e, u, k) => { e?.classList?.remove?.(...TC.filter((c) => k || c.includes('l') === (u === 'dark'))); e?.classList?.add?.('theme-' + u); sp(e, CS, u); };
@@ -71,7 +102,7 @@
 
     const syncBtn = () => {
       if (!bt?.isConnected) return;
-      const t = tx(), p = isWpOn() ? t[3] : `${t[dk() ? 0 : 1]} (${t[2]})`;
+      const t = tx(), p = `${t[dk() ? 0 : 1]} (${t[2]})`;
       sA(bt, 'data-override', ov());
       sA(bt, 'title', p);
       sA(bt, 'aria-label', p);
@@ -125,7 +156,7 @@
             e?.stopPropagation?.(); CT(tT); tT = 0; try { t.remove(); } catch {}
             if (isD()) return;
             ++gn; clrTr();
-            if (wpPrevOv && ov() !== wpPrevOv) { sO(wpPrevOv); eO(wpPrevOv); }
+            if (wpPrevOv && ov() !== wpPrevOv) { dom(wpPrevOv, de()); sO(wpPrevOv); eO(wpPrevOv); }
             void wpSave(true, wpPrevOv); aR();
             try { oT(); W.dispatchEvent?.(new CustomEvent('ag-prism-theme-switch', { detail: { mode: ov(), resolvedTheme: 'dark', themeOverride: ov(), effectiveTheme: 'dark' } })); } catch {}
           };
@@ -138,32 +169,40 @@
       } catch {}
     };
 
-    const tg = (m = 'toggle', ox, oy, skipWp) => {
+    const tg = (m = 'toggle', ox, oy) => {
       const h = de();
       if (isD() || !h) return { ok: false };
-      const wasWp = isWpOn(), prevOv = ov();
       const nv = m === 'dark' || m === 'light' || m === 'auto' ? m : (pd ?? dk()) ? 'light' : 'dark';
-      const pauseWp = wasWp && nv === 'light';
-      const stPre = W?.__agPrismWallpaper?.getState?.()?.preWallpaperTheme;
-      const preWp = pauseWp ? (stPre === 'auto' || stPre === 'dark' || stPre === 'light' ? stPre : prevOv) : '';
-      const ed = nv === 'auto' ? (wasWp && !pauseWp ? true : (sn ? hd(sn[0], sn[1]) : hd(rdC(D.body), rdC(h)))) : nv === 'dark';
+      const ed = nv === 'auto' ? (sn ? hd(sn[0], sn[1]) : hd(rdC(D.body), rdC(h))) : nv === 'dark';
       const rt = ed ? 'dark' : 'light';
-      const d = { mode: nv, resolvedTheme: rt, themeOverride: nv, effectiveTheme: rt, ...(pauseWp ? { pausedWallpaper: true, preWallpaperTheme: preWp } : {}) };
+      const d = { mode: nv, resolvedTheme: rt, themeOverride: nv, effectiveTheme: rt };
       const g = ++gn, r = bt?.isConnected ? bt.getBoundingClientRect?.() : null, iw = W.innerWidth || 1280, ih = W.innerHeight || 800;
       const x = ox > 0 || ox === 0 ? ox : r?.width ? (r.left + r.width / 2) | 0 : iw - 110;
       const y = oy > 0 || oy === 0 ? oy : r?.height ? (r.top + r.height / 2) | 0 : 48;
       const ok = () => !isD() && g === gn;
-      pd = ed; CT(gT); h.classList?.add?.(NT);
+      const ext = isExt(h);
+      const isBr = h.getAttribute?.('data-ag-theme-id') === 'borealis';
+      const hadFrz = ext && h.getAttribute?.('data-ag-br-vt-freeze') === '1';
+      const useVt = typeof D.startViewTransition === 'function' && !mR() && gC().performanceMode !== 'performance';
+      pd = ed; CT(gT);
+      if (!ext) h.classList?.add?.(NT);
+      else if (useVt && !hadFrz) {
+        ownFrz = true; vtFrz(true);
+        if (isBr) {
+          const mr = Math.ceil(Math.hypot(Math.max(x, iw - x), Math.max(y, ih - y)));
+          sp(h, '--vt-x', `${Math.round(x)}px`); sp(h, '--vt-y', `${Math.round(y)}px`); sp(h, '--vt-r', `${mr}px`);
+          emitVt('ag-br:vt-pause');
+        }
+      }
 
+      let pDone = 0;
+      const persistNow = () => { if (!pDone && ok()) { pDone = 1; try { eO(nv); } catch {} } };
       const cm = () => {
         if (!ok()) return;
-        if (pauseWp) {
-          if (skipWp) syncWpClient(false);
-          else void wpSave(false, preWp);
-        }
+        dom(nv, h);
         sO(nv); aR();
-        try { W.dispatchEvent?.(new CustomEvent('ag-prism-theme-switch', { detail: { ...d, forceSlotSync: true } })); } catch {}
-        if (pauseWp && !skipWp) tst(preWp);
+        persistNow();
+        try { W.dispatchEvent?.(new CustomEvent('ag-prism-theme-switch', { detail: { ...d, forceSlotSync: true, deferHeavy: Boolean(ext && (hadFrz || useVt)) } })); } catch {}
       };
 
       let dn = 0;
@@ -171,16 +210,20 @@
         if (dn) return;
         dn = 1;
         if (g !== gn) return;
-        clrTr();
-        if (!isD()) rAF(() => ST(() => { if (ok()) { eO(nv); try { oT(); } catch {} } }, 0));
+        clrTr(ext);
+        if (!isD()) rAF(() => ST(() => { if (ok()) { persistNow(); try { oT(); } catch {} } }, 0));
       };
 
-      if (typeof D.startViewTransition === 'function' && !mR() && gC().performanceMode !== 'performance') {
+      if (useVt) {
         let vt;
         try { vt = D.startViewTransition(cm); } catch { cm(); }
         if (vt?.ready?.then) {
-          const c = (z) => `circle(${z}px at ${x}px ${y}px)`;
-          vt.ready.then(() => { if (ok()) h.animate({ clipPath: [c(0), c(Math.hypot(Math.max(x, iw - x), Math.max(y, ih - y)))] }, { duration: 360, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', pseudoElement: '::view-transition-new(root)' }); }).catch(() => {});
+          if (!isBr) {
+            const xp = ((x / iw) * 100).toFixed(2), yp = ((y / ih) * 100).toFixed(2);
+            const rp = ((Math.hypot(Math.max(x, iw - x), Math.max(y, ih - y)) / (Math.hypot(iw, ih) / Math.SQRT2)) * 100).toFixed(2);
+            const c = (z) => `circle(${z}% at ${xp}% ${yp}%)`;
+            vt.ready.then(() => { if (ok()) h.animate({ clipPath: [c(0), c(rp)] }, { duration: 360, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', pseudoElement: '::view-transition-new(root)' }); }).catch(() => {});
+          }
           if (vt.finished?.finally) vt.finished.finally(fn); else ST(fn, 400);
           gT = ST(fn, 900);
         } else rAF(fn);
@@ -219,7 +262,10 @@
       gT = tT = lp = 0;
       pd = null;
       de()?.classList?.remove?.(NT);
+      if (ownFrz) { ownFrz = false; vtFrz(false); emitVt('ag-br:vt-resume'); }
       if (full) {
+        try { vfEl?.remove?.(); } catch {}
+        vfEl = null;
         try { bt?.remove?.(); qs('.ag-prism-theme-toast')?.remove?.(); } catch {}
         bt = null;
         dom('auto');
@@ -237,13 +283,13 @@
       sO: (v) => { S.config.themeOverride = v; ok(() => W?.__agPrism?.sync?.({ themeOverride: v })); },
       gL: () => S.lang || S.config.language || 'en', isD: isDead,
       mR: () => (W?.__agPrismReducedMotion ? !!W.__agPrismReducedMotion(D, W) : (!S.config.ignoreReducedMotion && !!ok(() => W.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches))),
-      aR: () => { ctl.dom(ctl.isWpOn() ? 'dark' : (S.config.themeOverride || 'auto'), D.documentElement); ctl.syncBtn(); },
+      aR: () => { ctl.syncBtn(); },
       eO: (v) => patchConfig({ themeOverride: v }, { rerender: false }),
       oT: () => ok(() => W?.__agPrism?.syncHostEnhancer?.()),
       gM: (fn) => fn(), sA: sa, wP: callWp,
     });
     return {
-      sync: (m = 1) => { ok(() => ctl.dom(ctl.isWpOn() ? 'dark' : (S.config.themeOverride || 'auto'), D.documentElement)); if (m) ok(() => ctl.mount()); ok(() => ctl.syncBtn()); },
+      sync: (m = 1) => { ok(() => ctl.dom(S.config.themeOverride || 'auto', D.documentElement)); if (m) ok(() => ctl.mount()); ok(() => ctl.syncBtn()); },
       hasBtn: () => ctl.hasBtn(),
       dispose: () => ctl.dispose(),
     };

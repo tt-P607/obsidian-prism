@@ -192,8 +192,15 @@
   function inferOrchBadge(ctx, rawLbl, cat, br, slotByZ, comZ) {
     var cs = [];
     if (ctx && ctx.orchestratorPick && ctx.orchestratorPick.model) cs.push(ctx.orchestratorPick.model);
-    var pm = rawLbl ? /\(([^)]+)\)/.exec(String(rawLbl)) : null;
-    if (pm && pm[1]) { cs.push('Gemini 4 ' + pm[1].trim()); cs.push(pm[1].trim()); }
+    var pm = rawLbl ? /[\(\uff08]([^)\uff09]+)[\)\uff09]/.exec(String(rawLbl)) : null;
+    if (pm && pm[1]) { cs.push('Gemini ' + pm[1].trim()); cs.push(pm[1].trim()); }
+    else if (rawLbl) {
+      var bm = /(?:orchestrator|编排|編排|调度器|調度器)\s+(.+)$/i.exec(String(rawLbl).trim());
+      if (bm && bm[1]) {
+        var subRaw = cat && isFn(cat.stripEffortSuffixFromLabel) ? cat.stripEffortSuffixFromLabel(bm[1]).baseName : bm[1].trim();
+        if (subRaw) { cs.push(subRaw); cs.push('Gemini ' + subRaw); }
+      }
+    }
     if (ctx && ctx.orchestratorDefaultPlanner) cs.push(ctx.orchestratorDefaultPlanner);
     for (var i = 0; i < cs.length; i += 1) {
       var p = cat.parseElementModelLabel(cs[i]);

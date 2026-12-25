@@ -22,6 +22,8 @@
         'fr|Étendre en deux colonnes|Réduire en vue compacte|Quotas en direct|Sync|Détails|En attente du quota en direct…|Aucun quota actif|5h|Sem.|{n} pools',
         'de|Zweispaltig erweitern|Kompaktansicht wiederherstellen|Live-Kontingent|Sync|Details|Warte auf Live-Kontingent…|Keine aktiven Pools|5h|Wo.|{n} Pools',
         'tr|İki sütunlu görünümü genişlet|Kompakt görünüme daralt|Canlı Kotalar|Yenile|İncele|Canlı kota bekleniyor…|Etkin kota havuzu yok|5s|Hf.|{n} havuz',
+        'vi|Mở rộng hai cột|Thu gọn một cột|Hạn mức trực tiếp|Đồng bộ|Chi tiết|Đang chờ hạn mức trực tiếp…|Không có nhóm hạn mức hoạt động|5g|Tuần|{n} nhóm',
+        'pt-BR|Expandir duas colunas|Recolher vista compacta|Cotas ao vivo|Sincronizar|Detalhes|Aguardando cota ao vivo…|Sem cotas ativas|5h|Sem.|{n} grupos',
       ].map((row) => {
         const [locale, expand, collapse, pools, sync, inspect, loading, empty, fiveHour, weekly, poolCount] = row.split('|');
         return [locale, Object.freeze({ expand, collapse, pools, sync, inspect, loading, empty, fiveHour, weekly, poolCount })];
@@ -39,14 +41,15 @@
     if (EXPAND_I18N[raw]) return raw;
     const low = raw.toLowerCase();
     if (/^(?:zh|yue)/.test(low)) return /[-_](?:tw|hant|hk|mo)/.test(low) ? 'zh-TW' : 'zh-CN';
-    const match = low.match(/^(ja|ko|es|fr|de|tr)/);
+    if (/^pt(?:$|-)|^portugu/.test(low)) return 'pt-BR';
+    const match = low.match(/^(ja|ko|es|fr|de|tr|vi)(?:$|-)/);
     return match ? match[1] : 'en';
   };
 
   const getExpandStrings = (lang) => EXPAND_I18N[normalizeExpandLang(lang)] || EXPAND_I18N.en;
 
   const EXPAND_CSS =
-    '.ag-cs-quota-wrap{gap:10px;margin-top:4px;position:relative;z-index:1}.ag-cs-quota-toolbar,.ag-cs-quota-card-head,.ag-cs-quota-win-row{display:flex;align-items:center;justify-content:space-between;gap:6px}.ag-cs-quota-toolbar{font-size:11px;color:var(--muted-foreground)}.ag-cs-quota-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}.ag-cs-quota-name,.ag-cs-quota-pace,.ag-cs-quota-win-val{font-weight:600}.ag-cs-quota-name{font-size:12px;letter-spacing:-.01em;color:var(--foreground)}.ag-cs-quota-pace{padding:1.5px 7px;font-size:10px;border:1px solid var(--_kb);color:var(--muted-foreground);background:color-mix(in srgb,currentColor 7%,#0000);box-shadow:var(--_sp);&[data-pace="ok"]{color:var(--ag-cs-accent);border-color:color-mix(in srgb,currentColor 24%,var(--_kb))}&[data-pace="tight"]{color:#FBBF24;border-color:#F59E0B47}&[data-pace="low"]{color:#F87171;border-color:#EF44444D}}.ag-cs-quota-win{gap:4px}.ag-cs-quota-win-row{align-items:baseline;font-size:11px}.ag-cs-quota-win-lbl{color:var(--muted-foreground);font-size:10.5px}.ag-cs-quota-win-val{color:var(--foreground);font-family:var(--ag-cs-mono-stack);font-size:11px;text-align:right;font-variant-numeric:tabular-nums}.ag-cs-quota-bar{position:relative;height:5px;background:var(--_k1);box-shadow:var(--_kw);overflow:hidden}.ag-cs-qbar-solid{position:absolute;inset:0 auto 0 0;color:var(--ag-cs-accent);background:linear-gradient(90deg,currentColor,color-mix(in srgb,currentColor 72%,#FFF))}.ag-cs-quota-win[data-warn="1"] .ag-cs-qbar-solid{background:linear-gradient(90deg,#D97706,#FBBF24)}.ag-cs-quota-win[data-warn="2"] .ag-cs-qbar-solid{background:linear-gradient(90deg,#DC2626,#F87171)}' +
+    '.ag-cs-quota-wrap{gap:10px;margin-top:4px;position:relative;z-index:1}.ag-cs-quota-toolbar,.ag-cs-quota-card-head,.ag-cs-quota-win-row{display:flex;align-items:center;justify-content:space-between;gap:6px}.ag-cs-quota-toolbar{font-size:11px;color:var(--muted-foreground)}.ag-cs-quota-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}.ag-cs-quota-name,.ag-cs-quota-pace,.ag-cs-quota-win-val{font-weight:600}.ag-cs-quota-name{font-size:12px;letter-spacing:-.01em;color:var(--foreground)}.ag-cs-quota-pace{padding:1.5px 7px;font-size:10px;border:1px solid var(--_kb);color:var(--muted-foreground);background:color-mix(in srgb,currentColor 7%,#0000);box-shadow:var(--_sp);&[data-pace="ok"]{color:var(--ag-cs-accent);border-color:color-mix(in srgb,currentColor 24%,var(--_kb))}&[data-pace="tight"]{color:#FBBF24;border-color:#F59E0B47}&[data-pace="low"]{color:#F87171;border-color:#EF44444D}}.ag-cs-quota-win{gap:4px}.ag-cs-quota-win-row{align-items:baseline;font-size:11px}.ag-cs-quota-win-head{display:inline-flex;align-items:center;gap:5px;min-width:0}.ag-cs-quota-win-lbl{color:var(--muted-foreground);font-size:10.5px}.ag-cs-quota-win-val{color:var(--foreground);font-family:var(--ag-cs-mono-stack);font-size:11px;text-align:right;font-variant-numeric:tabular-nums}.ag-cs-quota-bar{position:relative;height:6px;background:var(--_k1);box-shadow:var(--_kw);overflow:visible}.ag-cs-qbar-solid{position:absolute;inset:0 auto 0 0;color:var(--ag-cs-accent);background:linear-gradient(90deg,currentColor,color-mix(in srgb,currentColor 72%,#FFF))}.ag-cs-qbar-mark,.ag-cs-hs-mark{position:absolute;top:-2px;bottom:-2px;width:1.5px;margin-left:-.75px;border-radius:99px;background:#FFFFFFE0;box-shadow:0 0 3px #00000066;pointer-events:none;z-index:2}.ag-cs-quota-win[data-warn="1"] .ag-cs-qbar-solid{background:linear-gradient(90deg,#D97706,#FBBF24)}.ag-cs-quota-win[data-warn="2"] .ag-cs-qbar-solid{background:linear-gradient(90deg,#DC2626,#F87171)}' +
     '.ag-cs-home-panel-seat[data-expanded="1"]{align-items:stretch}' +
     '.ag-cs-home-panel[data-expanded="1"]{width:100%;container-type:inline-size}' +
     '.ag-cs-home-panel[data-expanded="1"] .ag-cs-home-panel-body{padding:16px 16px 15px;gap:14px}' +
@@ -85,25 +88,29 @@
     '.ag-cs-hs-tracks{display:flex;flex-direction:column;gap:7px;min-width:0}' +
     '.ag-cs-hs-track{display:flex;flex-direction:column;gap:4px;min-width:0}' +
     '.ag-cs-hs-track-row{display:flex;align-items:baseline;justify-content:space-between;gap:6px;min-width:0}' +
+    '.ag-cs-hs-track-head{display:inline-flex;align-items:center;gap:5px;min-width:0}' +
     '.ag-cs-hs-track-lbl{flex:none;font-size:10.5px;font-weight:500;line-height:14px;color:var(--muted-foreground);white-space:nowrap}' +
     '.ag-cs-hs-track-val{flex:none;display:inline-flex;align-items:baseline;gap:5px;font-family:var(--ag-cs-mono-stack);font-size:11px;font-weight:600;line-height:14px;color:var(--foreground);font-variant-numeric:tabular-nums}' +
     '.ag-cs-hs-track-eta{font-size:10px;font-weight:400;color:var(--muted-foreground);opacity:.88}' +
-    '.ag-cs-hs-bar{position:relative;height:4.5px;border-radius:999px;background:var(--_k1);box-shadow:var(--_kw);overflow:hidden}' +
+    '.ag-cs-hs-bar{position:relative;height:5px;border-radius:999px;background:var(--_k1);box-shadow:var(--_kw);overflow:visible}' +
     '.ag-cs-hs-fill{position:absolute;inset:0 auto 0 0;border-radius:999px;transform-origin:0 50%;background:linear-gradient(90deg,var(--ag-cs-accent),color-mix(in srgb,var(--ag-cs-accent) 72%,#FFF))}' +
     '.ag-cs-hs-pool[data-quota-kind="gemini"] .ag-cs-hs-fill{background:linear-gradient(90deg,#3B82F6,#60A5FA)}' +
     '.ag-cs-hs-pool[data-quota-kind="claude"] .ag-cs-hs-fill{background:linear-gradient(90deg,#D97757,#F29674)}' +
-    '.ag-cs-hs-pool[data-quota-kind="gemini-argon"] .ag-cs-hs-fill{background:linear-gradient(90deg,#7C6BF5,#A78BFA)}' +
     '.ag-cs-hs-pool[data-quota-kind="other"] .ag-cs-hs-fill{background:linear-gradient(90deg,#14B8A6,#2DD4BF)}' +
-    ':where(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)) .ag-cs-hs-pool[data-quota-kind="gemini"] .ag-cs-hs-fill{background:linear-gradient(90deg,#2563EB,#38BDF8)}' +
-    ':where(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)) .ag-cs-hs-pool[data-quota-kind="claude"] .ag-cs-hs-fill{background:linear-gradient(90deg,#C95D3A,#E57A54)}' +
-    ':where(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)) .ag-cs-hs-pool[data-quota-kind="gemini-argon"] .ag-cs-hs-fill{background:linear-gradient(90deg,#6366F1,#8B5CF6)}' +
-    ':where(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)) .ag-cs-hs-pool[data-quota-kind="other"] .ag-cs-hs-fill{background:linear-gradient(90deg,#0D9488,#14B8A6)}' +
+    ':where(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)){' +
+    '& .ag-cs-hs-pool:hover{box-shadow:inset 0 1px 0 #FFFFFFF5,0 2px 6px -2px #0F172A14}' +
+    '& .ag-cs-hs-pace[data-pace="tight"]{color:#B45309;border-color:#D977064D}' +
+    '& .ag-cs-hs-pace[data-pace="low"]{color:#DC2626;border-color:#DC26264D}' +
+    '& .ag-cs-hs-pool[data-quota-kind="gemini"] .ag-cs-hs-fill{background:linear-gradient(90deg,#2563EB,#38BDF8)}' +
+    '& .ag-cs-hs-pool[data-quota-kind="claude"] .ag-cs-hs-fill{background:linear-gradient(90deg,#C95D3A,#E57A54)}' +
+    '& .ag-cs-hs-pool[data-quota-kind="other"] .ag-cs-hs-fill{background:linear-gradient(90deg,#0D9488,#14B8A6)}' +
+    '& .ag-cs-hs-pool .ag-cs-hs-track[data-warn="1"] .ag-cs-hs-track-pct{color:#B45309}' +
+    '& .ag-cs-hs-pool .ag-cs-hs-track[data-warn="2"] .ag-cs-hs-track-pct{color:#DC2626}' +
+    '& :is(.ag-cs-qbar-mark,.ag-cs-hs-mark){background:#0F172AC7;box-shadow:0 0 3px #FFFFFFCC}}' +
     '.ag-cs-hs-pool .ag-cs-hs-track[data-warn="1"] .ag-cs-hs-fill{background:linear-gradient(90deg,#D97706,#FBBF24)}' +
     '.ag-cs-hs-pool .ag-cs-hs-track[data-warn="1"] .ag-cs-hs-track-pct{color:#FBBF24}' +
-    ':where(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)) .ag-cs-hs-pool .ag-cs-hs-track[data-warn="1"] .ag-cs-hs-track-pct{color:#B45309}' +
     '.ag-cs-hs-pool .ag-cs-hs-track[data-warn="2"] .ag-cs-hs-fill{background:linear-gradient(90deg,#DC2626,#F87171)}' +
     '.ag-cs-hs-pool .ag-cs-hs-track[data-warn="2"] .ag-cs-hs-track-pct{color:#F87171}' +
-    ':where(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)) .ag-cs-hs-pool .ag-cs-hs-track[data-warn="2"] .ag-cs-hs-track-pct{color:#DC2626}' +
     '.ag-cs-hs-empty{padding:20px 6px;font-size:11.5px;line-height:1.45;color:var(--muted-foreground);text-align:center;opacity:.86}' +
     '.ag-cs-hs-side-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;border-top:1px solid var(--_kd)}' +
     '.ag-cs-hs-summary{display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:11px;font-weight:500;line-height:16px;color:var(--muted-foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
@@ -371,7 +378,11 @@
       const rawRem = forecast && typeof forecast.remaining === 'number' && Number.isFinite(forecast.remaining) ? forecast.remaining : liveRem;
       const remaining = Math.max(0, Math.min(1, rawRem));
       const resetInMs = forecast && typeof forecast.resetInMs === 'number' && Number.isFinite(forecast.resetInMs) ? forecast.resetInMs : 0;
-      tracks.push({ windowKey, remaining, resetInMs });
+      const expectedRemaining = forecast && typeof forecast.expectedRemaining === 'number' && Number.isFinite(forecast.expectedRemaining) ? Math.max(0, Math.min(1, forecast.expectedRemaining)) : null;
+      const paceDelta = forecast && typeof forecast.paceDelta === 'number' && Number.isFinite(forecast.paceDelta) ? forecast.paceDelta : null;
+      const rawTrend = typeof forecast?.paceTrend === 'string' ? forecast.paceTrend : 'idle';
+      const paceTrend = rawTrend === 'steady' ? 'on_track' : rawTrend;
+      tracks.push({ windowKey, remaining, resetInMs, expectedRemaining, paceDelta, paceTrend, forecast });
     }
     return tracks;
   };
@@ -387,6 +398,7 @@
     const {
       panel, doc, mainNodes, lang, ui, fb,
       liveQuotaSnap, quotaPending, usageCore,
+      quotaCooldownSec = 0,
       onSyncQuota, onInspectQuotas,
     } = ctx;
     const strings = getExpandStrings(lang);
@@ -407,7 +419,9 @@
     sideTitle.appendChild(makeEl(doc, 'span', '', strings.pools));
     sideHead.appendChild(sideTitle);
 
-    const syncBtn = makeEl(doc, 'button', 'ag-cs-hs-sync', quotaPending ? (ui.thinkingEllipsis || '…') : strings.sync, { 'data-ag-hs-sync': '1' });
+    const cdSec = Number(quotaCooldownSec) > 0 ? Math.ceil(Number(quotaCooldownSec)) : 0;
+    const syncLabel = cdSec > 0 ? `${strings.sync} (${cdSec}s)` : strings.sync;
+    const syncBtn = makeEl(doc, 'button', 'ag-cs-hs-sync', quotaPending ? (ui.thinkingEllipsis || '…') : syncLabel, { 'data-ag-hs-sync': '1', ...(cdSec > 0 ? { 'data-quota-cooldown': String(cdSec), title: syncLabel } : {}) });
     syncBtn.type = 'button';
     syncBtn.disabled = !!quotaPending;
     syncBtn.addEventListener('click', onSyncQuota);
@@ -448,8 +462,13 @@
         for (const tr of tracks) {
           const isWeekly = tr.windowKey === 'weekly';
           const warnAttr = tr.remaining <= 0.15 ? '2' : tr.remaining <= 0.35 ? '1' : null;
+          const pm = isFn(usageCore?.quotaPaceMeta) ? usageCore.quotaPaceMeta(tr.forecast || tr, lang) : null;
           const trackAttrs = { 'data-win': isWeekly ? 'weekly' : '5h' };
           if (warnAttr) trackAttrs['data-warn'] = warnAttr;
+          if (pm) {
+            trackAttrs['data-pace-trend'] = pm.trend;
+            trackAttrs.title = pm.full;
+          }
           const trackEl = makeEl(doc, 'div', 'ag-cs-hs-track', null, trackAttrs);
 
           const trackRow = makeEl(doc, 'div', 'ag-cs-hs-track-row');
@@ -467,6 +486,11 @@
           const barFill = makeEl(doc, 'i', 'ag-cs-hs-fill');
           barFill.style.width = `${(tr.remaining * 100).toFixed(1)}%`;
           barTrack.appendChild(barFill);
+          if (pm) {
+            const barMark = makeEl(doc, 'i', 'ag-cs-hs-mark', null, { 'data-pace-trend': pm.trend, 'data-expected-pct': String(pm.expectedPct), 'aria-hidden': 'true' });
+            barMark.style.left = `${(pm.expectedRemaining * 100).toFixed(1)}%`;
+            barTrack.appendChild(barMark);
+          }
           trackEl.appendChild(barTrack);
           tracksEl.appendChild(trackEl);
         }

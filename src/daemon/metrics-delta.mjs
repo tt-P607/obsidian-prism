@@ -36,6 +36,12 @@ function pickSpeedSig(speed) {
   return {
     cid: speed.conversationId ?? '',
     m: speed.model ?? '',
+    rm: speed.routedModel ?? '',
+    sm: speed.selectedModel ?? '',
+    me: speed.modelEnum ?? '',
+    mm: speed.routeMismatch === true ? 1 : 0,
+    lcr: speed.latestCacheRate ?? null,
+    acr: speed.avgCacheRate ?? null,
     tps: speed.tps ?? null,
     wtps: speed.windowTps ?? null,
     stps: speed.sessionTps ?? null,
@@ -83,6 +89,10 @@ function pickSpeedSig(speed) {
           ctx.estimatedAfterCompaction === true ? 1 : 0,
           ctx.sampledAt ?? null,
           ctx.source ?? '',
+          ctx.routedModel ?? '',
+          ctx.selectedModel ?? '',
+          ctx.modelEnum ?? '',
+          ctx.routeMismatch === true ? 1 : 0,
         ]
       : null,
   };
@@ -122,6 +132,18 @@ export function computeMetricsSnapshotSig(snap, { includeConversations = true } 
   return crypto.createHash('sha256').update(JSON.stringify(core)).digest('hex').slice(0, 16);
 }
 
+function sameQuotaContext(a, b) {
+  if (a === b) return true;
+  if (a === undefined || b === undefined || a === null || b === null) return false;
+  if (typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameQuotaContext(v, b[i]));
+  }
+  const ka = Object.keys(a).sort();
+  const kb = Object.keys(b).sort();
+  return ka.length === kb.length && ka.every((k, i) => k === kb[i] && sameQuotaContext(a[k], b[k]));
+}
+
 /**
  * 统一裁剪与增量回传适配：
  * - 当 includeConversations === false 时裁剪 conversations 数组；
@@ -158,8 +180,8 @@ export function buildMetricsBindingReply(result, input = null) {
   ).trim();
   const sig = computeMetricsSnapshotSig(out, { includeConversations });
   if (!sig) return out;
-  const bypassDelta = Boolean(safeInput.force || safeInput.freshContext || safeInput.quotaRefresh);
-  if (reqSig && !bypassDelta && reqSig === sig && safeInput.quotaContext === out.quotaContext) {
+  const bypassDelta = Boolean(safeInput.force || safeInput.freshContext || safeInput.quotaRefresh || safeInput.manualQuotaForceRefresh);
+  if (reqSig && !bypassDelta && reqSig === sig && sameQuotaContext(safeInput.quotaContext, out.quotaContext)) {
     return {
       unchanged: true,
       ...(out.quotaContext ? { quotaContext: out.quotaContext } : {}),

@@ -14,11 +14,14 @@ import {
   isClashFakeIp,
   isExplicitLoopbackHost,
   isPrivateOrReservedIp,
+  isLanModelEndpoint,
+  isRemoteInsecureHttpWithCredentials,
+  REMOTE_HTTP_CREDENTIALS_ERROR,
   verifyOutboundUrlSafety,
 } from '../security/net-guard.mjs';
 import {
-  changeProfileAvailability, cleanProfileInput, clearAllProfileApiKeys, commitBindings, fetchModels,
-  isNonLoopbackHttpUrl, maskApiKey, PAUSED_NEEDS_PROFILE, pinnedProbeRequest, reconcileProfileModelOverrides,
+  applyProviderCompatHeaders, changeProfileAvailability, cleanProfileInput, clearAllProfileApiKeys, commitBindings, fetchModels,
+  maskApiKey, PAUSED_NEEDS_PROFILE, pinnedProbeRequest, reconcileProfileModelOverrides,
   redactProfileSecrets, requestModelsViaProxy, resolveConfiguredProxy, resolveConfiguredProxyMode, undoDeleteProfile, validateAndSaveProfile,
 } from './llm-profiles-ops.mjs';
 import {
@@ -135,8 +138,11 @@ function parseProfileBaseUrl(text) {
   return parsed;
 }
 
-function parseProfileEndpoint(text, allowInsecureHttp = false) {
+function parseProfileEndpoint(text, allowInsecureHttp, apiKey) {
   const parsed = parseProfileBaseUrl(text);
+  if (isRemoteInsecureHttpWithCredentials(parsed, apiKey, null, allowInsecureHttp === true)) {
+    throw Object.assign(new Error(REMOTE_HTTP_CREDENTIALS_ERROR), { reason: 'insecure_http_blocked' });
+  }
   if (parsed.protocol === 'http:' && !allowInsecureHttp && !isExplicitLoopbackHost(parsed.hostname)) {
     throw Object.assign(
       new Error('Remote endpoints must use HTTPS (plain HTTP is only allowed for 127.0.0.1 / localhost unless allowInsecureHttp is enabled)'),
@@ -146,11 +152,11 @@ function parseProfileEndpoint(text, allowInsecureHttp = false) {
   return parsed;
 }
 
-function assertStaticProfileSafety(url) {
+function assertStaticProfileSafety(url, allowHttp) {
   const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
   if (BLOCKED_AI_PORTS.has(port) || isBlockedSsrfHost(hostname)
-    || (!isExplicitLoopbackHost(hostname) && net.isIP(hostname) && isPrivateOrReservedIp(hostname))) {
+    || (!isExplicitLoopbackHost(hostname) && net.isIP(hostname) && isPrivateOrReservedIp(hostname) && !isLanModelEndpoint(url, allowHttp))) {
     throw new Error('Blocked endpoint (SSRF protection)');
   }
 }
@@ -264,6 +270,7 @@ export async function validateOutboundProfileUrl(rawUrl, opts = {}) {
     );
   }
   const safety = await verifyOutboundUrlSafety(parsed.toString(), {
+    allowPrivateIp: isLanModelEndpoint(parsed, opts.allowInsecureHttp),
     dnsLookup: opts.dnsLookup,
     skipDnsLookup: opts.skipDnsLookup,
     allowUnresolvedForProxy: opts.allowUnresolvedForProxy,
@@ -280,16 +287,9 @@ export async function validateOutboundProfileUrl(rawUrl, opts = {}) {
   return { ok: true, url: parsed.toString(), ...safety, ...(resolvedAddresses.length > 0 ? { resolvedAddresses } : {}) };
 }
 
-function buildProbeRequest(profile) {
-  const cleanBase = normalizeBaseUrl(profile.baseUrl);
-  if (isNonLoopbackHttpUrl(cleanBase) && profile?.allowInsecureHttp !== true) {
-    throw Object.assign(
-      new Error('Remote endpoints must use HTTPS (plain HTTP is only allowed for 127.0.0.1 / localhost unless allowInsecureHttp is enabled)'),
-      { reason: 'http_requires_opt_in' }
-    );
-  }
+function buildProbeRequest(profile, cleanBase) {
   const protocol = inferProtocol(profile.protocol, cleanBase);
-  const headers = { Accept: 'application/json' };
+  const headers = applyProviderCompatHeaders({ Accept: 'application/json' }, cleanBase);
   let url;
   if (protocol === 'gemini') {
     url = /\/models$/i.test(cleanBase) ? cleanBase : /\/v\d+(?:alpha|beta)?$/i.test(cleanBase) ? `${cleanBase}/models` : `${cleanBase}/v1beta/models`;
@@ -424,7 +424,7 @@ export class LlmProfilesService {
       lockFilePath: this.filePath,
       normalizeProfile: (record, index) => {
         const profile = normalizeProfileRecord(record, index);
-        assertStaticProfileSafety(parseProfileBaseUrl(profile.baseUrl));
+        assertStaticProfileSafety(parseProfileBaseUrl(profile.baseUrl), profile.allowInsecureHttp);
         return profile;
       },
       onPrimaryRevisions: (revs) => { this._expectedLegacyRevisions = revs; },
@@ -490,17 +490,19 @@ export class LlmProfilesService {
     }
 
     const allowInsecureHttp = typeof draft.allowInsecureHttp === 'boolean' ? draft.allowInsecureHttp : Boolean(existing?.allowInsecureHttp);
+    if (requiresKeyReentryOnOriginChange(draft, existing)) {
+      return { ok: false, code: 'ai_reenter_key_for_new_url', error: 'Re-enter API key when changing endpoint URL' };
+    }
+    const apiKey = resolveEffectiveApiKey(draft, existing);
     let nextBaseUrl;
     try {
       nextBaseUrl = draft.baseUrl !== undefined ? normalizeBaseUrl(draft.baseUrl) : existing?.baseUrl || '';
-      if (nextBaseUrl) assertStaticProfileSafety(parseProfileEndpoint(nextBaseUrl, allowInsecureHttp));
+      if (nextBaseUrl) assertStaticProfileSafety(parseProfileEndpoint(nextBaseUrl, allowInsecureHttp, apiKey), allowInsecureHttp);
     } catch (err) {
-      if (err?.reason === 'http_requires_opt_in') return { ok: false, code: 'invalid_url', reason: 'http_requires_opt_in', error: err.message };
+      if (err?.reason === 'insecure_http_blocked') return { ok: false, code: err.reason, reason: err.reason, error: err.message };
+      if (err?.reason === 'http_requires_opt_in') return { ok: false, code: 'invalid_url', reason: err.reason, error: err.message };
       const code = err.message.includes('SSRF protection') ? 'ssrf_blocked' : 'invalid_url';
       return { ok: false, code, error: 'Invalid or unsupported endpoint URL' };
-    }
-    if (requiresKeyReentryOnOriginChange(draft, existing)) {
-      return { ok: false, code: 'ai_reenter_key_for_new_url', error: 'Re-enter API key when changing endpoint URL' };
     }
 
     const rawModel = draft.defaultModel !== undefined ? draft.defaultModel : draft.model;
@@ -509,7 +511,7 @@ export class LlmProfilesService {
       name: cleanProfileInput(draft.name ?? existing?.name).slice(0, 64) || `Profile ${store.profiles.length + 1}`,
       protocol: inferProtocol(protocol ?? existing?.protocol, nextBaseUrl),
       baseUrl: nextBaseUrl,
-      apiKey: resolveEffectiveApiKey(draft, existing),
+      apiKey,
       defaultModel: cleanProfileInput(rawModel ?? existing?.defaultModel).slice(0, 140),
       timeoutMs: draft.timeoutMs !== undefined ? clampTimeoutMs(draft.timeoutMs, DEFAULT_TIMEOUT_MS) : existing ? existing.timeoutMs : DEFAULT_TIMEOUT_MS,
       useProxy: typeof draft.useProxy === 'boolean' ? draft.useProxy : existing ? existing.useProxy : true,
@@ -628,10 +630,13 @@ export class LlmProfilesService {
     const allowInsecureHttp = Boolean(target.allowInsecureHttp);
 
     let probe, safety;
-    try { parseProfileEndpoint(normalizeBaseUrl(target.baseUrl), allowInsecureHttp); probe = buildProbeRequest(target); }
-    catch (err) {
+    try {
+      const cleanBase = normalizeBaseUrl(target.baseUrl);
+      parseProfileEndpoint(cleanBase, allowInsecureHttp, target.apiKey);
+      probe = buildProbeRequest(target, cleanBase);
+    } catch (err) {
       return {
-        ok: false, code: 'invalid_url', blocked: true,
+        ok: false, code: err?.reason === 'insecure_http_blocked' ? err.reason : 'invalid_url', blocked: true,
         ...(err?.reason ? { reason: err.reason } : {}),
         error: redactProfileSecrets(err?.message || String(err), secrets), latencyMs: 0,
       };
@@ -649,10 +654,11 @@ export class LlmProfilesService {
         dnsLookup: opts.dnsLookup || this._dnsLookup || undefined,
         signal: controller.signal,
       };
-      const activeProxy = !customFetch && !opts.requestImpl && target.useProxy
+      const useProxy = target.useProxy && !isLanModelEndpoint(probe.url, allowInsecureHttp);
+      const activeProxy = !customFetch && !opts.requestImpl && useProxy
         ? await resolveConfiguredProxy(probe.url, proxyOpts)
         : null;
-      const effectiveProxyMode = !target.useProxy ? 'direct' : await resolveConfiguredProxyMode(proxyOpts);
+      const effectiveProxyMode = !useProxy ? 'direct' : await resolveConfiguredProxyMode(proxyOpts);
       const probeHost = new URL(probe.url).hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
       if (activeProxy && (isExplicitLoopbackHost(probeHost) || (net.isIP(probeHost) && isPrivateOrReservedIp(probeHost)))) {
         const safeErr = 'Blocked proxy target (SSRF protection)';
@@ -676,13 +682,13 @@ export class LlmProfilesService {
         const timedOut = Boolean(controller.signal.aborted || err?.name === 'AbortError' || err?.name === 'TimeoutError' || err?.code === 'ETIMEDOUT' || err?.code === 'TimeoutError');
         return { ok: false, code: /blocked|SSRF/i.test(safeErr) ? 'ssrf_blocked' : timedOut ? 'timeout' : 'network_unreachable', blocked: true, error: safeErr, latencyMs: 0 };
       }
-      let pinnedIp = '', pinnedFamily = 0;
+      let pinnedIp = '', pinnedFamily = 0, pinnedAddrs = [];
       if (!customFetch) {
         const rawAddrs = Array.isArray(safety?.resolvedAddresses)
           ? safety.resolvedAddresses.map((addr) => String(addr || '').trim().replace(/^\[|\]$/g, '')).filter(Boolean)
           : [];
-        const usableAddrs = activeProxy ? rawAddrs.filter((ip) => !isClashFakeIp(ip)) : rawAddrs;
-        pinnedIp = usableAddrs[0] || '';
+        pinnedAddrs = activeProxy ? rawAddrs.filter((ip) => !isClashFakeIp(ip)) : rawAddrs;
+        pinnedIp = pinnedAddrs[0] || '';
         pinnedFamily = net.isIP(pinnedIp);
         const willUseProxy = Boolean(activeProxy);
         if (!willUseProxy && pinnedFamily !== 4 && pinnedFamily !== 6) {
@@ -693,12 +699,12 @@ export class LlmProfilesService {
       }
       const sendProbeOnce = async (targetUrl) => {
         const init = { method: 'GET', headers: probe.headers, redirect: 'manual', signal: controller.signal };
-        const proxyResponse = !customFetch && !opts.requestImpl && target.useProxy &&
+        const proxyResponse = !customFetch && !opts.requestImpl && useProxy &&
           await requestModelsViaProxy(targetUrl, init, pinnedIp, { ...proxyOpts, proxy: activeProxy, allowInsecureHttp, allowPrivateIp: false });
         return customFetch
           ? await customFetch(targetUrl, init)
           : proxyResponse || await pinnedProbeRequest(targetUrl, probe.headers, pinnedIp, pinnedFamily, {
-              timeoutMs, signal: controller.signal, requestImpl: opts.requestImpl, maxResponseBytes: opts.maxResponseBytes,
+              timeoutMs, signal: controller.signal, requestImpl: opts.requestImpl, maxResponseBytes: opts.maxResponseBytes, pinnedAddresses: pinnedAddrs,
             });
       };
       let activeProbeUrl = probe.url;

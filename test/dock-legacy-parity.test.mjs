@@ -162,11 +162,12 @@ function loadDockVm(files, extra = {}) {
   return { doc, sandbox, lsMap, cleanup };
 }
 
-test('1. Permanent schema parity gate: 100% of non-meta/non-alias schema.cjs keys and all 38 legacy settings-panel rows bind in Prism Dock', () => {
+test('1. Permanent schema parity gate: 100% of non-meta/non-alias schema.cjs keys bind in Prism Dock and Ch9 stays lightweight bridge', () => {
   const ALIAS_KEYS = new Set(['lang', 'homeMode', 'ripple', 'composer', 'promptStyle', 'sidebar']);
-  const SHELL_META_KEYS = new Set(['configVersion', 'prismDockPinned', 'hiddenDockTabs', 'showDownloadableContent']);
+  // effortMemoryMap & themePrefs are internal persisted maps (mutated by pickers / external theme DLCs), not Dock tab controls.
+  const SHELL_META_KEYS = new Set(['configVersion', 'prismDockPinned', 'hiddenDockTabs', 'showDownloadableContent', 'codexFlow', 'sideStage', 'sideStageMiniPod', 'nativeSkin', 'convReorder', 'effortMemoryMap', 'themePrefs']);
 
-  const dockTabFiles = fs.readdirSync(DOCK_DIR).filter((f) => /^dock-tab-.*\.js$/.test(f));
+  const dockTabFiles = fs.readdirSync(DOCK_DIR).filter((f) => /^(?:dock-tab-|dock-theme-).*\.js$/.test(f));
   const renderBodies = dockTabFiles.map((f) => {
     const src = fs.readFileSync(path.join(DOCK_DIR, f), 'utf8');
     const cut = [src.indexOf('function getSearchItems'), src.indexOf('function getWorkspaceSearchItems'), src.indexOf('const SIDS='), src.indexOf('const ASRCH=')]
@@ -184,12 +185,14 @@ test('1. Permanent schema parity gate: 100% of non-meta/non-alias schema.cjs key
   }
   assert.deepEqual(missingSchemaKeys, [], `Schema keys missing from Prism Dock tab renderers: ${missingSchemaKeys.join(', ')}`);
 
-  // Also ensure every single rowDefs key in legacy settings-panel.js is represented in Dock
-  const legacySrc = fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8');
-  const legacyRows = [...legacySrc.matchAll(/\b(?:RS|R)\(\s*'([^']+)'/g)].map((m) => m[1]);
-  assert.ok(legacyRows.length >= 38, `Expected >= 38 legacy rowDefs, found ${legacyRows.length}`);
-  const missingLegacy = legacyRows.filter((k) => !new RegExp(`['"\`]${k}['"\`]|\\.${k}\\b`).test(combinedRender));
-  assert.deepEqual(missingLegacy, [], `Legacy settings-panel rows missing in Prism Dock: ${missingLegacy.join(', ')}`);
+  // Verify retired Ch9 settings-panel.js is now strictly a lightweight Dock bridge (< 8 KB) with no legacy rowDefs
+  const bridgeSrc = fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8');
+  assert.ok(Buffer.byteLength(bridgeSrc, 'utf8') < 8 * 1024, 'Wave 0b settings-panel.js must remain < 8 KB bridge');
+  assert.equal(/\b(?:RS|R)\(\s*'[^']+'/.test(bridgeSrc), false, 'Wave 0b settings-panel.js must not reintroduce legacy rowDefs');
+  const bridgeMod = require(path.join(ROOT, 'settings-panel.js'));
+  for (const fn of ['mountOrSyncSettingsSection', 'openSettings', 'toggleSettings', 'clearPrismLocalStorage', 'buildSanitizedConfigExport', 'destroy']) {
+    assert.equal(typeof bridgeMod[fn], 'function', `settings-panel.js bridge must export ${fn}`);
+  }
 });
 
 test('2. Permanent sidecar & maintenance parity gate: all 13 legacy Ch9 sidecar/LS/cache/preset/uninstall capabilities exist in both Dock UI and daemon actions', () => {
@@ -325,7 +328,7 @@ test('4. End-to-end Dock UI roundtrip: AI translation/cache/diagnose/suggester, 
   const files = [
     'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
-    'dock-tab-appearance.js', 'dock-tab-workspace.js', 'dock-tab-mascot.js',
+    'dock-tab-appearance.js', 'dock-tab-themes.js', 'dock-tab-workspace.js', 'dock-tab-mascot.js',
     'dock-tab-ai-profiles.js', 'dock-tab-ai.js',
     'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js',
     'dock-host-trigger.js', 'dock-shell.js',
@@ -561,6 +564,7 @@ test('4. End-to-end Dock UI roundtrip: AI translation/cache/diagnose/suggester, 
       ['还原归档', 'system', 'general'],
       ['场景预设', 'appearance', ''],
       ['离电自动省电', 'appearance', ''],
+      ['主题套件', 'themes', ''],
       ['行内差异预览', 'workspace', 'models'],
       ['输入框防自动抢焦点', 'workspace', 'models'],
     ];

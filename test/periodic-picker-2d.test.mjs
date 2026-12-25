@@ -1235,7 +1235,7 @@ test('v1.0.8 Opt #1 (PR #157 in 2D): Orchestrator live-invoked keycap badge, sin
 
   // 2) Live model mutations update keycap via scoped MO
   for (const [liveName, expected] of [
-    ['Gemini 4 Neon (High)', '0·Ne'],
+    ['Gemini 4 Neon (High)', '0·10Ne'],
     ['Gemini 4 Carbon (High)', '0·6C'],
     ['Claude Opus 4.6 (Thinking)', '0·Op'],
   ]) {
@@ -1245,10 +1245,10 @@ test('v1.0.8 Opt #1 (PR #157 in 2D): Orchestrator live-invoked keycap badge, sin
     badge = getBadge();
     assert.equal(badge.textContent, expected, `Expected ${expected} for live ${liveName}`);
     assert.equal(badge.getAttribute('data-live-model'), liveName);
-    if (expected === '0·Ne') assert.notEqual(badge.style['--mk-bg'], hydroBg, 'Hydrogen tint must differ from Orchestrator tint');
+    if (expected === '0·10Ne') assert.notEqual(badge.style['--mk-bg'], hydroBg, 'Hydrogen tint must differ from Orchestrator tint');
   }
 
-  // 3) Same-shortLabel fallback ('0·Ne' live -> '0·Ne' placeholder) MUST still clear data-live-model
+  // 3) Same-shortLabel fallback ('0·10Ne' live -> '0·10Ne' placeholder) MUST still clear data-live-model
   ctxModel.textContent = 'Gemini 4 Neon (High)';
   sb.triggerMutations(ctxModel, [{ type: 'characterData', target: ctxModel }]);
   sb.advance(50);
@@ -1259,7 +1259,7 @@ test('v1.0.8 Opt #1 (PR #157 in 2D): Orchestrator live-invoked keycap badge, sin
     sb.triggerMutations(ctxModel, [{ type: 'characterData', target: ctxModel }]);
     sb.advance(50);
     badge = getBadge();
-    assert.equal(badge.textContent, '0·Ne');
+    assert.equal(badge.textContent, '0·10Ne');
     assert.equal(badge.getAttribute('data-live-model'), null, `Placeholder "${placeholder}" with same shortLabel must clear data-live-model`);
   }
 
@@ -1270,7 +1270,7 @@ test('v1.0.8 Opt #1 (PR #157 in 2D): Orchestrator live-invoked keycap badge, sin
     getSnapshotForBar: () => ({ connection: 'local-estimate', speed: { context: { model: 'Gemini 4 Hydrogen (High)' } } }),
   };
   ctrl.syncBadges();
-  assert.equal(getBadge().textContent, '0·Ne');
+  assert.equal(getBadge().textContent, '0·10Ne');
   assert.equal(getBadge().getAttribute('data-live-model'), null);
 
   // 5) Leaving Orchestrator immediately disconnects #context-model MO; setMode('off') & destroy() leave 0 observers/timers
@@ -1420,7 +1420,7 @@ test('effortMemory="off" via data-ag-cs-effort-memory blocks ag.prism.effortMemo
   }
 });
 
-test('periodic-picker-stub renders orchestrator 0·Ne/0·1H/aux compact badges and preserves single-core badges (#316)', () => {
+test('periodic-picker-stub renders orchestrator 0·10Ne/0·1H/aux compact badges and preserves single-core badges (#316, #464)', () => {
   const stubPath = path.join(PP_DIR, 'periodic-picker-stub.js');
   const stubSrc = fs.readFileSync(stubPath, 'utf8');
   assert.ok(Buffer.byteLength(stubSrc, 'utf8') < 4096, `Stub must stay < 4096 B (got ${Buffer.byteLength(stubSrc, 'utf8')} B)`);
@@ -1433,11 +1433,11 @@ test('periodic-picker-stub renders orchestrator 0·Ne/0·1H/aux compact badges a
   vm.runInNewContext(stubSrc, sb.win, { filename: 'periodic-picker-stub.js' });
 
   const cases = [
-    { text: 'Orchestrator Gemini 4 Neon (High)', aria: '', sym: '0\u00b7Ne', z: null, aux: 'orchestrator' },
-    { text: '', aria: 'Orchestrator Gemini 4 Neon (High)', sym: '0\u00b7Ne', z: null, aux: 'orchestrator' },
+    { text: 'Orchestrator Gemini 4 Neon (High)', aria: '', sym: '0\u00b710Ne', z: null, aux: 'orchestrator' },
+    { text: '', aria: 'Orchestrator Gemini 4 Neon (High)', sym: '0\u00b710Ne', z: null, aux: 'orchestrator' },
     { text: 'Orchestrator Gemini 4 Hydrogen', aria: '', sym: '0\u00b71H', z: null, aux: 'orchestrator' },
     { text: 'Orchestrator Gemini 4 Carbon', aria: '', sym: '0\u00b76C', z: null, aux: 'orchestrator' },
-    { text: 'Orchestrator Gemini 4 Argon', aria: '', sym: '0\u00b7Ar', z: null, aux: 'orchestrator' },
+    { text: 'Orchestrator Gemini 4 Argon', aria: '', sym: '0\u00b718Ar', z: null, aux: 'orchestrator' },
     { text: 'Orchestrator \u00b7 Claude Opus 4.6', aria: '', sym: '0\u00b7Op', z: null, aux: 'orchestrator' },
     { text: 'Orchestrator (Sonnet)', aria: '', sym: '0\u00b7Sn', z: null, aux: 'orchestrator' },
     { text: '\u7f16\u6392\u5668 Flash', aria: '', sym: '0\u00b7Fl', z: null, aux: 'orchestrator' },
@@ -1474,4 +1474,244 @@ test('periodic-picker-stub renders orchestrator 0·Ne/0·1H/aux compact badges a
   } finally {
     stub.destroy();
   }
+});
+
+test('#431 regression: periodic-picker-stub handles nested icon, telemetry 0·1H fallback, onHostTriggerChanged & releasedEarly native click replay', async () => {
+  const stubSrc = fs.readFileSync(path.join(PP_DIR, 'periodic-picker-stub.js'), 'utf8');
+  assert.ok(Buffer.byteLength(stubSrc, 'utf8') < 4096);
+
+  // 1) Nested icon + empty Orchestrator label -> telemetry 0·1H fallback + direct child placement + onHostTriggerChanged
+  const sb = createDomSandbox({ lang: 'zh-CN' });
+  delete sb.win.__agPeriodicFullLoaded;
+  delete sb.win.__agPrismPeriodicPicker;
+  sb.triggerBtn.remove();
+
+  const btn = sb.doc.createElement('button');
+  btn.setAttribute('data-testid', 'model-selector-trigger');
+  const nestedIcon = sb.doc.createElement('span');
+  nestedIcon.setAttribute('data-testid', 'model-selector-icon');
+  const innerSvg = sb.doc.createElement('span');
+  nestedIcon.appendChild(innerSvg);
+  const labelSpan = sb.doc.createElement('span');
+  labelSpan.textContent = '\u7f16\u6392';
+  btn.appendChild(labelSpan);
+  btn.appendChild(nestedIcon);
+  sb.doc.body.appendChild(btn);
+
+  let teleModel = 'Gemini 4 Hydrogen (High)';
+  sb.win.__agPrismTelemetry = {
+    getSnapshotForBar: () => ({ speed: { context: { model: teleModel } } }),
+  };
+  vm.runInNewContext(stubSrc, sb.win, { filename: 'periodic-picker-stub.js' });
+  const stub = sb.win.__agPrismPeriodicStubFactory.mountPeriodicPickerStub({ root: sb.win, doc: sb.doc });
+  try {
+    let badge = btn.querySelector('.ag-pp-mini-keycap');
+    assert.ok(badge, 'Expected badge for telemetry-backed orchestrator');
+    assert.equal(badge.parentNode, btn, 'Badge must attach to trigger button, not inside nested icon');
+    assert.equal(badge.getAttribute('data-symbol'), '0\u00b71H');
+    assert.equal(nestedIcon.nextSibling, badge, 'Badge must stay right after nestedIcon even when nestedIcon was last child');
+
+    teleModel = 'Gemini 4 Neon (High)';
+    stub.onHostTriggerChanged();
+    sb.advance(110);
+    badge = btn.querySelector('.ag-pp-mini-keycap');
+    assert.equal(badge.getAttribute('data-symbol'), '0\u00b710Ne');
+
+    // 2) Short tap during stub saves relEv; mismatched pointerId is ignored; pointercancel NEVER sets releasedEarly
+    btn.dispatchEvent(new sb.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 88, clientY: 99, pointerId: 7 }));
+    sb.advance(40);
+    btn.dispatchEvent(new sb.PointerEvent('pointerup', { bubbles: true, cancelable: true, button: 0, clientX: 88, clientY: 99, pointerId: 99 }));
+    assert.equal(Boolean(sb.win.__agPeriodicPendingOpen?.releasedEarly), false, 'Mismatched pointerId on pointerup must be ignored');
+    btn.dispatchEvent(new sb.PointerEvent('pointercancel', { bubbles: true, cancelable: true, pointerId: 7 }));
+    assert.equal(sb.win.__agPeriodicPendingOpen, undefined, 'pointercancel must clear pending open instead of marking releasedEarly');
+
+    // Re-run short tap with matching pointerId -> saves relEv and releasedEarly: true
+    btn.dispatchEvent(new sb.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 88, clientY: 99, pointerId: 1 }));
+    sb.advance(40);
+    btn.dispatchEvent(new sb.PointerEvent('pointerup', { bubbles: true, cancelable: true, button: 0, clientX: 88, clientY: 99, pointerId: 1 }));
+    const pending = sb.win.__agPeriodicPendingOpen;
+    assert.equal(pending.releasedEarly, true);
+    assert.equal(pending.autoOpen, false);
+    assert.deepEqual(JSON.parse(JSON.stringify(pending.relEv)), { clientX: 88, clientY: 99, pointerId: 1, pointerType: 'mouse' });
+  } finally {
+    stub.destroy();
+  }
+
+  // Verify cancelled stub interaction does NOT replay native click after full 2D picker mounts
+  const sbCancel = createDomSandbox({ lang: 'en' });
+  delete sbCancel.win.__agPeriodicFullLoaded;
+  delete sbCancel.win.__agPrismPeriodicPicker;
+  const cancelReplayed = [];
+  sbCancel.triggerBtn.addEventListener('click', (e) => cancelReplayed.push(e.type));
+  vm.runInNewContext(stubSrc, sbCancel.win, { filename: 'periodic-picker-stub.js' });
+  const stubCancel = sbCancel.win.__agPrismPeriodicStubFactory.mountPeriodicPickerStub({ root: sbCancel.win, doc: sbCancel.doc });
+  sbCancel.triggerBtn.dispatchEvent(new sbCancel.PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: 60, clientY: 60, pointerId: 3 }));
+  sbCancel.advance(30);
+  sbCancel.triggerBtn.dispatchEvent(new sbCancel.PointerEvent('pointercancel', { bubbles: true, cancelable: true, pointerId: 3 }));
+  assert.equal(sbCancel.win.__agPeriodicPendingOpen, undefined);
+  stubCancel.destroy();
+  const cancelCtrl = sbCancel.win.__agPrismPeriodicPickerFactory.mountPeriodicPicker({ root: sbCancel.win, doc: sbCancel.doc, mode: 'on' });
+  sbCancel.advance(100);
+  await Promise.resolve();
+  assert.equal(cancelReplayed.length, 0, 'pointercancel in stub must NOT trigger delayed native click replay');
+  cancelCtrl.destroy();
+
+  // Hand off saved releasedEarly + relEv to full 2D picker when native menu did not open
+  const sb2 = createDomSandbox({ lang: 'en' });
+  attachMockHost(sb2.win, sb2.triggerBtn);
+  const replayed = [];
+  sb2.triggerBtn.addEventListener('click', (e) => replayed.push({ type: e.type, clientX: e.clientX, clientY: e.clientY }));
+  sb2.win.__agPeriodicPendingOpen = {
+    trigger: sb2.triggerBtn,
+    pointerDownAt: sb2.getNow() - 60,
+    releasedAt: sb2.getNow() - 20,
+    autoOpen: false,
+    releasedEarly: true,
+    relEv: { clientX: 88, clientY: 99, pointerId: 1, pointerType: 'mouse' },
+  };
+  const ctrl = sb2.win.__agPrismPeriodicPickerFactory.mountPeriodicPicker({ root: sb2.win, doc: sb2.doc, mode: 'on' });
+  try {
+    sb2.advance(100);
+    await Promise.resolve();
+    assert.equal(ctrl.isOpen(), false);
+    assert.ok(replayed.some((ev) => ev.type === 'click'), 'releasedEarly without open native menu must replay native click');
+  } finally {
+    ctrl.destroy();
+  }
+});
+
+test('Gemini Helium (2He) 2D & Cold Stub regression: stub <4096B heli->2He/0·2He, 4 tiers (Low..Extra High), 501.6nm CSS, 11 locales, #0 ORCH lock & live 0·2He badge', () => {
+  // 1) Cold stub: < 4096 B, matches Gemini Helium / Extra High / gemini-helium-xhigh / Orchestrator (Helium)
+  const stubPath = path.join(PP_DIR, 'periodic-picker-stub.js');
+  const stubSrc = fs.readFileSync(stubPath, 'utf8');
+  assert.ok(Buffer.byteLength(stubSrc, 'utf8') < 4096, `Stub must stay < 4096 B (got ${Buffer.byteLength(stubSrc, 'utf8')} B)`);
+  const sbStub = createDomSandbox({ lang: 'en' });
+  delete sbStub.win.__agPeriodicFullLoaded;
+  delete sbStub.win.__agPrismPeriodicPicker;
+  vm.runInNewContext(stubSrc, sbStub.win, { filename: 'periodic-picker-stub.js' });
+  sbStub.triggerBtn.remove();
+  const stubCases = [
+    { text: 'Gemini Helium (Extra High)', sym: 'He', z: '2', aux: null },
+    { text: 'Gemini Helium (Low)', sym: 'He', z: '2', aux: null },
+    { text: 'gemini-helium-high', sym: 'He', z: '2', aux: null },
+    { text: 'Orchestrator (Helium)', sym: '0\u00b72He', z: null, aux: 'orchestrator' },
+  ];
+  const stubBtns = stubCases.map((c) => {
+    const b = sbStub.doc.createElement('button');
+    b.setAttribute('data-testid', 'model-selector-trigger');
+    b.textContent = c.text;
+    sbStub.doc.body.appendChild(b);
+    return { b, c };
+  });
+  const stub = sbStub.win.__agPrismPeriodicStubFactory.mountPeriodicPickerStub({ root: sbStub.win, doc: sbStub.doc });
+  try {
+    for (const { b, c } of stubBtns) {
+      const badge = b.querySelector('.ag-pp-mini-keycap');
+      assert.ok(badge, `Expected cold stub badge for ${c.text}`);
+      assert.equal(badge.getAttribute('data-symbol'), c.sym);
+      assert.equal(badge.getAttribute('data-z'), c.z);
+      assert.equal(badge.getAttribute('data-aux-id'), c.aux);
+    }
+  } finally {
+    stub.destroy();
+  }
+
+  // 2) 2D style + 11-locale view i18n checks for Z=2
+  const sb = createDomSandbox({ lang: 'zh-CN' });
+  const css = sb.win.__agPeriodic2dStyle.buildPicker2dCss();
+  assert.ok(css.includes('--p2-el2-fg:#8CF0D8'), 'Dark 2D CSS must define 501.6nm emerald-cyan --p2-el2-fg');
+  assert.ok(css.includes('--p2-el2-fg:#0F766E'), 'Light 2D CSS must define celadon-jade --p2-el2-fg');
+  assert.ok(css.includes('[data-z="2"]'), '2D CSS must bind elBind(2)');
+  assert.ok(css.includes('[data-active-z="2"]'), '2D CSS must bind followBind(2)');
+  const CANONICAL_11 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const NON_CJK_11 = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  for (const loc of CANONICAL_11) {
+    const pk = sb.win.__agPeriodic2dView.getI18nPack(loc);
+    assert.ok(pk.elSub && typeof pk.elSub[2] === 'string' && pk.elSub[2].length > 3, `Locale ${loc} missing 2D elSub[2]`);
+    if (NON_CJK_11.includes(loc)) {
+      assert.equal(CJK_RE.test(pk.elSub[2]), false, `Locale ${loc} 2D elSub[2] must contain 0 CJK`);
+    }
+  }
+
+  // 3) Live 2D picker: 2He active + 4 tiers (Low/Medium/High/Extra High) + NO Gemini 4 Helium + #0 ORCH locks 2He + 18Ar retired to blind key
+  const heOptions = [
+    { label: 'Gemini 4 Hydrogen (High)', modelId: 'gemini-4-h-high' },
+    { label: 'Gemini Helium (Low)', modelId: 'gemini-helium-low' },
+    { label: 'Gemini Helium (Medium)', modelId: 'gemini-helium-medium' },
+    { label: 'Gemini Helium (High)', modelId: 'gemini-helium-high' },
+    { label: 'Gemini Helium (Extra High)', modelId: 'gemini-helium-xhigh' },
+    { label: 'Gemini 4 Carbon (High)', modelId: 'gemini-4-c-high' },
+    { label: 'Gemini 4 Neon (High)', modelId: 'gemini-4-ne-high' },
+    { label: 'Orchestrator (Gemini 4 Carbon)', modelId: 'orchestrator' },
+  ];
+  let selected = heOptions[4]; // Gemini Helium (Extra High)
+  sb.triggerBtn.textContent = selected.label;
+  sb.win.__agPeriodicMockHost = {
+    get modelOptions() { return heOptions; },
+    get selectedModel() { return selected; },
+    orchestratorPlanners: [
+      { label: 'Gemini 4 Carbon (High)', modelId: 'gemini-4-c-high' },
+      { label: 'Gemini 4 Neon (High)', modelId: 'gemini-4-ne-high' },
+    ],
+    setModelConfigByLabelForConversation(lbl) {
+      const hit = heOptions.find((o) => o.label === lbl);
+      if (hit) {
+        selected = hit;
+        sb.triggerBtn.textContent = hit.label;
+      }
+    },
+  };
+
+  const ctrl = sb.win.__agPrismPeriodicPickerFactory.mountPeriodicPicker({ root: sb.win, doc: sb.doc, mode: 'on' });
+  try {
+    const mini = sb.triggerBtn.querySelector('.ag-pp-mini-keycap');
+    assert.ok(mini, '2D picker must paint mini-keycap for Gemini Helium');
+    assert.equal(mini.getAttribute('data-z'), '2');
+    assert.equal(mini.getAttribute('data-symbol'), 'He');
+
+    ctrl.open(sb.triggerBtn);
+    const heCell = sb.doc.querySelector('.ag-pp2d-cell[data-z="2"]');
+    const arCell = sb.doc.querySelector('.ag-pp2d-cell[data-z="18"]');
+    assert.equal(heCell.getAttribute('data-available'), '1', '2He must be active crystal in 2D matrix');
+    assert.equal(arCell.getAttribute('data-available'), '0', '18Ar must dim to blind key when absent');
+
+    const titleEl = sb.doc.querySelector('[data-testid="ag-pp-well-title"]');
+    assert.ok(titleEl.textContent.includes('Gemini Helium'), `Well title must display Gemini Helium, got ${titleEl.textContent}`);
+    assert.equal(titleEl.textContent.includes('Gemini 4 Helium'), false, 'Well title must NEVER say Gemini 4 Helium');
+    const effBtns = [...sb.doc.querySelectorAll('.ag-pp2d-effort-btn')];
+    assert.equal(effBtns.length, 4, 'Gemini Helium must expose 4 thinking tiers (Low/Medium/High/Extra High)');
+    assert.deepEqual(effBtns.map((b) => b.getAttribute('data-ag-pp-effort')), ['low', 'medium', 'high', 'xhigh']);
+
+    // Latch #0 ORCH -> 2He must lock as non-planner while 6C & 10Ne remain unlocked
+    const orchBtn = sb.doc.querySelector('.ag-pp2d-aux-btn[data-aux-id="orchestrator"]');
+    assert.ok(orchBtn);
+    orchBtn.dispatchEvent(new sb.MouseEvent('click', { bubbles: true, cancelable: true }));
+    assert.equal(heCell.getAttribute('data-orch-locked'), '1', '2He must lock under #0 ORCH');
+    assert.equal(sb.doc.querySelector('.ag-pp2d-cell[data-z="6"]').getAttribute('data-orch-locked'), '0');
+    assert.equal(sb.doc.querySelector('.ag-pp2d-cell[data-z="10"]').getAttribute('data-orch-locked'), '0');
+
+    // Live Orchestrator telemetry invoking Gemini Helium -> 0·2He with Z=2 emerald tint
+    sb.win.__agPrismTelemetry = {
+      getSnapshotForBar: () => ({ connection: 'live', speed: { context: { model: 'Gemini Helium (High)' } } }),
+      getActiveBar: () => null,
+    };
+    const live = sb.win.__agPeriodicOrchLiveBadge.resolveLiveOrchBadge(sb.triggerBtn, {
+      doc: sb.doc,
+      root: sb.win,
+      catalog: sb.win.__agPeriodicModelCatalog,
+      hostBridge: sb.win.__agPeriodicHostBridge,
+      slotByZ: new Map(sb.win.__agPeriodicModelCatalog.ELEMENTS_90.map((s) => [s.z, s])),
+    });
+    assert.ok(live, 'Live telemetry badge must resolve Gemini Helium');
+    assert.equal(live.shortLabel, '0\u00b72He');
+    assert.equal(live.miniKey, 2);
+  } finally {
+    ctrl.destroy();
+  }
+  assert.equal(sb.docListenerCount.active, 0);
+  assert.equal(sb.winListenerCount.active, 0);
+  assert.equal(sb.timers.size, 0);
+  assert.equal(sb.intervals.size, 0);
+  assert.equal(sb.rafs.size, 0);
+  assert.equal(sb.activeObservers.size, 0);
 });

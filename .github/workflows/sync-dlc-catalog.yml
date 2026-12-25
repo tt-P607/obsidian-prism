@@ -1,0 +1,76 @@
+name: Sync DLC Theme Catalog
+
+on:
+  workflow_dispatch:
+    inputs:
+      allow_pre_v112:
+        description: 'Allow syncing nested prism-dlc/ packages before public latest reaches v1.1.2'
+        required: false
+        type: boolean
+        default: false
+  repository_dispatch:
+    types: [borealis-release]
+  schedule:
+    - cron: '17 */2 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-dlc-catalog
+  cancel-in-progress: false
+
+jobs:
+  sync-catalog:
+    name: Verify & Sync Official Theme DLC Catalog
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout main (sync script & trust roots)
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          path: repo-main
+          persist-credentials: false
+
+      - name: Checkout dlc branch (catalog target)
+        uses: actions/checkout@v7
+        with:
+          ref: dlc
+          path: dlc-branch
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Verify latest Borealis release and update manifest.json
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ALLOW_PRE_V112: ${{ inputs.allow_pre_v112 }}
+        run: |
+          set -euo pipefail
+          EXTRA_ARGS=()
+          if [ "${ALLOW_PRE_V112:-false}" = "true" ]; then
+            EXTRA_ARGS+=(--allow-pre-v112)
+          fi
+          node --max-old-space-size=1536 repo-main/scripts/sync-dlc-theme-catalog.mjs \
+            --manifest dlc-branch/dlc/manifest.json \
+            "${EXTRA_ARGS[@]}"
+
+      - name: Commit and push catalog update if changed
+        working-directory: dlc-branch
+        run: |
+          set -euo pipefail
+          if [ -z "$(git status --porcelain dlc/manifest.json)" ]; then
+            echo "Catalog dlc/manifest.json unchanged; nothing to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- dlc/manifest.json
+          git commit -m "chore(dlc): sync verified theme-borealis catalog entry"
+          git push origin HEAD:refs/heads/dlc

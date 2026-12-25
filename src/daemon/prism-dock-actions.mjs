@@ -17,6 +17,8 @@ import { formatDockHumanError } from './dock-human-errors.mjs';
 import { dismissStorageGuardBanners } from './storage-guard-coordinator.mjs';
 import { isAutomatedTestRuntime } from './pid-lock.mjs';
 import { purgeComposerDraftsFileSync } from './composer-drafts-store.mjs';
+import { handlePromptEnhancerPrefsAction } from './prism-dock-enhancer-prefs.mjs';
+import { readMascotBondSync, syncMascotBondSync } from './mascot-bond-store.mjs';
 
 const require = createRequire(import.meta.url);
 const { reconcileConfigAliases, syncMascotFeatureOnPatch } = require('../config/schema.cjs');
@@ -329,6 +331,10 @@ function getLlmService({ ctx, configDir }) {
   return entry.service;
 }
 
+export function getSharedLlmProfilesService(ctx, configDir) {
+  return getLlmService({ ctx, configDir });
+}
+
 export function refreshLegacyLlmState(ctx, configDir, thoughtMode) {
   getLlmService({ ctx, configDir }).loadStore(thoughtMode === 'ai' ? 'llm' : thoughtMode);
 }
@@ -562,6 +568,9 @@ async function finalizeConfigPatchResult(env, prevCfg, nextCfg, patchInput, extr
     : nextCfg;
   await reconcileWallpaperThemeAfterPatch(env.ctx, patchInput, outCfg);
   await dismissStorageGuardIfDisabled(env.ctx, prevCfg, outCfg);
+  if (Object.hasOwn(patchInput, 'autoUpdate') || Object.hasOwn(patchInput, 'themeAutoUpdate')) {
+    env.ctx?.rpc?.updateStorageSubsystem?.syncUpdateTimers?.();
+  }
   return { ok: true, ...extra, config: safeConfig(outCfg), refreshed: await env.refresh() };
 }
 
@@ -570,6 +579,8 @@ export async function handleDockActions(action, payload, env) {
   if (action.startsWith('llm-')) return llmAction(action, payload, env);
   const maintResult = await handleThoughtAndSuggesterMaintenance(action, payload, env);
   if (maintResult !== undefined) return maintResult;
+  const pePrefsResult = await handlePromptEnhancerPrefsAction(action, payload, env);
+  if (pePrefsResult !== undefined) return pePrefsResult;
   const resetHooks = {
     writeConfig,
     syncFeaturesAndAiAfterConfigWrite,
@@ -742,6 +753,16 @@ export async function handleDockActions(action, payload, env) {
         await ctx.rpc?.channelOrchestrator?.services?._lazyWallpaperService?.suspendSceneDlc?.();
       }
       return moduleResult(env, result, result.autoEnabledParent, true);
+    }
+    case 'mascot-bond-load': {
+      const bondOpts = typeof ctx.mascotBondFile === 'string' && ctx.mascotBondFile.trim() ? { bondFile: ctx.mascotBondFile.trim() } : {};
+      const r = readMascotBondSync(bondOpts);
+      return r.ok ? { ok: true, exists: Boolean(r.exists), snapshot: r.snapshot } : { ok: false, code: r.code || 'invalid_bond_file', error: r.error || 'Failed to read mascot bond' };
+    }
+    case 'mascot-bond-sync': {
+      const bondOpts = typeof ctx.mascotBondFile === 'string' && ctx.mascotBondFile.trim() ? { bondFile: ctx.mascotBondFile.trim() } : {};
+      const r = syncMascotBondSync(isObject(payload.snapshot) ? payload.snapshot : payload, bondOpts);
+      return r.ok ? { ok: true, snapshot: r.snapshot, written: Boolean(r.written) } : { ok: false, code: r.code || 'config_write_failed', error: r.error || 'Failed to sync mascot bond' };
     }
     default: return undefined;
   }

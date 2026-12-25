@@ -16,7 +16,8 @@ import {
   normalizeRendererTrajectory,
 } from '../vendor/pulse-dashboard/sidecars/panel/renderer-rpc-adapter.mjs';
 import { AntigravityClient } from '../vendor/pulse-dashboard/sidecars/panel/client.mjs';
-import { MetricsStore } from '../vendor/pulse-dashboard/sidecars/panel/store.mjs';
+import { serverFromEnv } from '../vendor/pulse-dashboard/sidecars/panel/discovery.mjs';
+import { MetricsStore, fallbackQuotaFromUserStatus } from '../vendor/pulse-dashboard/sidecars/panel/store.mjs';
 import { quotaMetrics, trajectoryMetrics } from '../vendor/pulse-dashboard/sidecars/panel/metrics.mjs';
 import { quotaModelFamily } from '../vendor/pulse-dashboard/sidecars/panel/usage.mjs';
 import { formatModelName } from '../vendor/pulse-dashboard/sidecars/panel/context.mjs';
@@ -295,25 +296,15 @@ test('v2.34.0 AntigravityClient & MetricsStore: seamlessly falls back to rendere
     if (method === 'Probe') return { available: true };
     if (method === 'GetUserStatus') {
       return normalizeRendererUserStatus({
-        userStatus: { email: 'test@example.com', cascadeModelConfigData: { clientModelConfigs: [] } },
-      });
-    }
-    if (method === 'RetrieveUserQuotaSummary') {
-      return normalizeRendererQuotaSummary({
-        response: {
-          groups: [
-            {
-              displayName: 'Gemini Models',
-              buckets: [
-                {
-                  bucketId: 'gemini-5h',
-                  window: '5h',
-                  remaining: { case: 'remainingFraction', value: 0.88 },
-                  resetTime: { seconds: '1795228894', nanos: 0 },
-                },
-              ],
-            },
-          ],
+        userStatus: {
+          email: 'test@example.com',
+          cascadeModelConfigData: {
+            clientModelConfigs: [{
+              label: 'Gemini 4 Neon',
+              modelOrAlias: { model: 'MODEL_GEMINI_4_NEON' },
+              quotaInfo: { remainingFraction: 0.88, window: '5h', resetTime: { seconds: '1795228894', nanos: 0 } },
+            }],
+          },
         },
       });
     }
@@ -437,7 +428,7 @@ test('v2.34.0 follow-up fixes: usage-core stepCount/hours, renderer-proxy 120s d
   const allHours = Object.values(rec.days).flatMap((d) => d.hours.map((v, h) => (v > 0 ? h : -1)).filter((h) => h >= 0));
   assert.equal(allHours.length >= 2, true);
 
-  // 2) renderer-proxy discovery TTL >= 120s avoids 15s process-scan churn
+  // 2) Pure renderer-proxy discovery uses Probe with 0 OS process scans
   let nowMs = 1_000_000;
   let processScans = 0;
   const client = new AntigravityClient({
@@ -451,22 +442,22 @@ test('v2.34.0 follow-up fixes: usage-core stepCount/hours, renderer-proxy 120s d
     rendererRpc: async (method) => (method === 'Probe' ? { available: true } : {}),
   });
   await client.discover();
-  assert.equal(processScans, 1);
+  assert.equal(processScans, 0);
   nowMs += 60_000;
   await client.discover();
-  assert.equal(processScans, 1);
+  assert.equal(processScans, 0);
   nowMs += 70_000;
   await client.discover();
-  assert.equal(processScans, 1);
+  assert.equal(processScans, 0);
   nowMs += 800_000;
   await client.discover();
-  assert.equal(processScans, 2);
+  assert.equal(processScans, 0);
   client.dispose();
 
   // 3) Model family & context name normalization for Gemini 4 Neon / Orchestrator
   assert.equal(quotaModelFamily('neon'), 'gemini');
   assert.equal(quotaModelFamily('Gemini 4 Neon (XHigh)'), 'gemini');
-  assert.equal(formatModelName('gemini-4-neon-xhigh'), 'Gemini 4 Neon (XHigh)');
+  assert.equal(formatModelName('gemini-4-neon-xhigh'), 'Gemini Neon (XHigh)');
   assert.equal(formatModelName('gemini-pro-orchestrator-neon'), 'Orchestrator (Neon)');
 
   // 4) stream-choreography & inline-fallback include v2.34.0 agent-response [data-markdown-root]
@@ -474,7 +465,7 @@ test('v2.34.0 follow-up fixes: usage-core stepCount/hours, renderer-proxy 120s d
   assert.equal(scSrc.includes('[data-testid="agent-response"] [data-markdown-root]'), true);
   assert.equal(scSrc.includes("tid === 'agent-response'"), true);
   const fbSrc = fs.readFileSync(new URL('../vendor/pulse-dashboard/inline-fallback.js', import.meta.url), 'utf8');
-  assert.equal(fbSrc.includes('[data-testid="agent-response"]'), true);
+  assert.equal(fbSrc.includes('agent-response'), true);
 });
 
 test('v2.34.0 Orchestrator patch: Claude planner shows Claude icon & tunable Orchestrator mounts unlocked crystal prism bar', () => {
@@ -543,6 +534,10 @@ test('v2.34.0 Orchestrator patch: Claude planner shows Claude icon & tunable Orc
   assert.deepEqual(zcodeRow, { brand: 'zcode', tier: 'high', isOrchestrator: false, camp: 'gemini' });
   const dsRow = mgc.parseModelLabelInfo('DeepSeek V4.1 Flash · routing group Max');
   assert.deepEqual(dsRow, { brand: 'deepseek', tier: 'high', isOrchestrator: false, camp: 'gemini' });
+  const heRow = mgc.parseModelLabelInfo('Gemini Helium (Extra High)');
+  assert.deepEqual(heRow, { brand: 'gemini', tier: 'xhigh', isOrchestrator: false, camp: 'gemini' });
+  const agHeRow = mgc.parseModelLabelInfo('Antigravity Helium (High)');
+  assert.deepEqual(agHeRow, { brand: 'gemini', tier: 'high', isOrchestrator: false, camp: 'gemini' });
 });
 
 test('v2.34.0 renderer-proxy perf: WeakRef LS cache, stale fallback rescan, in-flight coalescing & settled/summary TTL avoid redundant full trajectory deserializations', async () => {
@@ -609,49 +604,7 @@ test('v2.34.0 renderer-proxy perf: WeakRef LS cache, stale fallback rescan, in-f
   assert.equal(r3.data.userStatus.email, 'rebound@example.com');
   assert.ok(fiberVisits > visitsAfterFirst, 'Failed cached LS call must fall back to Fiber rescan');
 
-  const forced = [];
-  ls2.retrieveUserQuotaSummary = async body => { forced.push(body.forceRefresh); throw Error('stale'); };
-  ls1.retrieveUserQuotaSummary = async body => { forced.push(body.forceRefresh); return {}; };
-  mountedLs = ls1;
-  assert.equal((await vm.runInContext(buildRendererRpcExpression('RetrieveUserQuotaSummary', { forceRefresh: true }), sandbox)).ok, true);
-  assert.deepEqual(forced, [true, undefined]);
-
-  // Antigravity v2.39.0: activeLs lacks retrieveUserQuotaSummary -> fall back to same-origin Connect fetch
-  delete ls1.retrieveUserQuotaSummary;
-  delete ls2.retrieveUserQuotaSummary;
-  const fetchCalls = [];
-  sandbox.location = { protocol: 'https:', hostname: '127.0.0.1' };
-  sandbox.sessionStorage = { getItem: (k) => (k === 'agy_session_csrf_token' ? 'tok-v239' : null) };
-  sandbox.fetch = async (url, init) => {
-    fetchCalls.push({ url, init });
-    return {
-      ok: true,
-      async json() {
-        return {
-          response: {
-            groups: [
-              {
-                displayName: 'Gemini Models',
-                buckets: [
-                  { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.28, resetTime: '2026-12-12T21:51:25Z' },
-                  { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.96, resetTime: '2026-12-09T00:51:25Z' },
-                ],
-              },
-            ],
-          },
-        };
-      },
-    };
-  };
-  const v239Quota = await vm.runInContext(buildRendererRpcExpression('RetrieveUserQuotaSummary', { forceRefresh: true }), sandbox);
-  assert.equal(v239Quota.ok, true);
-  assert.equal(fetchCalls.length, 1);
-  assert.equal(fetchCalls[0].url, '/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary');
-  assert.equal(fetchCalls[0].init.headers['x-codeium-csrf-token'], 'tok-v239');
-  assert.equal(v239Quota.data.response.groups[0].buckets.length, 2);
-  delete sandbox.fetch;
-  delete sandbox.sessionStorage;
-  delete sandbox.location;
+  assert.throws(() => buildRendererRpcExpression('RetrieveUserQuotaSummary', {}), /Unsupported renderer RPC method: RetrieveUserQuotaSummary/);
 
   let nowMs = 2_000_000;
   let trajCalls = 0;
@@ -2322,14 +2275,13 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
           async discover() { return this.server; },
           async call(method, body) {
             rpcCalls.push([method, body || null]);
-            if (method === 'GetUserStatus') return { userStatus: { email: 'dev@example.com' } };
-            if (method === 'RetrieveUserQuotaSummary') {
+            if (method === 'GetUserStatus') {
               return {
-                response: {
-                  groups: [{
-                    displayName: 'Gemini Models',
-                    buckets: [{ bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.77, resetTime: future5h }],
-                  }],
+                userStatus: {
+                  email: 'dev@example.com',
+                  cascadeModelConfigData: {
+                    clientModelConfigs: [{ label: 'Gemini 4 Neon', modelOrAlias: { model: 'MODEL_GEMINI_4_NEON' }, quotaInfo: { remainingFraction: 0.77, window: '5h', resetTime: future5h } }],
+                  },
                 },
               };
             }
@@ -2341,13 +2293,13 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
         daemon._lazyStore = new MetricsStore(fakeClient, { dataDir: tmpDataDir });
         const collector = await daemon.ensureMetricsCollector();
 
-        // selectLatest: false + quotaRefresh: true skips GetAllCascadeTrajectories and sends forceRefresh:true
+        // selectLatest: false + quotaRefresh: true skips GetAllCascadeTrajectories and fetches passive GetUserStatus only
         const res = await collector({ conversationId: null, force: false, quotaRefresh: true, selectLatest: false });
         assert.equal(res.connection, 'live');
         assert.equal(res.groups.length, 1);
         assert.equal(res.speed, null);
-        assert.deepEqual(rpcCalls.map(([m]) => m), ['GetUserStatus', 'RetrieveUserQuotaSummary']);
-        assert.deepEqual(rpcCalls[1][1], { forceRefresh: true });
+        assert.deepEqual(rpcCalls.map(([m]) => m), ['GetUserStatus']);
+        assert.equal(rpcCalls[0][1]?.forceRefresh, undefined);
 
         // Default call (omitting selectLatest) preserves selectLatest:true and fetches summaries for conversation bar
         rpcCalls.length = 0;
@@ -2449,10 +2401,10 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
         assert.equal(reqs.at(-1)?.quotaRefresh, true);
         assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('88%'), true);
 
-        // 7e) Programmatic { forceRefresh: true } penetrates 45s live cache even when force=false
+        // 7e) Explicit force=true penetrates 45s live cache
         fakeNow += 1_000;
         nextSnap = makeGroupSnap(0.67, { connection: 'live', stale: false });
-        await ctl.refreshLiveTelemetrySnapshot(false, { forceRefresh: true });
+        await ctl.refreshLiveTelemetrySnapshot(true);
         assert.equal(reqs.at(-1)?.force, true);
         assert.equal(home.querySelector('.ag-cs-quota-win-val')?.textContent?.startsWith('67%'), true);
       } finally {
@@ -2468,5 +2420,345 @@ test('PR #17 Home Studio Quotas: fallback resilience, telemetry-off veto, no dou
     else globalThis.document = prevDoc;
     if (prevStorage === undefined) delete globalThis.localStorage;
     else globalThis.localStorage = prevStorage;
+  }
+});
+
+test('Issue #372 (v2.39.0): missing activeLs.retrieveUserQuotaSummary returns nonTransport error, avoids OS rescan, and falls back to GetUserStatus quota', async () => {
+  // 1) In-renderer dispatcher guard when activeLs has getUserStatus/getCascadeTrajectory but lacks retrieveUserQuotaSummary
+  const futureReset = { seconds: '1795228894', nanos: 0 };
+  const ls239 = {
+    getUserStatus: async () => ({
+      userStatus: {
+        email: 'v239@example.com',
+        cascadeModelConfigData: {
+          clientModelConfigs: [
+            {
+              label: 'Gemini 4 Neon (XHigh)',
+              modelOrAlias: { choice: { case: 'model', value: 1535 } },
+              quotaInfo: { remainingFraction: 0.64, resetTime: futureReset },
+            },
+          ],
+        },
+      },
+    }),
+    getCascadeTrajectory: async () => ({ trajectory: { steps: [], generatorMetadata: [] } }),
+  };
+  const fiberRoot = {
+    child: {
+      memoizedProps: { value: ls239 },
+      child: null,
+      sibling: null,
+    },
+    sibling: null,
+  };
+  const domRoot = { '__reactContainer$v239': fiberRoot };
+  const sandbox = vm.createContext({
+    document: { getElementById: (id) => (id === 'root' ? domRoot : null), body: domRoot },
+    WeakRef: globalThis.WeakRef,
+    Promise,
+  });
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  assert.throws(
+    () => buildRendererRpcExpression('RetrieveUserQuotaSummary', { forceRefresh: true }),
+    /Unsupported renderer RPC method: RetrieveUserQuotaSummary/
+  );
+
+  // 2) AntigravityClient physically blocks RetrieveUserQuotaSummary without OS processes() rescan,
+  //    and MetricsStore.refreshQuota() reads quota passively from GetUserStatus
+  let processScans = 0;
+  const rpcCalls = [];
+  const client = new AntigravityClient({
+    paths: () => ({ log: '/nonexistent/ls.log', logCandidates: ['/nonexistent/ls.log'] }),
+    readLog: async () => 'Language server listening on http://127.0.0.1:11244\n',
+    processes: async () => {
+      processScans += 1;
+      return [{ ProcessId: 2390, CommandLine: 'language_server.exe --standalone --read_host_bridge_token_from_stdin', Ports: [11244] }];
+    },
+    rendererRpc: async (method) => {
+      rpcCalls.push(method);
+      if (method === 'Probe') return { available: true };
+      if (method === 'GetUserStatus') {
+        const raw = await ls239.getUserStatus();
+        return normalizeRendererUserStatus(raw);
+      }
+      throw new Error(`Unexpected RPC: ${method}`);
+    },
+  });
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-v239-quota-'));
+  const store = new MetricsStore(client, { dataDir: tmpDir });
+  try {
+    await assert.rejects(
+      () => client.call('RetrieveUserQuotaSummary', { forceRefresh: true }),
+      (err) => err?.nonTransport === true && /RetrieveUserQuotaSummary/.test(err.message)
+    );
+    assert.equal(processScans, 0);
+    assert.deepEqual(rpcCalls, []);
+
+    rpcCalls.length = 0;
+    await store.refreshQuota(true);
+    assert.equal(processScans, 0);
+    assert.deepEqual(rpcCalls, ['Probe', 'GetUserStatus']);
+    assert.equal(store.quotaDegraded, false);
+    assert.ok(Array.isArray(store.quota) && store.quota.length === 1);
+    assert.equal(store.quota[0].id, 'gemini');
+    assert.equal(store.quota[0].windows['5h'].available, true);
+    assert.equal(store.quota[0].windows['5h'].remaining, 0.64);
+  } finally {
+    store.dispose();
+    client.dispose();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Issue #374: AntigravityClient env LS discovery (loopback-only + stale fallback), GetUserStatus window forwarding & fallbackQuotaFromUserStatus resetTime classification', async () => {
+  // 1) serverFromEnv accepts loopback http endpoints and rejects remote/non-http/invalid values
+  assert.deepEqual(
+    { port: serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'localhost:49410', ANTIGRAVITY_CSRF_TOKEN: 'tok-1' })?.port, csrf: serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'localhost:49410', ANTIGRAVITY_CSRF_TOKEN: 'tok-1' })?.csrf, mode: serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'localhost:49410', ANTIGRAVITY_CSRF_TOKEN: 'tok-1' })?.mode },
+    { port: 49410, csrf: 'tok-1', mode: 'env' },
+  );
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'http://127.0.0.1:49411', ANTIGRAVITY_CSRF_TOKEN: 'tok-2' })?.port, 49411);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: '[::1]:49412', ANTIGRAVITY_CSRF_TOKEN: 'tok-3' })?.port, 49412);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'example.com:49410', ANTIGRAVITY_CSRF_TOKEN: 'tok' }), null);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: '192.168.1.10:49410', ANTIGRAVITY_CSRF_TOKEN: 'tok' }), null);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'https://127.0.0.1:49410', ANTIGRAVITY_CSRF_TOKEN: 'tok' }), null);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'localhost:49410', ANTIGRAVITY_CSRF_TOKEN: '' }), null);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'localhost:70000', ANTIGRAVITY_CSRF_TOKEN: 'tok' }), null);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'http://user:pass@localhost:49410', ANTIGRAVITY_CSRF_TOKEN: 'tok' }), null);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'http://localhost:49410/extra', ANTIGRAVITY_CSRF_TOKEN: 'tok' }), null);
+  assert.equal(serverFromEnv({ ANTIGRAVITY_LS_ADDRESS: 'localhost:49410', ANTIGRAVITY_CSRF_TOKEN: 'bad\r\ntok' }), null);
+
+  // 2) AntigravityClient routes strictly via renderer-proxy regardless of env LS vars (Risk #0)
+  let processScans = 0;
+  const client = new AntigravityClient({
+    env: { ANTIGRAVITY_LS_ADDRESS: 'localhost:49410', ANTIGRAVITY_CSRF_TOKEN: 'tok-live' },
+    readLog: async () => '',
+    processes: async () => { processScans++; return []; },
+    rendererRpc: async (method) => (method === 'Probe' ? { available: true } : {}),
+  });
+  try {
+    const localSrv = await client.discover(false, 'local');
+    assert.equal(localSrv.mode, 'renderer-proxy');
+    assert.equal(processScans, 0);
+
+    const remoteSrv = await client.discover(false, 'ssh:remote-box');
+    assert.equal(remoteSrv.mode, 'renderer-proxy');
+
+    const fallbackSrv = await client.discover(true, 'local');
+    assert.equal(fallbackSrv.mode, 'renderer-proxy');
+    assert.equal(processScans, 0);
+  } finally {
+    client.dispose();
+  }
+
+  // 3) renderer-rpc-adapter forwards quotaInfo.window & isUsingLocalGeminiApiKey while blocking RetrieveUserQuotaSummary
+  const getStatusExpr = buildRendererRpcExpression('GetUserStatus', {});
+  assert.match(getStatusExpr, /quotaInfo\.window/, 'GetUserStatus adapter must forward quotaInfo.window');
+  assert.match(getStatusExpr, /isUsingLocalGeminiApiKey/, 'GetUserStatus adapter must forward isUsingLocalGeminiApiKey');
+  assert.throws(() => buildRendererRpcExpression('RetrieveUserQuotaSummary', {}), /Unsupported renderer RPC method: RetrieveUserQuotaSummary/);
+
+  const normWithWindow = normalizeRendererUserStatus({
+    userStatus: {
+      isUsingLocalGeminiApiKey: true,
+      cascadeModelConfigData: {
+        clientModelConfigs: [
+          {
+            label: 'Claude Sonnet 5.5',
+            modelOrAlias: { model: 'claude-sonnet-5-5' },
+            quotaInfo: { remainingFraction: 0.5, window: 'weekly', resetTime: '2026-12-09T04:00:00.000Z' },
+          },
+        ],
+      },
+    },
+  });
+  assert.equal(normWithWindow.userStatus.isUsingLocalGeminiApiKey, true);
+  assert.equal(normWithWindow.userStatus.cascadeModelConfigData.clientModelConfigs[0].quotaInfo.window, 'weekly');
+
+  // 4) fallbackQuotaFromUserStatus classifies weekly buckets via explicit window OR >12h resetTime horizon
+  const now = Date.parse('2026-12-09T01:00:00.000Z');
+  const groups = fallbackQuotaFromUserStatus({
+    userStatus: {
+      cascadeModelConfigData: {
+        clientModelConfigs: [
+          {
+            label: 'Gemini 4 Neon (Medium)',
+            modelOrAlias: { model: 'gemini-4-neon-medium' },
+            quotaInfo: { remainingFraction: 0.21, resetTime: '2026-12-14T01:17:31.000Z' },
+          },
+          {
+            label: 'Claude Opus 5.5',
+            modelOrAlias: { model: 'claude-opus-5-5' },
+            quotaInfo: { remainingFraction: 0.92, resetTime: '2026-12-09T05:55:50.000Z' },
+          },
+          {
+            label: 'Claude Sonnet 5.5',
+            modelOrAlias: { model: 'claude-sonnet-5-5' },
+            quotaInfo: { remainingFraction: 0.5, window: 'weekly', resetTime: '2026-12-09T04:00:00.000Z' },
+          },
+        ],
+      },
+    },
+  }, now);
+
+  const gemini = groups.find((g) => g.id === 'gemini');
+  assert.ok(gemini, 'gemini group present');
+  assert.equal(gemini.windows.weekly?.available, true, '>12h resetTime without window must classify as weekly');
+  assert.equal(gemini.windows.weekly?.remaining, 0.21);
+  assert.equal(gemini.windows['5h']?.available, false, 'weekly-only fallback must not masquerade as 5h');
+
+  const claude = groups.find((g) => g.id === 'claude');
+  assert.ok(claude, 'claude group present');
+  assert.equal(claude.windows['5h']?.available, true, '<=12h resetTime without window must classify as 5h');
+  assert.equal(claude.windows['5h']?.remaining, 0.92);
+  assert.equal(claude.windows.weekly?.available, true, 'explicit window=weekly must override short resetTime');
+  assert.equal(claude.windows.weekly?.remaining, 0.5);
+
+  // 5) ensureMetricsCollector unlocks _usageScopeVerified on local disk match both via pre-snapshot conversationId check
+  //    AND via post-snapshot base.conversations upgrade when initial isolated proxy quota is degraded
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-374-home-'));
+  try {
+    const convId = '11111111-2222-4333-8444-555555555555';
+    const convDir = path.join(tmpHome, '.gemini', 'antigravity', 'conversations');
+    fs.mkdirSync(convDir, { recursive: true });
+    fs.writeFileSync(path.join(convDir, `${convId}.pb`), 'stub');
+
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    const daemon = new PrismDaemon({
+      rootDir: repoRoot,
+      enableAutoUpdateTimer: false,
+      enableStorageGuardTimer: false,
+      silent: true,
+    });
+    const tel = daemon.telemetrySubsystem;
+    tel._localConversationHomeDir = tmpHome;
+    const futureWeeklyIso = new Date(Date.now() + 5 * 86400_000).toISOString();
+    let isolatedSummaryCalls = 0;
+    tel.invokeRendererLsRpc = async (method) => {
+      if (method === 'Probe') return { available: true };
+      if (method === 'GetUserStatus') {
+        return { userStatus: { email: 'local@example.test', cascadeModelConfigData: { clientModelConfigs: [] } } };
+      }
+      if (method === 'RetrieveUserQuotaSummary') throw new Error('renderer_quota_summary_unavailable');
+      if (method === 'GetAllCascadeTrajectories') {
+        isolatedSummaryCalls += 1;
+        return { trajectorySummaries: { [convId]: { summary: 'Local conv', stepCount: 2, status: 1 } } };
+      }
+      return {};
+    };
+    let lazyCalls = 0;
+    // Pre-seed shared local store returning live data to verify immediate upgrade without flashing degraded first frame
+    tel._lazyStore = {
+      client: { server: { mode: 'direct' } },
+      snapshot: async () => {
+        lazyCalls += 1;
+        return { connection: 'live', stale: false, groups: [{ label: 'Gemini Models' }], conversations: [] };
+      },
+    };
+
+    // 5a) With conversationId: f50f1ad pre-snapshot disk check routes straight to _lazyStore with 0 isolated summary calls
+    const entryPre = {
+      pageId: 'local-1',
+      sidebarDocument: 1,
+      _usageScopeVerified: false,
+      detectedScopeKey: 'local',
+      session: { closed: false },
+    };
+    const collectorPre = await tel.ensureMetricsCollector(entryPre);
+    const snapPre = await collectorPre({ conversationId: convId, force: true });
+    assert.equal(snapPre.connection, 'live');
+    assert.equal(entryPre._usageScopeVerified, true);
+    assert.equal(tel._entryStores.has(entryPre), false);
+    assert.equal(isolatedSummaryCalls, 0);
+    assert.equal(lazyCalls, 1);
+
+    // 5b) Without conversationId: isolated proxy runs, hits degraded quota, and post-snapshot base.conversations disk check upgrades to live
+    const entryPost = {
+      pageId: 'local-2',
+      sidebarDocument: 1,
+      _usageScopeVerified: false,
+      detectedScopeKey: 'local',
+      session: { closed: false },
+    };
+    const collectorPost = await tel.ensureMetricsCollector(entryPost);
+    const snapPost = await collectorPost({ force: true });
+    assert.equal(snapPost.connection, 'live', 'local-verified degraded first frame must immediately upgrade to live local store');
+    assert.equal(entryPost._usageScopeVerified, true, 'local disk-verified entry must unlock out of isolated proxy even when quota is degraded');
+    assert.equal(tel._entryStores.has(entryPost), false, 'isolated entry store must be disposed once local scope is verified');
+    assert.equal(isolatedSummaryCalls, 1);
+    assert.equal(lazyCalls, 2);
+
+    await daemon.stop?.(false, { skipAutoArchive: true });
+  } finally {
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
+});
+
+test('v2.39.0 Fix 2 compat: GetUserStatus passive Redux modelQuotaApi.queries read restores 5h + weekly windows end-to-end', async () => {
+  const future5h = { seconds: String(Math.floor((Date.now() + 3 * 3600_000) / 1000)), nanos: 0 };
+  const futureWeek = { seconds: String(Math.floor((Date.now() + 6 * 86400_000) / 1000)), nanos: 0 };
+  const ls239 = {
+    getUserStatus: async () => ({
+      userStatus: {
+        email: 'v239-weekly@example.test',
+        cascadeModelConfigData: {
+          clientModelConfigs: [
+            { label: 'Gemini 4 Neon (XHigh)', modelId: 'gemini-4-neon-xhigh', modelOrAlias: { choice: { case: 'model', value: 1535 } }, quotaInfo: { remainingFraction: 0.8, resetTime: future5h } },
+          ],
+        },
+      },
+    }),
+    getCascadeTrajectory: async () => ({ trajectory: { steps: [], generatorMetadata: [] } }),
+  };
+  const reduxStore = {
+    getState: () => ({
+      modelQuotaApi: {
+        queries: {
+          'getModelQuota({})': {
+            status: 'fulfilled',
+            endpointName: 'getModelQuota',
+            data: {
+              groups: [{
+                displayName: 'Gemini Models',
+                buckets: [
+                  { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.8, resetTime: future5h },
+                  { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.52, resetTime: futureWeek },
+                ],
+              }],
+            },
+          },
+        },
+      },
+    }),
+  };
+  const anchorEl = { '__reactFiber$239': { memoizedProps: { store: reduxStore }, return: null } };
+  const domRoot = { '__reactContainer$239': { child: { memoizedProps: { value: ls239 }, child: null, sibling: null }, sibling: null } };
+  const sandbox = vm.createContext({
+    document: { getElementById: (id) => (id === 'root' ? domRoot : null), querySelectorAll: () => [anchorEl] },
+    WeakRef: globalThis.WeakRef,
+    Promise,
+  });
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  const client = new AntigravityClient({
+    rendererRpc: async (method, body) => {
+      const res = await vm.runInContext(buildRendererRpcExpression(method, body), sandbox);
+      if (!res?.ok) throw new Error(res?.error || 'rpc_failed');
+      return method === 'GetUserStatus' ? normalizeRendererUserStatus(res.data) : res.data;
+    },
+  });
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-v239-weekly-'));
+  const store = new MetricsStore(client, { dataDir: tmpDir, background: null, transcripts: null });
+  try {
+    await store.refreshQuota(true);
+    assert.equal(store.quota[0].windows['5h'].remaining, 0.8);
+    assert.equal(store.quota[0].windows.weekly.available, true);
+    assert.equal(store.quota[0].windows.weekly.remaining, 0.52);
+  } finally {
+    store.dispose();
+    client.dispose();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

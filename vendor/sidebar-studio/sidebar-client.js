@@ -8,7 +8,7 @@
   const SIDEBAR_STUDIO_CLIENT_V2 = '2.4.0';
   const STYLE_ID = 'ag-prism-sidebar-studio-css';
   const ROOT_ATTR = 'data-ag-prism-sidebar-owned';
-  const NO_TR_ATTRS = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1']];
+  const NO_TR_ATTRS = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-agi18n-ignore', 'true']];
   function markOwnedRoot(n) {
     if (n && n.setAttribute) { n.setAttribute(ROOT_ATTR, '1'); for (const [k, v] of NO_TR_ATTRS) n.setAttribute(k, v); }
     return n;
@@ -80,6 +80,7 @@
   const CHAT_PULSE_MINIMAL_STYLE_ID = 'ag-prism-chat-pulse-minimal-css';
   const CHAT_PULSE_MINIMAL_SHADOW_CSS = [
     ':host([data-ag-chat-minimal="1"]){z-index:80!important;opacity:1!important}',
+    ':host([data-ag-chat-minimal="1"][data-ag-chat-pulse-open="1"]),:host([data-ag-chat-minimal="1"][data-pv-open="1"]){z-index:9999!important}',
     ':host([data-ag-chat-minimal="1"]) .bar{gap:2px!important;opacity:.78;transition:opacity 160ms ease}',
     ':host([data-ag-chat-minimal="1"]) .bar:hover,:host([data-ag-chat-minimal="1"]) .bar:focus-within{opacity:1}',
     ':host([data-ag-chat-minimal="1"]) .sub-badge,:host([data-ag-chat-minimal="1"]) .rounds,:host([data-ag-chat-minimal="1"]) .cache-total{display:none!important}',
@@ -93,16 +94,15 @@
     ':host([data-ag-chat-minimal="1"]) .pv-qt{margin-top:4px!important;padding-top:8px!important;border-top:1px solid var(--ag-chat-pulse-bd,rgba(255,255,255,.08))!important}',
   ].join('');
 
-  // 可用的 5 款 Gemini 对话模型（简洁日常说明）
+  // Gemini 对话模型（兼容无 "4" 新命名与历史键）
   const DEFAULT_GEMINI_MODELS = [
-    { id: 'Gemini 4 Neon', descKey: 'modelDescNeon', efforts: ['Low', 'Medium', 'High', 'XHigh'], defaultEffort: 'High' },
-    { id: 'Gemini 4 Carbon', descKey: 'modelDescCarbon', efforts: ['Low', 'Medium', 'High'], defaultEffort: 'High' },
-    { id: 'Gemini 4 Argon', descKey: 'modelDescArgon', efforts: ['Low', 'Medium', 'High'], defaultEffort: 'High' },
-    { id: 'Gemini 4 Hydrogen', descKey: 'modelDescHydrogen', efforts: ['Low', 'Medium', 'High', 'XHigh'], defaultEffort: 'High' },
+    { id: 'Gemini Neon', descKey: 'modelDescNeon', efforts: ['Low', 'Medium', 'High', 'XHigh'], defaultEffort: 'High' },
+    { id: 'Gemini Carbon', descKey: 'modelDescCarbon', efforts: ['Low', 'Medium', 'High'], defaultEffort: 'High' },
+    { id: 'Gemini Hydrogen', descKey: 'modelDescHydrogen', efforts: ['Low', 'Medium', 'High', 'XHigh'], defaultEffort: 'High' },
+    { id: 'Gemini Helium', descKey: '', efforts: ['Low', 'Medium', 'High', 'XHigh'], defaultEffort: 'High' },
     { id: 'Gemini 3.8 Flash', descKey: 'modelDescFlash', efforts: ['Low', 'Medium', 'High'], defaultEffort: 'Medium' },
   ];
-
-  const MODEL_DESC_BY_ID = new Map(DEFAULT_GEMINI_MODELS.map((m) => [m.id.toLowerCase(), m]));
+  const MODEL_DESC_BY_ID = new Map(DEFAULT_GEMINI_MODELS.flatMap((m) => { const k = m.id.toLowerCase(); return k === 'gemini 3.8 flash' || k === 'gemini helium' ? [[k, m]] : [[k, m], [k.replace(' ', ' 4 '), m]]; }));
 
   const CHAT_EFFORT_TIERS = [
     { id: 'Low', lblKey: 'effLow', fullKey: 'effLowFull' },
@@ -113,7 +113,7 @@
 
   const EFFORT_RANK = { Low: 0, Medium: 1, High: 2, XHigh: 3 };
 
-  // 9 语中性双层居中问候词库
+  // 11 语中性双层居中问候词库
   const HERO_GREETINGS = {
     'zh-CN': { eyeUser: ['你好，{user}', '嗨，{user}', '欢迎回来，{user}', '{user}，很高兴见到你'], eyeAnon: ['你好', '欢迎回来', '随时开始'], heads: ['今天需要我为你做些什么？', '想从哪里开始探索？', '随时聊聊你的新想法。', '有什么我可以帮你的？'] },
     'zh-TW': { eyeUser: ['你好，{user}', '嗨，{user}', '歡迎回來，{user}'], eyeAnon: ['你好', '歡迎回來', '隨時開始'], heads: ['今天需要我為你做些什麼？', '想從哪裡開始探索？', '隨時聊聊你的新想法。'] },
@@ -124,6 +124,8 @@
     fr: { eyeUser: ['Bonjour, {user}', 'Bon retour, {user}'], eyeAnon: ['Bonjour', 'Bon retour', 'Prêt quand vous l’êtes'], heads: ['Par où commençons-nous ?', 'Comment puis-je vous aider aujourd’hui ?', 'Que souhaitez-vous explorer ?'] },
     de: { eyeUser: ['Hallo, {user}', 'Willkommen zurück, {user}'], eyeAnon: ['Hallo', 'Willkommen zurück', 'Bereit, wann immer du bist'], heads: ['Womit sollen wir anfangen?', 'Wie kann ich dir heute helfen?', 'Was möchtest du erkunden?'] },
     tr: { eyeUser: ['Merhaba, {user}', 'Tekrar hoş geldin, {user}'], eyeAnon: ['Merhaba', 'Tekrar hoş geldin', 'Hazır olduğunda başla'], heads: ['Nereden başlayalım?', 'Bugün sana nasıl yardımcı olabilirim?', 'Neyi keşfetmek istersin?'] },
+    vi: { eyeUser: ['Chào {user}', 'Chào mừng trở lại, {user}'], eyeAnon: ['Xin chào', 'Chào mừng trở lại', 'Sẵn sàng bất cứ lúc nào'], heads: ['Chúng ta bắt đầu từ đâu nhé?', 'Hôm nay tôi có thể giúp gì cho bạn?', 'Bạn muốn khám phá điều gì nào?'] },
+    'pt-BR': { eyeUser: ['Olá, {user}', 'Que bom ver você de volta, {user}'], eyeAnon: ['Olá', 'Bem-vindo de volta', 'Quando estiver pronto, comece'], heads: ['Por onde começamos?', 'Como posso ajudar você hoje?', 'O que você gostaria de explorar?'] },
   };
 
   // M3 Expressive styles
@@ -340,6 +342,7 @@
     'html[data-ag-cs-style][data-ag-prism-mode="chat"][data-ag-prism-chat-kind="pure"] .ag-prism-thought-overlay{border-color:var(--ag-sb-hairline)!important;background:color-mix(in srgb,var(--ag-sb-container) 56%,transparent)!important;border-radius:14px!important}',
     'html[data-ag-cs-style][data-ag-prism-mode="chat"] #antigravity\\.agentSidePanelInputBox .agy-composer-footer{position:static!important;padding:6px 2px 2px!important;gap:8px!important;min-height:34px!important}',
     'html[data-ag-cs-style][data-ag-prism-mode="chat"]:not([data-ag-cs-telemetry="off"]) #antigravity\\.agentSidePanelInputBox .agy-composer-footer>:is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar],#ag-pulse-status-bar):not([hidden]):not([data-ag-prism-hidden="1"]),html[data-ag-cs-style][data-ag-cs-composer="on"][data-ag-prism-mode="chat"]:not([data-ag-cs-telemetry="off"]) #antigravity\\.agentSidePanelInputBox .agy-composer-footer>:is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar],#ag-pulse-status-bar):not([hidden]):not([data-ag-prism-hidden="1"]){position:absolute!important;bottom:calc(100% + 7px)!important;left:50%!important;transform:translateX(-50%)!important;margin:0!important;display:inline-flex!important;align-items:center!important;height:22px!important;padding:0 10px!important;border-radius:999px!important;background:var(--ag-sb-container)!important;border:1px solid var(--ag-sb-hairline)!important;backdrop-filter:none!important;opacity:1!important;font-size:11px!important;white-space:nowrap!important;z-index:45!important}',
+    'html[data-ag-cs-style][data-ag-prism-mode="chat"] #antigravity\\.agentSidePanelInputBox .agy-composer-footer>:is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar],#ag-pulse-status-bar):is([data-ag-chat-pulse-open="1"],[data-pv-open="1"]){z-index:9999!important}',
     'html[data-ag-cs-style][data-ag-prism-mode="chat"][data-ag-prism-chat-telemetry="off"] #antigravity\\.agentSidePanelInputBox .agy-composer-footer>:is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar]):not([hidden]):not([data-ag-prism-hidden="1"]),html[data-ag-cs-style][data-ag-cs-composer="on"][data-ag-prism-mode="chat"][data-ag-prism-chat-telemetry="off"] #antigravity\\.agentSidePanelInputBox .agy-composer-footer>:is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar]):not([hidden]):not([data-ag-prism-hidden="1"]),html[data-ag-cs-style]:not([data-ag-cs-telemetry="off"])[data-ag-prism-mode="chat"][data-ag-prism-chat-telemetry="off"] #antigravity\\.agentSidePanelInputBox .agy-composer-footer>#ag-pulse-status-bar:not([hidden]):not([data-ag-prism-hidden="1"]),html[data-ag-cs-style][data-ag-cs-composer="on"]:not([data-ag-cs-telemetry="off"])[data-ag-prism-mode="chat"][data-ag-prism-chat-telemetry="off"] #antigravity\\.agentSidePanelInputBox .agy-composer-footer>#ag-pulse-status-bar:not([hidden]):not([data-ag-prism-hidden="1"]){display:none!important}',
     '.ag-prism-chat-topbar-acts{display:inline-flex;align-items:center;gap:4px;margin-left:auto;padding-right:4px;font-family:var(--ag-sb-font-display)}',
     '.ag-prism-chat-topbar-btn{appearance:none;border:none;background:transparent;color:var(--ag-sb-dim);width:28px;height:28px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background-color 140ms ease,color 140ms ease,transform 140ms var(--ag-sb-spring-spatial)}',
@@ -380,7 +383,7 @@
     '.ag-prism-spark-files-pop{width:300px;max-height:360px}',
     '.ag-prism-spark-files-list{overflow-y:auto;max-height:220px;display:flex;flex-direction:column;gap:2px}',
     '.ag-prism-spark-file-size{font-size:10.5px;color:var(--ag-sb-dim);font-variant-numeric:tabular-nums;flex-shrink:0}',
-    'html[data-ag-cs-style][data-ag-prism-mode="chat"] #antigravity\\.agentSidePanelInputBox [data-testid="model-selector-trigger"]{height:32px!important;padding:0 12px!important;border-radius:999px!important;border:none!important;background:transparent!important;box-shadow:none!important;color:var(--ag-sb-muted)!important;font-size:12.5px!important}',
+    'html[data-ag-cs-style][data-ag-prism-mode="chat"] #antigravity\\.agentSidePanelInputBox [data-testid="model-selector-trigger"]{height:32px!important;padding:0 12px!important;border-radius:999px!important;border:none!important;background:transparent!important;box-shadow:none!important;color:var(--ag-sb-muted)!important;font-size:12.5px!important;text-box:normal!important}',
     'html[data-ag-cs-style][data-ag-prism-mode="chat"] #antigravity\\.agentSidePanelInputBox [data-testid="model-selector-trigger"]:hover{background:var(--ag-sb-hover)!important;color:var(--ag-sb-fg)!important}',
     'html[data-ag-cs-style][data-ag-prism-mode="chat"] #antigravity\\.agentSidePanelInputBox [data-testid="send-button"]{width:34px!important;height:34px!important;border-radius:999px!important;background:var(--ag-sb-send-ready-bg)!important;color:var(--ag-sb-send-ready-fg)!important}',
     'html[data-ag-cs-style][data-ag-prism-mode="chat"] #antigravity\\.agentSidePanelInputBox [data-testid="send-button"]:disabled{background:var(--ag-sb-send-idle-bg)!important;color:var(--ag-sb-send-idle-fg)!important}',
@@ -451,9 +454,9 @@
     svg.setAttribute('stroke-linejoin', 'round');
     svg.setAttribute('aria-hidden', 'true');
     for (let i = 0; i < paths.length; i++) {
-      const p = document.createElementNS(SVG_NS, 'path');
-      p.setAttribute('d', paths[i]);
-      svg.appendChild(p);
+  const p = document.createElementNS(SVG_NS, 'path');
+  p.setAttribute('d', paths[i]);
+  svg.appendChild(p);
     }
     return svg;
   }
@@ -464,16 +467,16 @@
       .replace(/\bid="([^"]+)"/g, (_, id) => `id="${prefix}${id}"`)
       .replace(/url\(#([^)]+)\)/g, (_, id) => `url(#${prefix}${id})`);
     try {
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(rewritten, 'image/svg+xml');
-      const parsed = doc && doc.documentElement;
-      if (parsed && parsed.nodeName.toLowerCase() === 'svg') {
-        const imported = document.importNode(parsed, true);
-        imported.setAttribute('width', String(size || 22));
-        imported.setAttribute('height', String(size || 22));
-        imported.setAttribute('aria-hidden', 'true');
-        return imported;
-      }
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(rewritten, 'image/svg+xml');
+  const parsed = doc && doc.documentElement;
+  if (parsed && parsed.nodeName.toLowerCase() === 'svg') {
+  const imported = document.importNode(parsed, true);
+  imported.setAttribute('width', String(size || 22));
+  imported.setAttribute('height', String(size || 22));
+  imported.setAttribute('aria-hidden', 'true');
+  return imported;
+  }
     } catch {}
     return makeMonoSvg('chat', size || 22);
   }
@@ -494,6 +497,8 @@
     if (s.startsWith('fr')) return 'fr';
     if (s.startsWith('de')) return 'de';
     if (s.startsWith('tr') || s === 'turkish' || s === 'türkçe') return 'tr';
+    if (s.startsWith('vi') || s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
+    if (s === 'pt' || s.startsWith('pt-') || s === 'portuguese' || s === 'português' || s === 'portugues') return 'pt-BR';
     if (s.startsWith('en')) return 'en';
     return 'zh-CN';
   }
@@ -540,14 +545,14 @@
     let pendingAttachments = [];
     const MAX_BOUNDED_MAP_ENTRIES = 256;
     function setBoundedMapEntry(map, key, value) {
-      if (!map || key === undefined || key === null) return;
-      if (map.has(key)) map.delete(key);
-      map.set(key, value);
-      while (map.size > MAX_BOUNDED_MAP_ENTRIES) {
-        const oldestKey = map.keys().next().value;
-        if (oldestKey === undefined) break;
-        map.delete(oldestKey);
-      }
+  if (!map || key === undefined || key === null) return;
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > MAX_BOUNDED_MAP_ENTRIES) {
+  const oldestKey = map.keys().next().value;
+  if (oldestKey === undefined) break;
+  map.delete(oldestKey);
+  }
     }
     const sessionModelOverrides = new Map();
     let composerText = '';
@@ -569,36 +574,15 @@
 
     let cachedStartCascadeStage = null;
     const hostCapabilities = { plugins: [], mcps: [], loaded: false, loading: null, lastLoadedAt: 0 };
-    const host = { store: null, psp: null, services: null, lsWrapper: null, origWrapperSend: null, origRawSend: null, patchedWrapper: null, patchedRawLs: null, router: null, windowConfig: null, unsubStore: null, unsubRouter: null, navEl: null, nativeListEl: null, parkedNativeNodes: [], modeDockEl: null,
-      modeDockRefs: null,
-      chatPaneEl: null,
-      chatPaneRefs: null,
-      chatHomeEl: null,
-      chatHomeHostEl: null,
-      chatHomeHostPrevPos: null,
-      composerChipEl: null,
-      topbarActsEl: null,
-      pendingFirstAttachments: [],
-      engaged: false,
-      circuitTripped: false,
-      reservedMap: new Map(),
-      deliveredMap: new Map(),
-    };
+    const host = { store: null, psp: null, services: null, lsWrapper: null, origWrapperSend: null, origRawSend: null, patchedWrapper: null, patchedRawLs: null, router: null, windowConfig: null, agentMgr: null, unsubStore: null, unsubRouter: null, navEl: null, nativeListEl: null, parkedNativeNodes: [], modeDockEl: null, modeDockRefs: null, chatPaneEl: null, chatPaneRefs: null, chatHomeEl: null, chatHomeHostEl: null, chatHomeHostPrevPos: null, composerChipEl: null, topbarActsEl: null, pendingFirstAttachments: [], engaged: false, circuitTripped: false, reservedMap: new Map(), deliveredMap: new Map() };
 
     function ensureStyleSheet() {
       const parent = document.head || document.documentElement;
       if (!parent) return;
       let style = document.getElementById(STYLE_ID);
-      if (!style) {
-        style = document.createElement('style');
-        style.id = STYLE_ID;
-        style.setAttribute(ROOT_ATTR, '1');
-        parent.appendChild(style);
-      }
+      if (!style) { style = document.createElement('style'); style.id = STYLE_ID; style.setAttribute(ROOT_ATTR, '1'); parent.appendChild(style); }
       const cssWithPh = CLIENT_CSS + `:root{--ag-sb-ph-pure:${JSON.stringify(T('phAskShort'))};--ag-sb-ph-spark:${JSON.stringify(T('phSpark'))}}`;
-      if (style.textContent !== cssWithPh) {
-        style.textContent = cssWithPh;
-      }
+      if (style.textContent !== cssWithPh) style.textContent = cssWithPh;
     }
 
     function showToast(msg) {
@@ -609,10 +593,7 @@
         const t = markOwnedRoot(el('div', 'ag-prism-sb-toast', msg));
         document.body && document.body.appendChild(t);
         if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => {
-          runGuarded(() => { t.remove(); });
-          toastTimer = null;
-        }, 2400);
+        toastTimer = setTimeout(() => { runGuarded(() => { t.remove(); }); toastTimer = null; }, 2400);
       });
     }
 
@@ -623,20 +604,14 @@
     }
 
     function closeModal() {
-      if (activeModal) {
-        const prev = activeModal;
-        activeModal = null;
-        runGuarded(() => { prev.remove(); });
-      }
+      if (activeModal) { const prev = activeModal; activeModal = null; runGuarded(() => { prev.remove(); }); }
     }
 
     function openModal(buildFn) {
-      closePopover();
-      closeModal();
+      closePopover(); closeModal();
       runGuarded(() => {
         const backdrop = markOwnedRoot(el('div', 'ag-prism-modal-backdrop'));
-        backdrop.setAttribute('role', 'dialog');
-        backdrop.setAttribute('aria-modal', 'true');
+        backdrop.setAttribute('role', 'dialog'); backdrop.setAttribute('aria-modal', 'true');
         const box = el('div', 'ag-prism-modal');
         box.addEventListener('click', (e) => e.stopPropagation());
         backdrop.addEventListener('click', () => closeModal());
@@ -654,164 +629,161 @@
         mainHost.removeAttribute('data-ag-prism-canvas-fade');
         mainHost.setAttribute('data-ag-prism-canvas-fade', direction);
         if (canvasFadeTimer) clearTimeout(canvasFadeTimer);
-        canvasFadeTimer = setTimeout(() => {
-          runGuarded(() => { mainHost.removeAttribute('data-ag-prism-canvas-fade'); });
-          canvasFadeTimer = null;
-        }, 280);
+        canvasFadeTimer = setTimeout(() => { runGuarded(() => { mainHost.removeAttribute('data-ag-prism-canvas-fade'); }); canvasFadeTimer = null; }, 280);
       });
     }
 
     function mountPopover(pop, anchorEl, preferAbove) {
-      closePopover();
-      runGuarded(() => {
-        markOwnedRoot(pop);
-        const cssApi = W.CSS || (typeof CSS !== 'undefined' ? CSS : null);
-        if (anchorEl && anchorEl.style?.setProperty && cssApi?.supports?.('anchor-name', '--a')) {
-          anchorEl.style.setProperty('anchor-name', '--ag-sb-pop-anchor');
-          activePopoverAnchor = anchorEl;
-          pop.setAttribute('data-ag-anchor', '1');
-          if (preferAbove) pop.setAttribute('data-prefer-above', '1');
-          pop.setAttribute('popover', 'manual');
-          document.body.appendChild(pop);
-          activePopover = pop;
-          try { pop.showPopover?.(); } catch {}
-          return;
-        }
-        document.body.appendChild(pop);
-        activePopover = pop;
-        const vw = W.innerWidth || 1280, vh = W.innerHeight || 800, r = pop.getBoundingClientRect(), pw = r.width || 240, ph = r.height || 180;
-        let left = 16, top = 60;
-        if (anchorEl && typeof anchorEl.getBoundingClientRect === 'function') {
-          const a = anchorEl.getBoundingClientRect();
-          left = Math.max(8, Math.min(vw - pw - 8, a.left));
-          top = preferAbove && a.top - ph - 8 >= 8 ? a.top - ph - 8 : a.bottom + ph + 8 <= vh ? a.bottom + 6 : Math.max(8, a.top - ph - 8);
-        }
+  closePopover();
+  runGuarded(() => {
+  markOwnedRoot(pop);
+  const cssApi = W.CSS || (typeof CSS !== 'undefined' ? CSS : null);
+  if (anchorEl && anchorEl.style?.setProperty && cssApi?.supports?.('anchor-name', '--a')) {
+  anchorEl.style.setProperty('anchor-name', '--ag-sb-pop-anchor');
+  activePopoverAnchor = anchorEl;
+  pop.setAttribute('data-ag-anchor', '1');
+  if (preferAbove) pop.setAttribute('data-prefer-above', '1');
+  pop.setAttribute('popover', 'manual');
+  document.body.appendChild(pop);
+  activePopover = pop;
+  try { pop.showPopover?.(); } catch {}
+  return;
+  }
+  document.body.appendChild(pop);
+  activePopover = pop;
+  const vw = W.innerWidth || 1280, vh = W.innerHeight || 800, r = pop.getBoundingClientRect(), pw = r.width || 240, ph = r.height || 180;
+  let left = 16, top = 60;
+  if (anchorEl && typeof anchorEl.getBoundingClientRect === 'function') {
+  const a = anchorEl.getBoundingClientRect();
+  left = Math.max(8, Math.min(vw - pw - 8, a.left));
+  top = preferAbove && a.top - ph - 8 >= 8 ? a.top - ph - 8 : a.bottom + ph + 8 <= vh ? a.bottom + 6 : Math.max(8, a.top - ph - 8);
+  }
         pop.style.left = `${Math.round(left)}px`;
         pop.style.top = `${Math.round(top)}px`;
-      });
+  });
     }
 
     function getUserDisplayName() {
-      try {
-        const greetEl = document.querySelector('[data-testid="home-greeting"]:not(.ag-prism-hero-h1)');
-        const txt = greetEl && typeof greetEl.textContent === 'string' ? greetEl.textContent.trim() : '';
-        const mZh = txt.match(/[，,]\s*([^\s？?!！。]{1,32})[？?!！。]?$/);
-        if (mZh && mZh[1]) return mZh[1];
-      } catch {}
-      return '';
+  try {
+  const greetEl = document.querySelector('[data-testid="home-greeting"]:not(.ag-prism-hero-h1)');
+  const txt = greetEl && typeof greetEl.textContent === 'string' ? greetEl.textContent.trim() : '';
+  const mZh = txt.match(/[，,]\s*([^\s？?!！。]{1,32})[？?!！。]?$/);
+  if (mZh && mZh[1]) return mZh[1];
+  } catch {}
+  return '';
     }
 
     function getCurrentLang() {
-      const cfgLang = currentCfg && (currentCfg.language || currentCfg.lang);
-      if (cfgLang && cfgLang !== 'auto') return normalizeLang(cfgLang);
-      const htmlLang = document.documentElement && document.documentElement.getAttribute('data-ag-cs-lang');
-      if (htmlLang) return normalizeLang(htmlLang);
-      return normalizeLang((typeof navigator !== 'undefined' && navigator.language) || 'zh-CN');
+  const cfgLang = currentCfg && (currentCfg.language || currentCfg.lang);
+  if (cfgLang && cfgLang !== 'auto') return normalizeLang(cfgLang);
+  const htmlLang = document.documentElement && document.documentElement.getAttribute('data-ag-cs-lang');
+  if (htmlLang) return normalizeLang(htmlLang);
+  return normalizeLang((typeof navigator !== 'undefined' && navigator.language) || 'zh-CN');
     }
 
     function getExtKeyIdx(ext) {
-      if (!ext || typeof ext.k !== 'string') return null;
-      if (!ext._m) {
-        const m = {};
-        const ks = ext.k.split(',');
-        for (let i = 0; i < ks.length; i++) m[ks[i]] = i;
-        ext._m = m;
-      }
-      return ext._m;
+  if (!ext || typeof ext.k !== 'string') return null;
+  if (!ext._m) {
+  const m = {};
+  const ks = ext.k.split(',');
+  for (let i = 0; i < ks.length; i++) m[ks[i]] = i;
+  ext._m = m;
+  }
+  return ext._m;
     }
 
     function T(key, ...args) {
-      const lang = getCurrentLang();
-      const ext = W.__agPrismSidebarI18n;
-      const idxMap = getExtKeyIdx(ext);
-      const idx = idxMap ? idxMap[key] : undefined;
-      let v;
-      if (ext && typeof ext === 'object') {
-        if (ext.l === lang && Array.isArray(ext.v) && idx !== undefined && ext.v[idx] !== undefined) {
-          v = ext.v[idx];
-        } else if (ext[lang] && typeof ext[lang] === 'object' && ext[lang][key] !== undefined) {
-          v = ext[lang][key];
-        }
-      }
-      if (v === undefined && lang === 'zh-CN' && SB_I18N_ZH_FB[key] !== undefined) {
-        v = SB_I18N_ZH_FB[key];
-      }
-      if (v === undefined && ext && typeof ext === 'object') {
-        if (Array.isArray(ext.e) && idx !== undefined && ext.e[idx] !== undefined) v = ext.e[idx];
-        else if (ext.en && typeof ext.en === 'object' && ext.en[key] !== undefined) v = ext.en[key];
-      }
-      if (v === undefined && SB_I18N_MIN_EN[key] !== undefined) {
-        v = SB_I18N_MIN_EN[key];
-      }
-      if (v === undefined) return '';
-      if (typeof v !== 'string') return v;
-      for (let i = 0; i < args.length; i++) v = v.split('{' + i + '}').join(String(args[i]));
-      return v;
+  const lang = getCurrentLang();
+  const ext = W.__agPrismSidebarI18n;
+  const idxMap = getExtKeyIdx(ext);
+  const idx = idxMap ? idxMap[key] : undefined;
+  let v;
+  if (ext && typeof ext === 'object') {
+  if (ext.l === lang && Array.isArray(ext.v) && idx !== undefined && ext.v[idx] !== undefined) {
+  v = ext.v[idx];
+  } else if (ext[lang] && typeof ext[lang] === 'object' && ext[lang][key] !== undefined) {
+  v = ext[lang][key];
+  }
+  }
+  if (v === undefined && lang === 'zh-CN' && SB_I18N_ZH_FB[key] !== undefined) {
+  v = SB_I18N_ZH_FB[key];
+  }
+  if (v === undefined && ext && typeof ext === 'object') {
+  if (Array.isArray(ext.e) && idx !== undefined && ext.e[idx] !== undefined) v = ext.e[idx];
+  else if (ext.en && typeof ext.en === 'object' && ext.en[key] !== undefined) v = ext.en[key];
+  }
+  if (v === undefined && SB_I18N_MIN_EN[key] !== undefined) {
+  v = SB_I18N_MIN_EN[key];
+  }
+  if (v === undefined) return '';
+  if (typeof v !== 'string') return v;
+  for (let i = 0; i < args.length; i++) v = v.split('{' + i + '}').join(String(args[i]));
+  return v;
     }
 
     function getStarterChips(kind) {
-      const raw = T(kind === 'spark' ? 'chipsSpark' : 'chipsPure');
-      if (Array.isArray(raw)) {
-        return raw.map((pair) => (Array.isArray(pair) ? { label: String(pair[0] || ''), prompt: String(pair[1] || '') } : pair));
-      }
-      return [];
+  const raw = T(kind === 'spark' ? 'chipsSpark' : 'chipsPure');
+  if (Array.isArray(raw)) {
+  return raw.map((pair) => (Array.isArray(pair) ? { label: String(pair[0] || ''), prompt: String(pair[1] || '') } : pair));
+  }
+  return [];
     }
 
     // 读取可见 Gemini 模型清单
     function refreshLiveGeminiModels() {
-      if (!host.store || typeof host.store.getState !== 'function') return;
-      try {
-        const st = host.store.getState();
-        const arrays = [];
-        const direct = st?.userStatus?.cascadeModelConfigData?.clientModelConfigs;
-        if (Array.isArray(direct) && direct.length) {
-          arrays.push(direct);
-        } else if (st && typeof st === 'object') {
-          for (const v1 of Object.values(st)) {
-            if (!v1 || typeof v1 !== 'object') continue;
-            for (const v2 of Object.values(v1)) {
-              if (Array.isArray(v2) && v2.length && v2[0] && (v2[0].label || v2[0].displayName)) {
-                arrays.push(v2);
-              } else if (v2 && typeof v2 === 'object' && Array.isArray(v2.clientModelConfigs) && v2.clientModelConfigs.length) {
-                arrays.push(v2.clientModelConfigs);
-              }
-            }
-          }
-        }
-        const grouped = new Map();
-        const order = [];
-        for (let a = 0; a < arrays.length; a++) {
-          const arr = arrays[a];
-          for (let i = 0; i < arr.length; i++) {
-            const m = arr[i];
-            const rawLabel = typeof m?.label === 'string' ? m.label.trim() : '';
-            if (!rawLabel) continue;
-            if (!/^gemini\b/i.test(rawLabel)) continue;
-            if (/orchestrator|claude|gpt/i.test(rawLabel)) continue;
-            const parsed = rawLabel.match(/^(.*?)\s*\((Low|Medium|High|XHigh|Extra(?:\s+High)?)\)\s*$/i);
-            const baseId = parsed ? parsed[1].trim() : rawLabel;
-            const effort = parsed ? normalizeEffortTier(parsed[2]) : null;
-            const rawChoice = m?.modelOrAlias?.choice;
-            const modelEnum =
-              rawChoice && rawChoice.case === 'model' && Number.isInteger(Number(rawChoice.value))
-                ? Number(rawChoice.value)
-                : Number.isInteger(Number(m?.model)) && Number(m.model) > 0
-                ? Number(m.model)
-                : null;
-            const key = baseId.toLowerCase();
-            if (!grouped.has(key)) {
-              const preset = MODEL_DESC_BY_ID.get(key) || null;
-              const rawDesc = typeof m.tagDescription === 'string' && m.tagDescription.trim() ? m.tagDescription.trim() : '';
-              grouped.set(key, {
-                id: preset ? preset.id : baseId,
-                descKey: preset ? preset.descKey : '',
-                rawDesc,
-                efforts: new Set(),
-                modelEnums: {},
-                defaultEffort: preset ? preset.defaultEffort : 'High',
-                available: false,
-              });
-              order.push(key);
+  if (!host.store || typeof host.store.getState !== 'function') return;
+  try {
+  const st = host.store.getState();
+  const arrays = [];
+  const direct = st?.userStatus?.cascadeModelConfigData?.clientModelConfigs;
+  if (Array.isArray(direct) && direct.length) {
+  arrays.push(direct);
+  } else if (st && typeof st === 'object') {
+  for (const v1 of Object.values(st)) {
+  if (!v1 || typeof v1 !== 'object') continue;
+  for (const v2 of Object.values(v1)) {
+  if (Array.isArray(v2) && v2.length && v2[0] && (v2[0].label || v2[0].displayName)) {
+  arrays.push(v2);
+  } else if (v2 && typeof v2 === 'object' && Array.isArray(v2.clientModelConfigs) && v2.clientModelConfigs.length) {
+  arrays.push(v2.clientModelConfigs);
+  }
+  }
+  }
+  }
+  const grouped = new Map();
+  const order = [];
+  for (let a = 0; a < arrays.length; a++) {
+  const arr = arrays[a];
+  for (let i = 0; i < arr.length; i++) {
+  const m = arr[i];
+  const rawLabel = typeof m?.label === 'string' ? m.label.trim() : '';
+  if (!rawLabel) continue;
+  if (!/^gemini\b/i.test(rawLabel)) continue;
+  if (/orchestrator|claude|gpt/i.test(rawLabel)) continue;
+  const parsed = rawLabel.match(/^(.*?)\s*\((Low|Medium|High|XHigh|Extra(?:\s+High)?)\)\s*$/i);
+  const baseId = parsed ? parsed[1].trim() : rawLabel;
+  const effort = parsed ? normalizeEffortTier(parsed[2]) : null;
+  const rawChoice = m?.modelOrAlias?.choice;
+  const modelEnum =
+  rawChoice && rawChoice.case === 'model' && Number.isInteger(Number(rawChoice.value))
+  ? Number(rawChoice.value)
+  : Number.isInteger(Number(m?.model)) && Number(m.model) > 0
+  ? Number(m.model)
+  : null;
+  const key = baseId.toLowerCase();
+  if (!grouped.has(key)) {
+  const preset = MODEL_DESC_BY_ID.get(key) || null;
+  const rawDesc = typeof m.tagDescription === 'string' && m.tagDescription.trim() ? m.tagDescription.trim() : '';
+  grouped.set(key, {
+  id: baseId,
+  descKey: preset ? preset.descKey : '',
+  rawDesc,
+  efforts: new Set(),
+  modelEnums: {},
+  defaultEffort: preset ? preset.defaultEffort : 'High',
+  available: false,
+  });
+            order.push(key);
             }
             const entry = grouped.get(key);
             const rawD = typeof m.tagDescription === 'string' ? m.tagDescription : '';
@@ -880,7 +852,6 @@
       return num;
     }
 
-    // 只读探测上下文与项目级 psp
     function discoverHostContexts() {
       if (destroyed || currentCfg.sidebarStudio !== 'on') return false;
       const rootEl = document.getElementById('root') || (document.body && document.body.firstElementChild) || null;
@@ -889,79 +860,44 @@
       const keys = Object.keys(rootEl);
       for (let i = 0; i < keys.length; i++) {
         const k = keys[i];
-        if (k.startsWith('__reactContainer$') || k.startsWith('__reactFiber$')) {
-          startFiber = rootEl[k];
-          break;
-        }
+        if (k.startsWith('__reactContainer$') || k.startsWith('__reactFiber$')) { startFiber = rootEl[k]; break; }
       }
       if (!startFiber) return false;
-
       const queue = [startFiber];
-      let head = 0;
-      let visited = 0;
+      let head = 0, visited = 0;
       const MAX_VISIT = 7000;
-
       while (head < queue.length && visited < MAX_VISIT) {
         const cur = queue[head++];
         if (!cur || typeof cur !== 'object') continue;
         visited++;
-
         if (cur.tag === 10 && cur.memoizedProps && cur.memoizedProps.value) {
           const v = cur.memoizedProps.value;
-          if (!host.store && v && v.store && typeof v.store.getState === 'function' && typeof v.store.subscribe === 'function') {
-            host.store = v.store;
-          }
+          if (!host.store && v && v.store && typeof v.store.getState === 'function' && typeof v.store.subscribe === 'function') host.store = v.store;
           if (!host.psp && v && typeof v.getState === 'function' && typeof v.onDidChange === 'function') {
-            try {
-              const st = v.getState();
-              if (st && st.projectSettingsProvider && typeof st.projectSettingsProvider === 'object') {
-                host.psp = st.projectSettingsProvider;
-              }
-            } catch {}
+            try { const st = v.getState(); if (st && st.projectSettingsProvider && typeof st.projectSettingsProvider === 'object') host.psp = st.projectSettingsProvider; } catch {}
           }
-          if (!host.services && v && v.core && v.core.projectManagementService) {
-            host.services = v;
-          }
-          if (
-            !host.lsWrapper &&
-            v &&
-            typeof v === 'object' &&
-            typeof v.sendUserCascadeMessage === 'function' &&
-            typeof v.startCascade === 'function' &&
-            typeof v.deleteCascadeTrajectory === 'function' &&
-            v !== host.services?.core?.projectManagementService?.lsClient
-          ) {
-            host.lsWrapper = v;
-          }
-          if (!host.router && v && typeof v.navigate === 'function' && v.state && v.state.location) {
-            host.router = v;
-          }
-          if (!host.windowConfig && v && typeof v === 'object' && ('sandboxAvailable' in v || 'appDataDirPathSegments' in v)) {
-            host.windowConfig = v;
+          if (!host.services && v && v.core && v.core.projectManagementService) host.services = v;
+          if (!host.lsWrapper && v && typeof v === 'object' && typeof v.sendUserCascadeMessage === 'function' && typeof v.startCascade === 'function' && typeof v.deleteCascadeTrajectory === 'function' && v !== host.services?.core?.projectManagementService?.lsClient) host.lsWrapper = v;
+          if (!host.router && v && typeof v.navigate === 'function' && v.state && v.state.location) host.router = v;
+          if (!host.windowConfig && v && typeof v === 'object' && ('sandboxAvailable' in v || 'appDataDirPathSegments' in v)) host.windowConfig = v;
+          if (!host.agentMgr && v && typeof v === 'object') {
+            if (typeof v.peek === 'function') host.agentMgr = v;
+            else if (v.agentManager && typeof v.agentManager.peek === 'function') host.agentMgr = v.agentManager;
           }
         }
-        if (host.store && host.psp && host.services && host.lsWrapper && host.router && host.windowConfig) break;
+        if (host.store && host.psp && host.services && host.lsWrapper && host.router && host.windowConfig && host.agentMgr) break;
         if (cur.child) queue.push(cur.child);
         if (cur.sibling) queue.push(cur.sibling);
       }
-
       installChatSendGuard();
-      if (!hostCapabilities.loaded && !hostCapabilities.loading && getHostLsClient()) {
-        void refreshHostCapabilities(false);
-      }
-
+      if (!hostCapabilities.loaded && !hostCapabilities.loading && getHostLsClient()) void refreshHostCapabilities(false);
       if (host.store) {
         refreshLiveGeminiModels();
         readLiveCatalogSnapshot();
         if (!host.unsubStore) {
-          try {
-            host.unsubStore = host.store.subscribe(() => scheduleCatalogSync());
-          } catch {
-            host.unsubStore = null;
-          }
+          try { host.unsubStore = host.store.subscribe(() => scheduleCatalogSync()); } catch { host.unsubStore = null; }
         }
       }
-
       if (host.router && !host.unsubRouter && typeof host.router.subscribe === 'function') {
         try {
           host.unsubRouter = host.router.subscribe('onResolved', () => {
@@ -969,28 +905,35 @@
             const pathname = host.router?.state?.location?.pathname || '';
             if (pathname && pathname !== lastNavigatedRoute) {
               lastNavigatedRoute = pathname;
-              if (snapshot.activeMode === 'code' && (pathname === '/' || pathname.startsWith('/c/'))) {
-                if (snapshot.currentView !== pathname) {
-                  void callDaemonRpc('navigate', { mode: 'code', view: pathname, navRev: snapshot.navRev });
-                }
+              if (snapshot.activeMode === 'code' && (pathname === '/' || pathname.startsWith('/c/')) && snapshot.currentView !== pathname) {
+                void callDaemonRpc('navigate', { mode: 'code', view: pathname, navRev: snapshot.navRev });
               }
             }
-            // 路由切换落地后始终同步 Chat 首页容器与运行会话页微标
             renderChatHome();
             syncChatComposerChrome(true);
           });
-        } catch {
-          host.unsubRouter = null;
-        }
+        } catch { host.unsubRouter = null; }
       }
-
       return Boolean(host.store);
     }
 
-    function computeStatus(summary) {
+    function isLiveAgentIdle(cid) {
+      if (!cid || !host.agentMgr || typeof host.agentMgr.peek !== 'function') return false;
+      try {
+        const ag = host.agentMgr.peek(String(cid));
+        const st = ag && typeof ag.getState === 'function' ? ag.getState() : ag;
+        if (!st || typeof st !== 'object' || st.hasRunningSubagents || st.hasActiveChildren) return false;
+        return st.status === 1 || st.status === 'IDLE' || st.status === 'CASCADE_RUN_STATUS_IDLE' || st.fullyIdle === true;
+      } catch { return false; }
+    }
+
+    function computeStatus(summary, cid) {
       if (!summary || typeof summary !== 'object') return 'idle';
       if (Array.isArray(summary.waitingSteps) && summary.waitingSteps.length > 0) return 'blocked';
-      if (summary.notFullyIdle || summary.status === 2 || summary.status === 4) return 'running';
+      if (summary.notFullyIdle || summary.status === 2 || summary.status === 4) {
+        if (!summary.hasRunningSubagents && !summary.hasActiveChildren && isLiveAgentIdle(cid || summary.cascadeId || summary.conversationId)) return 'idle';
+        return 'running';
+      }
       if (summary.latestExecutorTerminationReason === 1) return 'error';
       return 'idle';
     }
@@ -1003,7 +946,6 @@
       const tt = summary.trajectoryType;
       if (tt === 'SIDE_QUESTION' || tt === 'COMMIT_MESSAGE_GENERATION' || tt === 2 || tt === 3) return false;
       if (summary.annotations && summary.annotations.archived === true) {
-        // 仅对明确归属于 Chat 的会话保留归档项，以便 Chat 侧栏“已归档”抽屉展示与恢复；Code 列表仍严格隐藏归档项
         return Boolean(cascadeId && snapshot && snapshot.assignments && Object.prototype.hasOwnProperty.call(snapshot.assignments, cascadeId));
       }
       return true;
@@ -1158,7 +1100,6 @@
       return hostCapabilities.loading;
     }
 
-    // 构造 Chat 专属单会话原生隔离配置（0 全局修改，严格仅作用于 Pure / Spark 会话）
     function buildChatIsolationBundle(kind, modelEnum, basePlanner, opts) {
       const isPure = kind !== 'spark';
       const policy = getEffectiveChatPolicy();
@@ -1692,7 +1633,7 @@
           items.push({
             cascadeId: String(cid),
             title: String(s.annotations?.title || s.summary || s.title || cid).slice(0, 140),
-            status: computeStatus(s),
+            status: computeStatus(s, cid),
             statusStartedAt: parseHostTsMs(s.statusUpdatedAt) || updatedAt,
             updatedAt,
             workspace: String(wsName || 'Standalone'),
@@ -1745,7 +1686,6 @@
       };
     }
 
-    // 注册受控宿主原语供 Daemon live-host-adapter 安全调用（严格仅操作项目级 projectSettingsProvider 或单会话 lsClient）
     function registerHostOps() {
       if (destroyed || currentCfg.sidebarStudio !== 'on') return;
       const rpcErr = (err) => ({ ok: false, error: String(err && err.message ? err.message : err) });
@@ -2074,7 +2014,6 @@
               const msg = String(err && err.message ? err.message : err);
               const code = err && (err.code ?? err.rawCode);
               W.__agPrismSidebarLastSendError = `sendUserCascadeMessage:${code ?? ''}:${msg}`;
-              // 仅明确前置参数/不存在错误返回 not-received，网络或未知异常保守返回 ambiguous 严禁盲目重发
               if (code === 3 || code === 5 || code === 'invalid_argument' || code === 'not_found') {
                 return { status: 'not-received', cascadeId };
               }
@@ -2311,7 +2250,6 @@ return { nav: cachedSidebarSlots.nav, nativeList: cachedSidebarSlots.nativeList,
       let headerSlot = null;
       let codeBodySlots = [];
 
-      // 真实宿主布局：6 块（顶栏 40px、导航按钮区、上分割线、列表滚动区、下分割线、底栏 Customizations）
       if (rawChildren.length >= 4 && rawChildren[0] && !rawChildren[0].contains(nativeList)) {
         headerSlot = rawChildren[0];
         let endIdx = rawChildren.length;
@@ -2641,77 +2579,14 @@ return { nav: cachedSidebarSlots.nav, nativeList: cachedSidebarSlots.nativeList,
       );
     }
 
-    function syncChatPulseMinimalStyle(active) {
-      const telOff = isGlobalTelemetryOff();
-      const prismPulse = document.getElementById('ag-prism-pulse-bar');
-      const extPulse = !prismPulse ? document.getElementById('ag-pulse-status-bar') : null;
-      if (telOff && extPulse) {
-        extPulse.removeAttribute('data-ag-chat-minimal');
-        try {
-          extPulse.style.removeProperty('--ag-chat-pulse-bg');
-          extPulse.style.removeProperty('--ag-chat-pulse-fg');
-          extPulse.style.removeProperty('--ag-chat-pulse-bd');
-        } catch {}
-        if (extPulse.shadowRoot) {
-          const st = extPulse.shadowRoot.getElementById(CHAT_PULSE_MINIMAL_STYLE_ID);
-          if (st) st.remove();
-        }
-      }
-      const pulse = prismPulse || (telOff ? null : extPulse);
-      if (!pulse) return;
-      if (!active) {
-        pulse.removeAttribute('data-ag-chat-minimal');
-        try {
-          pulse.style.removeProperty('--ag-chat-pulse-bg');
-          pulse.style.removeProperty('--ag-chat-pulse-fg');
-          pulse.style.removeProperty('--ag-chat-pulse-bd');
-        } catch {}
-        if (pulse.shadowRoot) {
-          const st = pulse.shadowRoot.getElementById(CHAT_PULSE_MINIMAL_STYLE_ID);
-          if (st) st.remove();
-        }
-        return;
-      }
-      pulse.setAttribute('data-ag-chat-minimal', '1');
-      const isLight = Boolean(
-        (document.documentElement &&
-          (document.documentElement.classList.contains('light') ||
-            document.documentElement.getAttribute('data-theme') === 'light' ||
-            document.documentElement.getAttribute('data-ag-cs-theme') === 'light')) ||
-          (document.body &&
-            (document.body.classList.contains('theme-light') ||
-              document.body.classList.contains('light-theme') ||
-              document.body.classList.contains('light')))
-      );
-      try {
-        pulse.style.setProperty('--ag-chat-pulse-bg', isLight ? '#ffffff' : '#1d1e22');
-        pulse.style.setProperty('--ag-chat-pulse-fg', isLight ? '#1f1f1f' : '#e3e3e3');
-        pulse.style.setProperty('--ag-chat-pulse-bd', isLight ? 'rgba(15,23,42,.12)' : 'rgba(255,255,255,.11)');
-      } catch {}
-      if (pulse.shadowRoot) {
-        let st = pulse.shadowRoot.getElementById(CHAT_PULSE_MINIMAL_STYLE_ID);
-        if (!st) {
-          st = document.createElement('style');
-          st.id = CHAT_PULSE_MINIMAL_STYLE_ID;
-          st.textContent = CHAT_PULSE_MINIMAL_SHADOW_CSS;
-          pulse.shadowRoot.appendChild(st);
-        } else if (st.textContent !== CHAT_PULSE_MINIMAL_SHADOW_CSS) {
-          st.textContent = CHAT_PULSE_MINIMAL_SHADOW_CSS;
-        }
-        // 确保 Chat 极简卡内始终展示 Gemini 额度，不停留在 Claude 标签
-        try {
-          const qtabs = pulse.shadowRoot.querySelector('[data-ag-pulse-qtabs]');
-          if (qtabs) {
-            const gemBtn = Array.from(qtabs.querySelectorAll('button')).find((b) =>
-              /gemini/i.test(b.textContent || '')
-            );
-            if (gemBtn && gemBtn.getAttribute('aria-pressed') !== 'true' && !gemBtn.classList.contains('active')) {
-              gemBtn.click();
-            }
-          }
-        } catch {}
-      }
-    }
+    let cpMo=null,cpEl=null,cpZ=null,cpBusy=false;
+    const cpXA=['theme-skin','theme-pack','theme-id','ext-theme'];
+    const cpExt=(sr)=>Boolean(sr?.querySelectorAll&&Array.from(sr.querySelectorAll('style')).some((s)=>{if(!s||s.id===CHAT_PULSE_MINIMAL_STYLE_ID||s.getAttribute?.('data-pv-static')==='1')return false;const id=String(s.id||'').trim();return(s.hasAttribute?.('data-ag-borealis')||s.hasAttribute?.('data-ext-theme')||cpXA.some((a)=>s.hasAttribute?.('data-ag-'+a))||(id&&!/^ag-(?:prism-)?pulse(?:-bar)?-(?:base|static|internal)/i.test(id)))&&Boolean(String(s.textContent||'').trim());}));
+    const cpCZ=(el)=>{if(!el)return;try{el.removeAttribute('data-ag-chat-pulse-open');}catch{}if(el.getAttribute?.('data-pv-open')!=='1')try{el.style?.removeProperty?.('z-index');}catch{}if(cpZ===el)cpZ=null;};
+    const cpSZ=(p)=>{if(!p)return;const o=p.getAttribute?.('data-pv-open')==='1'||Array.from(p.shadowRoot?.querySelectorAll?.('.card,#context-card,#speed-card')||[]).some((c)=>c&&!c.hidden&&!c.hasAttribute?.('hidden'));if(o){if(p.getAttribute?.('data-ag-chat-pulse-open')!=='1')try{p.setAttribute('data-ag-chat-pulse-open','1');}catch{}try{p.style?.setProperty?.('z-index','9999','important');}catch{}cpZ=p;}else cpCZ(p);};
+    const cpOff=()=>{if(cpMo){try{cpMo.disconnect();}catch{}cpMo=null;}cpEl=null;if(cpZ)cpCZ(cpZ);};
+    const cpOn=(p)=>{if(!p?.shadowRoot)return cpOff();if(cpMo&&cpEl===p)return cpSZ(p);cpOff();cpEl=p;cpSZ(p);const MO=W.MutationObserver||(typeof MutationObserver==='function'?MutationObserver:null);if(typeof MO!=='function')return;cpMo=new MO((ms)=>{if(destroyed||cpBusy)return;if(p.isConnected===false)return cpOff();const sc=(ms||[]).some((m)=>m?.type==='childList'&&[...(m.addedNodes||[]),...(m.removedNodes||[])].some((n)=>String(n?.tagName||'').toUpperCase()==='STYLE'&&n.id!==CHAT_PULSE_MINIMAL_STYLE_ID));cpSZ(p);if(sc&&p.getAttribute?.('data-ag-chat-minimal')==='1')syncChatPulseMinimalStyle(true);});try{cpMo.observe(p.shadowRoot,{attributes:true,attributeFilter:['hidden'],childList:true,subtree:true});}catch{}};
+    function syncChatPulseMinimalStyle(active){const tOff=isGlobalTelemetryOff(),pr=document.getElementById('ag-prism-pulse-bar'),ex=!pr?document.getElementById('ag-pulse-status-bar'):null,cPV=(e)=>{try{for(const k of['bg','fg','bd'])e.style.removeProperty('--ag-chat-pulse-'+k);}catch{}},cE=(e)=>{e.removeAttribute('data-ag-chat-minimal');cpCZ(e);cPV(e);e.shadowRoot?.getElementById(CHAT_PULSE_MINIMAL_STYLE_ID)?.remove();};if(tOff&&ex){if(cpEl===ex)cpOff();cE(ex);}const p=pr||(tOff?null:ex);if(!active||!p){cpOff();if(!active&&p)cE(p);return;}p.setAttribute('data-ag-chat-minimal','1');const h=document.documentElement,b=document.body,tid=String(h?.getAttribute?.('data-ag-theme-id')||'').trim(),bp=h?.getAttribute?.('data-ag-borealis-polarity'),lt=bp?bp==='light':Boolean(h?.classList?.contains?.('light')||h?.getAttribute?.('data-theme')==='light'||h?.getAttribute?.('data-ag-cs-theme')==='light'||b?.classList?.contains?.('theme-light')||b?.classList?.contains?.('light-theme')||b?.classList?.contains?.('light')),yX=Boolean(tid&&tid!=='classic')&&cpExt(p.shadowRoot);if(yX)cPV(p);else try{const s=p.style;s.setProperty('--ag-chat-pulse-bg',lt?'#ffffff':'#1d1e22');s.setProperty('--ag-chat-pulse-fg',lt?'#1f1f1f':'#e3e3e3');s.setProperty('--ag-chat-pulse-bd',lt?'rgba(15,23,42,.12)':'rgba(255,255,255,.11)');}catch{}if(!p.shadowRoot)return cpOff();const css=yX?CHAT_PULSE_MINIMAL_SHADOW_CSS.replace(/(?:background(?:-(?:color|image))?|border(?:-top)?|box-shadow|(?:-webkit-)?backdrop-filter|filter):[^;}]+;?/g,''):CHAT_PULSE_MINIMAL_SHADOW_CSS;cpBusy=true;try{let st=p.shadowRoot.getElementById(CHAT_PULSE_MINIMAL_STYLE_ID);if(!st){st=document.createElement('style');st.id=CHAT_PULSE_MINIMAL_STYLE_ID;st.textContent=css;p.shadowRoot.appendChild(st);}else if(st.textContent!==css)st.textContent=css;}finally{cpBusy=false;}cpOn(p);try{const gb=Array.from(p.shadowRoot.querySelector('[data-ag-pulse-qtabs]')?.querySelectorAll('button')||[]).find((x)=>/gemini/i.test(x.textContent||''));if(gb&&gb.getAttribute('aria-pressed')!=='true'&&!gb.classList.contains('active'))gb.click();}catch{}}
 
     function findSidebarChatItemById(cid) {
       if (!cid || !snapshot || !snapshot.chatSidebar) return null;
@@ -4804,7 +4679,6 @@ return { nav: cachedSidebarSlots.nav, nativeList: cachedSidebarSlots.nativeList,
     }
 
     function resolveMainCanvasHost() {
-      // 优先挂到 [data-testid="sidebar-split"] 的右侧常驻主内容面板：它在 '/' <-> '/c/xxx' 路由切换时永远不会被 React 卸载！
       const split = document.querySelector('[data-testid="sidebar-split"]');
       if (split && split.children && split.children.length >= 2) {
         const rightPane = split.children[split.children.length - 1];
@@ -5233,7 +5107,6 @@ return { nav: cachedSidebarSlots.nav, nativeList: cachedSidebarSlots.nativeList,
           if (modeJustChanged) {
             try { W.__agPrism?.suppressEntryMotion?.(950); } catch {}
           }
-          // Code 模式：100% 原封不动释放原生侧边栏（保留全部工作区分组、运行态动画、Swarm 与子代理标识）
           const returningNodes = host.parkedNativeNodes.slice();
           restoreNativeSidebarVisibility();
           if (modeJustChanged && currentCfg.motionLevel !== 'off') {
@@ -5324,7 +5197,6 @@ return { nav: cachedSidebarSlots.nav, nativeList: cachedSidebarSlots.nativeList,
       if (!e || (e.button !== undefined && e.button !== 0)) return;
       const hit = matchChatRunningModelTrigger(e);
       if (!hit) return;
-      // Radix DropdownMenu 在 pointerdown/mousedown 阶段就会打开原生菜单，必须在捕获阶段直接拦截
       stopHostEvt(e);
     };
     const onDocModelTriggerCapture = (e) => {
@@ -5448,12 +5320,7 @@ return { nav: cachedSidebarSlots.nav, nativeList: cachedSidebarSlots.nativeList,
         try { host.unsubRouter(); } catch {}
         host.unsubRouter = null;
       }
-      host.store = null;
-      host.psp = null;
-      host.services = null;
-      host.lsWrapper = null;
-      host.router = null;
-      host.windowConfig = null;
+      host.store = host.psp = host.services = host.lsWrapper = host.router = host.windowConfig = host.agentMgr = null;
       disengageStudioSidebar();
       try { delete W.__agPrismSidebarHostOps; } catch {}
     }

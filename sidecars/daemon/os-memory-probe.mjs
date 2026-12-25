@@ -40,8 +40,26 @@ export function parseDarwinVmStatAvailableMb(stdout, totalMb = null) {
   const free = parseMetric(/\bPages free:\s*(\d+)/i);
   const inactive = parseMetric(/\bPages inactive:\s*(\d+)/i);
   const speculative = parseMetric(/\bPages speculative:\s*(\d+)/i);
+  const purgeable = parseMetric(/\bPages purgeable:\s*(\d+)/i);
   if (free === null && inactive === null) return null;
-  return clampAvailableMb((((free || 0) + (inactive || 0) + (speculative || 0)) * pageSize) / 1048576, totalMb);
+  const pages = (free || 0) + (inactive || 0) + (speculative || 0) + (purgeable || 0);
+  return clampAvailableMb((pages * pageSize) / 1048576, totalMb);
+}
+
+export function parseDarwinMemoryPressureFreePct(stdout) {
+  if (typeof stdout !== 'string' || !stdout.trim()) return null;
+  const match = /System-wide memory free percentage:\s*(\d+(?:\.\d+)?)%/i.exec(stdout);
+  if (!match) return null;
+  const pct = Number(match[1]);
+  return Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct : null;
+}
+
+export function parseDarwinPressureLevel(stdout) {
+  if (typeof stdout !== 'string' || !stdout.trim()) return null;
+  const trimmed = stdout.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const level = Number(trimmed);
+  return level === 1 || level === 2 || level === 4 ? level : null;
 }
 
 export function parseLinuxMeminfoAvailableMb(content, totalMb = null) {
@@ -95,4 +113,51 @@ export async function getAvailableOsMemoryMbAsync({
     return fallback();
   }
   return fallback();
+}
+
+function normalizeExecStdout(out) {
+  if (typeof out === 'string') return out;
+  if (Buffer.isBuffer(out)) return out.toString('utf8');
+  if (typeof out?.stdout === 'string') return out.stdout;
+  if (Buffer.isBuffer(out?.stdout)) return out.stdout.toString('utf8');
+  return '';
+}
+
+export async function probeOsMemoryStatusAsync(options = {}) {
+  const {
+    platform = process.platform,
+    execFileAsync = null,
+    totalmemFn = os.totalmem,
+    timeoutMs = 1500,
+  } = options;
+  let totalMb = null;
+  try {
+    const rawTotal = typeof totalmemFn === 'function' ? totalmemFn() : os.totalmem();
+    if (typeof rawTotal === 'number' && Number.isFinite(rawTotal) && rawTotal > 0) totalMb = rawTotal / 1048576;
+  } catch {}
+  if (platform === 'darwin') {
+    const runner = typeof execFileAsync === 'function' ? execFileAsync : defaultExecFileAsync;
+    const execOpts = { timeout: timeoutMs, maxBuffer: 65536, encoding: 'utf8', windowsHide: true };
+    let availableMb = null;
+    let osPressureLevel = null;
+    try {
+      const [mpRes, sysctlRes] = await Promise.allSettled([
+        runner('memory_pressure', ['-Q'], execOpts),
+        runner('sysctl', ['-n', 'kern.memorystatus_vm_pressure_level'], execOpts),
+      ]);
+      if (mpRes.status === 'fulfilled' && totalMb !== null) {
+        const pct = parseDarwinMemoryPressureFreePct(normalizeExecStdout(mpRes.value));
+        if (pct !== null) availableMb = clampAvailableMb((totalMb * pct) / 100, totalMb);
+      }
+      if (sysctlRes.status === 'fulfilled') {
+        osPressureLevel = parseDarwinPressureLevel(normalizeExecStdout(sysctlRes.value));
+      }
+    } catch {}
+    if (availableMb === null) {
+      availableMb = await getAvailableOsMemoryMbAsync(options);
+    }
+    return { availableMb, osPressureLevel };
+  }
+  const availableMb = await getAvailableOsMemoryMbAsync(options);
+  return { availableMb, osPressureLevel: null };
 }

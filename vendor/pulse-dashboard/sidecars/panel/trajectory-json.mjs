@@ -10,7 +10,8 @@ const contextWindowMetadata={estimatedTokensUsed:scalar,maxContextTokens:scalar}
 const contextWindowUsage={generatorMetadataIndex:scalar,lastStepIndex:scalar,estimatedTokensUsed:scalar,maxContextTokens:scalar,estimatedAfterCompaction:scalar};
 const compactedAtStepIndices={'*':scalar};
 const compactionInfo={compactedAtStepIndices};
-const generators={'*':{stepIndices:{'*':scalar},chatModel:{usage,model:scalar,modelDisplayName:scalar,responseModel:scalar,
+const customMetadata={used_claude:scalar,used_non_gemini_model:scalar,model_enum:scalar};
+const generators={'*':{stepIndices:{'*':scalar},chatModel:{usage,model:scalar,modelDisplayName:scalar,selectedModel:scalar,responseModel:scalar,responseModelFull:scalar,customMetadata,
  streamingDuration:duration,timeToFirstToken:duration,retryInfos:{'*':{usage}},
  chatStartMetadata:{createdAt:scalar,startStepIndex:scalar,checkpointIndex:scalar,stepsCoveredByCheckpoint:scalar,contextWindowMetadata}}}};
 const subagentResult={conversationId:guid},subagentResults={'*':subagentResult};
@@ -23,15 +24,16 @@ const steps={'*':{type:scalar,status:scalar,metadata:{createdAt:duration,started
  plannerResponse:{response:nonempty,toolCalls:calls},invokeSubagent,checkpoint}};
 const workspaceEntry={workspaceFolderAbsoluteUri:scalar,gitRootAbsoluteUri:scalar,uri:scalar,path:scalar};
 const workspaces={'*':workspaceEntry};
-const trajectoryMetadata={parentConversationId:guid,rootConversationId:guid,nestingDepth:scalar,workspaces,workspaceUri:scalar};
+const parentReference={conversationId:guid,stepIndex:scalar,referenceType:scalar},parentReferences={'*':parentReference};
+const trajectoryMetadata={parentConversationId:guid,rootConversationId:guid,nestingDepth:scalar,trajectoryType:scalar,ephemeralFork:scalar,parentReferences,workspaces,workspaceUri:scalar};
 const summary={summary:scalar,stepCount:scalar,lastModifiedTime:duration,createdTime:duration,status:scalar,lastUserInputStepIndex:scalar,
- hasActiveChildren:scalar,hasRunningSubagents:scalar,notFullyIdle:scalar,trajectoryMetadata,workspaces,workspaceUri:scalar,workspacePath:scalar};
+ hasActiveChildren:scalar,hasRunningSubagents:scalar,notFullyIdle:scalar,trajectoryMetadata,trajectoryType:scalar,ephemeralFork:scalar,parentReferences,workspaces,workspaceUri:scalar,workspacePath:scalar};
 const summaryEntry=Symbol('summaryEntry'),summaries={[summaryEntry]:summary};
-const objectOnly=new Set([subagentResult,invokeSubagent,checkpoint,contextWindowMetadata,contextWindowUsage,compactionInfo,workspaceEntry,trajectoryMetadata,summary,summaries]);
-const arrayOnly=new Set([subagentResults,compactedAtStepIndices,workspaces]);
+const objectOnly=new Set([customMetadata,subagentResult,invokeSubagent,checkpoint,contextWindowMetadata,contextWindowUsage,compactionInfo,workspaceEntry,parentReference,trajectoryMetadata,summary,summaries]);
+const arrayOnly=new Set([subagentResults,compactedAtStepIndices,workspaces,parentReferences]);
 const structured=node=>objectOnly.has(node)||arrayOnly.has(node);
 const stringAllowed=node=>node===scalar||typeof node==='object'&&!structured(node);
-const schema={trajectory:{cascadeId:scalar,trajectoryId:scalar,steps,generatorMetadata:generators,contextWindowUsage,compactedAtStepIndices,compactionInfo},steps,
+const schema={trajectory:{cascadeId:scalar,trajectoryId:scalar,trajectoryType:scalar,ephemeralFork:scalar,parentReferences,metadata:trajectoryMetadata,steps,generatorMetadata:generators,contextWindowUsage,compactedAtStepIndices,compactionInfo},steps,
  generatorMetadata:generators,generatorMetadatas:generators,status:scalar,numTotalSteps:scalar,numTotalGeneratorMetadata:scalar,
  contextWindowUsage,compactedAtStepIndices,compactionInfo,
  trajectorySummaries:summaries};

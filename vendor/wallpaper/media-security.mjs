@@ -166,7 +166,7 @@ export function hasSymlinkInChain(targetPath, stopRoot = '') {
   for (let depth = 0; depth < 64; depth++) {
     try {
       const st = fs.lstatSync(cur);
-      if (st.isSymbolicLink()) return true;
+      if (st.isSymbolicLink() && !isTrustedWinGeminiJunctionPath(cur)) return true;
     } catch (err) {
       if (err && err.code !== 'ENOENT') return true;
     }
@@ -279,37 +279,64 @@ export function isSensitiveDirectoryPath(dirPath, opts = {}) {
   return false;
 }
 
-export function collectAllowedConfigRoots() {
-  const baseRoots = [path.join(os.homedir(), '.gemini'), os.tmpdir()].filter(Boolean);
-  const allRoots = [];
-  const realRoots = [];
-  const seenAll = new Set();
-  const seenReal = new Set();
+const TRUSTED_WIN_GEMINI_SUBDIRS = new Set(['config', 'antigravity', 'antigravity-cli']);
 
+const isSafeWinRealDir = (real) => Boolean(real && !isUncOrDevicePath(real) && !hasWindowsShortNameSegment(real) && !hasRedlineSegment(real) && !isSystemOrBlockedSubpath(`${real}/placeholder.txt`));
+function resolveTrustedWinJunctionTarget(dirPath) {
+  if (process.platform !== 'win32') return null;
+  try {
+    if (!fs.lstatSync(dirPath).isSymbolicLink() || !fs.statSync(dirPath).isDirectory()) return null;
+    const real = realpathNativeCleanSync(dirPath);
+    return isSafeWinRealDir(real) ? real : null;
+  } catch { return null; }
+}
+const resolveTrustedGeminiRoot = (homeDir = os.homedir()) => { const r = path.join(path.resolve(homeDir), '.gemini'); return resolveTrustedWinJunctionTarget(r) || r; };
+function isTrustedWinGeminiJunctionPath(targetPath, homeDir = os.homedir()) {
+  if (process.platform !== 'win32') return false;
+  const norm = normalizeCmpPath(targetPath), root = path.join(path.resolve(homeDir), '.gemini');
+  return [root, ...[...TRUSTED_WIN_GEMINI_SUBDIRS].map((s) => path.join(root, s))].some((c) => norm === normalizeCmpPath(c) && Boolean(resolveTrustedWinJunctionTarget(c)));
+}
+function canonicalizeTrustedGeminiPath(targetPath, homeDir = os.homedir()) {
+  const resolved = path.resolve(targetPath);
+  if (process.platform !== 'win32') return { effectivePath: resolved, effectiveRoot: '' };
+  const root = path.join(path.resolve(homeDir), '.gemini');
+  const pairs = [...[...TRUSTED_WIN_GEMINI_SUBDIRS].map((s) => [path.join(root, s), () => resolveTrustedGeminiSubdir(s, homeDir)]), [root, () => resolveTrustedGeminiRoot(homeDir)]];
+  for (const [rawBase, getReal] of pairs) {
+    if (!isWithinOrEqualDir(resolved, rawBase)) continue;
+    const realBase = getReal();
+    if (normalizeCmpPath(realBase) === normalizeCmpPath(rawBase)) continue;
+    const rel = path.relative(rawBase, resolved);
+    return { effectivePath: rel ? path.join(realBase, rel) : realBase, effectiveRoot: realBase };
+  }
+  return { effectivePath: resolved, effectiveRoot: '' };
+}
+export function resolveTrustedGeminiSubdir(subdir, homeDir = os.homedir()) {
+  const rawRoot = path.join(path.resolve(homeDir), '.gemini'), base = path.join(rawRoot, subdir);
+  if (process.platform !== 'win32' || !TRUSTED_WIN_GEMINI_SUBDIRS.has(subdir)) return base;
+  const direct = resolveTrustedWinJunctionTarget(base);
+  if (direct) return direct;
+  const trustedRoot = resolveTrustedGeminiRoot(homeDir), candidate = path.join(trustedRoot, subdir);
+  if (normalizeCmpPath(trustedRoot) === normalizeCmpPath(rawRoot)) return base;
+  try {
+    const lst = fs.lstatSync(candidate);
+    if (lst.isSymbolicLink()) return resolveTrustedWinJunctionTarget(candidate) || base;
+    if (!lst.isDirectory()) return base;
+    const real = realpathNativeCleanSync(candidate);
+    return isSafeWinRealDir(real) ? real : base;
+  } catch (err) { return err?.code === 'ENOENT' ? candidate : base; }
+}
+export function collectAllowedConfigRoots(homeDir = os.homedir()) {
+  const h = path.resolve(homeDir);
+  const baseRoots = [resolveTrustedGeminiRoot(h), path.join(h, '.gemini'), resolveTrustedGeminiSubdir('config', h), resolveTrustedGeminiSubdir('antigravity', h), resolveTrustedGeminiSubdir('antigravity-cli', h), os.tmpdir()].filter(Boolean);
+  const allRoots = [], realRoots = [], seenAll = new Set(), seenReal = new Set();
   for (const root of baseRoots) {
-    const resolved = path.resolve(root);
-    const key = normalizeCmpPath(resolved);
-    if (!seenAll.has(key)) {
-      seenAll.add(key);
-      allRoots.push(resolved);
-    }
+    const resolved = path.resolve(root), key = normalizeCmpPath(resolved);
+    if (!seenAll.has(key)) { seenAll.add(key); allRoots.push(resolved); }
     try {
-      const real = realpathNativeCleanSync(resolved);
-      const rKey = normalizeCmpPath(real);
-      if (!seenAll.has(rKey)) {
-        seenAll.add(rKey);
-        allRoots.push(real);
-      }
-      if (!seenReal.has(rKey)) {
-        seenReal.add(rKey);
-        realRoots.push(real);
-      }
-    } catch {
-      if (!seenReal.has(key)) {
-        seenReal.add(key);
-        realRoots.push(resolved);
-      }
-    }
+      const real = realpathNativeCleanSync(resolved), rKey = normalizeCmpPath(real);
+      if (!seenAll.has(rKey)) { seenAll.add(rKey); allRoots.push(real); }
+      if (!seenReal.has(rKey)) { seenReal.add(rKey); realRoots.push(real); }
+    } catch { if (!seenReal.has(key)) { seenReal.add(key); realRoots.push(resolved); } }
   }
   return { allRoots, realRoots };
 }
@@ -324,14 +351,20 @@ function resolveSafeConfigPathOverride(rawCandidate) {
   const expanded = expandLeadingTilde(trimmed);
   if (isUncOrDevicePath(expanded)) return null;
 
-  const resolved = path.resolve(expanded);
+  const rawResolved = path.resolve(expanded);
+  if (isUncOrDevicePath(rawResolved)) return null;
+  if (path.basename(rawResolved).toLowerCase() !== WALLPAPER_CONFIG_FILENAME) return null;
+  if (hasRedlineSegment(rawResolved) || isSystemOrBlockedSubpath(rawResolved)) return null;
+
+  const canon = canonicalizeTrustedGeminiPath(rawResolved);
+  const resolved = canon.effectivePath;
   if (isUncOrDevicePath(resolved)) return null;
-  if (path.basename(resolved).toLowerCase() !== WALLPAPER_CONFIG_FILENAME) return null;
   if (hasRedlineSegment(resolved) || isSystemOrBlockedSubpath(resolved)) return null;
 
   const parentDir = path.dirname(resolved);
   const { allRoots, realRoots } = collectAllowedConfigRoots();
-  const matchedRoot = allRoots.find((root) => isWithinOrEqualDir(parentDir, root));
+  const matchedRoot = (canon.effectiveRoot && isWithinOrEqualDir(parentDir, canon.effectiveRoot) ? canon.effectiveRoot : null)
+    || allRoots.find((root) => isWithinOrEqualDir(parentDir, root));
   if (!matchedRoot) return null;
 
   const relDir = path.relative(matchedRoot, parentDir);
@@ -378,13 +411,16 @@ function resolveSafeConfigPathOverride(rawCandidate) {
 }
 
 export function resolveWallpaperConfigPath(opts = {}) {
-  const defaultPath = path.join(os.homedir(), '.gemini', 'config', WALLPAPER_CONFIG_FILENAME);
+  const defaultPath = path.join(resolveTrustedGeminiSubdir('config'), WALLPAPER_CONFIG_FILENAME);
   if (opts && typeof opts.configPath === 'string' && opts.configPath.trim()) {
     const trimmed = opts.configPath.trim();
     if (!CONTROL_CHAR_RE.test(trimmed) && !URL_SCHEME_RE.test(trimmed) && !isUncOrDevicePath(trimmed)) {
-      const resolved = path.resolve(expandLeadingTilde(trimmed));
-      if (!isUncOrDevicePath(resolved) && !hasRedlineSegment(resolved)) {
-        return resolved;
+      const rawResolved = path.resolve(expandLeadingTilde(trimmed));
+      if (!isUncOrDevicePath(rawResolved) && !hasRedlineSegment(rawResolved)) {
+        const resolved = canonicalizeTrustedGeminiPath(rawResolved).effectivePath;
+        if (!isUncOrDevicePath(resolved) && !hasRedlineSegment(resolved)) {
+          return resolved;
+        }
       }
     }
     return defaultPath;

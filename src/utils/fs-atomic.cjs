@@ -107,7 +107,7 @@ function assertPathChainNoSymlinks(targetPath, label = 'path') {
     try {
       const st = fs.lstatSync(cur);
       if (st.isSymbolicLink()) {
-        if (isDarwinSystemRootSymlink(cur)) {
+        if (isDarwinSystemRootSymlink(cur) || fsSafe.isTrustedWindowsGeminiRootJunction(cur)) {
           lastStat = fs.statSync(cur);
           continue;
         }
@@ -134,7 +134,7 @@ async function assertPathChainNoSymlinksAsync(targetPath, label = 'path') {
     try {
       const st = await fs.promises.lstat(cur);
       if (st.isSymbolicLink()) {
-        if (await isDarwinSystemRootSymlinkAsync(cur)) {
+        if (await isDarwinSystemRootSymlinkAsync(cur) || fsSafe.isTrustedWindowsGeminiRootJunction(cur)) {
           lastStat = await fs.promises.stat(cur);
           continue;
         }
@@ -213,10 +213,13 @@ function assertSafeHelperPath(p, label) {
   return s;
 }
 
-function assertNotSymlinkSync(targetPath, label = 'path') {
+function assertNotSymlinkSync(targetPath, label = 'path', { allowTrustedGeminiJunction = false } = {}) {
   try {
     const st = fs.lstatSync(targetPath);
     if (st.isSymbolicLink()) {
+      if (allowTrustedGeminiJunction && fsSafe.isTrustedWindowsGeminiRootJunction(targetPath)) {
+        return fs.statSync(targetPath);
+      }
       throw new Error(`Refusing symbolic link ${label}: ${targetPath}`);
     }
     return st;
@@ -230,10 +233,13 @@ function writeFileAtomicSync(targetPath, content, { mode = 0o600 } = {}) {
   return fsSafe.writeFileAtomicNoSymlinkSync(targetPath, content, { mode, checkExistingRegular: false });
 }
 
-async function assertNotSymlinkAsync(targetPath, label = 'path') {
+async function assertNotSymlinkAsync(targetPath, label = 'path', { allowTrustedGeminiJunction = false } = {}) {
   try {
     const st = await fs.promises.lstat(targetPath);
     if (st.isSymbolicLink()) {
+      if (allowTrustedGeminiJunction && fsSafe.isTrustedWindowsGeminiRootJunction(targetPath)) {
+        return await fs.promises.stat(targetPath);
+      }
       throw new Error(`Refusing symbolic link ${label}: ${targetPath}`);
     }
     return st;
@@ -248,7 +254,7 @@ async function writeFileAtomicAsync(targetPath, content, { mode = 0o600, shouldA
   if (aborted()) return false;
   const resolvedTarget = path.resolve(targetPath);
   const dir = path.dirname(resolvedTarget);
-  const dirStat = await assertNotSymlinkAsync(dir, 'target directory');
+  const dirStat = await assertNotSymlinkAsync(dir, 'target directory', { allowTrustedGeminiJunction: true });
   if (dirStat && !dirStat.isDirectory()) {
     throw new Error(`Target parent is not a directory: ${dir}`);
   }
@@ -287,7 +293,7 @@ async function writeFileAtomicAsync(targetPath, content, { mode = 0o600, shouldA
   }
 
   try {
-    await assertNotSymlinkAsync(dir, 'target directory');
+    await assertNotSymlinkAsync(dir, 'target directory', { allowTrustedGeminiJunction: true });
     await assertNotSymlinkAsync(resolvedTarget, 'target file');
     if (aborted()) {
       try { await fs.promises.unlink(tmpPath); } catch {}
@@ -350,7 +356,10 @@ function hasSymlinkSegment(rootDir, targetPath) {
     cur = path.join(cur, part);
     try {
       const st = fs.lstatSync(cur);
-      if (st.isSymbolicLink()) return true;
+      if (st.isSymbolicLink()) {
+        if (isDarwinSystemRootSymlink(cur) || fsSafe.isTrustedWindowsGeminiRootJunction(cur)) continue;
+        return true;
+      }
     } catch (err) {
       if (err && err.code === 'ENOENT') break;
       return true;

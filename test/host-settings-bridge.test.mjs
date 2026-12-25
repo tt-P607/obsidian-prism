@@ -116,11 +116,11 @@ test('host-settings-bridge.cjs 满足 <= 320 行、0 :has(、0 innerHTML、0 禁
   assert.equal(typeof sandbox.__agPrismHostSettingsBridge.openNativeSettings, 'function');
 
   const spec = bridge.HOST_SETTINGS_BRIDGE_SPEC;
-  const expectedLocales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
+  const expectedLocales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
   assert.deepEqual([...spec.locales], expectedLocales);
-  const nonCjk = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr']);
+  const nonCjk = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
   const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-  for (const group of [spec.showThinking.labelKeywords, spec.openNativeSettings.labelKeywords]) {
+  for (const group of [spec.showThinking.labelKeywords, spec.openNativeSettings.labelKeywords, spec.appearanceNav.labelKeywords]) {
     for (const loc of expectedLocales) {
       assert.ok(Array.isArray(group[loc]) && group[loc].length > 0, `Missing keywords for ${loc}`);
       if (nonCjk.has(loc)) {
@@ -417,4 +417,29 @@ test('host-bridge-open-appearance navigates to Appearance tab and probe/toggle r
   assert.equal(rpcHalfOpen.openedSettings, true);
   assert.equal(rpcHalfOpen.status, 'appearance_nav_missing');
   assert.equal(rpcHalfOpen.reason, 'appearance_nav_missing');
+});
+
+test('host-bridge-open-appearance matches localized Appearance nav labels (zh-CN 外观 / ja 外観 / de Darstellung) via semantic fallback', async () => {
+  for (const [label, useAria] of [['外观', false], ['外觀', true], ['外観', false], ['Darstellung', false], ['Giao diện', false]]) {
+    const doc = createMockDoc();
+    let clicked = 0;
+    const dlg = doc.createElement('div');
+    dlg.setAttribute('role', 'dialog');
+    const unrelated = doc.createElement('button');
+    unrelated.textContent = '通用';
+    dlg.appendChild(unrelated);
+    const appBtn = doc.createElement('button');
+    if (useAria) appBtn.setAttribute('aria-label', label);
+    else appBtn.textContent = label;
+    appBtn._onClick = () => { clicked += 1; };
+    dlg.appendChild(appBtn);
+
+    const sandbox = { window: {}, globalThis: null, document: doc, setTimeout, Promise, Date };
+    sandbox.globalThis = sandbox;
+    const res = await vm.runInNewContext(bridge.buildOpenAppearanceSettingsExpression(), sandbox);
+    assert.equal(res.ok, true, `appearance fallback failed for ${label}`);
+    assert.equal(res.navigated, true);
+    assert.equal(res.selector, 'semantic:appearanceNav');
+    assert.equal(clicked, 1);
+  }
 });

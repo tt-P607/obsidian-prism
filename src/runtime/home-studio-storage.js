@@ -29,7 +29,7 @@
     return o;
   };
   const buildTieredLocalPayload = (map, opts = {}) => {
-    const maxR = Math.max(1, tn(opts.maxRecords) || 1200), hotMax = Math.max(1, tn(opts.hotMax) || 120), budget = Math.max(4096, tn(opts.charBudget) || LS_CHAR_BUDGET);
+    const maxR = Math.max(1, tn(opts.maxRecords) || 4000), hotMax = Math.max(1, tn(opts.hotMax) || 120), budget = Math.max(4096, tn(opts.charBudget) || LS_CHAR_BUDGET);
     const real = [], coldIn = [];
     for (const e of map instanceof Map ? map : O.entries(map || {})) if (ok(e[0]) && e[1]?.days) (isColdId(e[0], e[1]) ? coldIn : real).push(e);
     const byRec = (a, b) => tn(b[1].lastModifiedSec) - tn(a[1].lastModifiedSec);

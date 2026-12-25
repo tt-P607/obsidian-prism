@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import schema from '../config/schema.cjs';
 import { assertNotSymlinkSync as noSym, hasSymlinkSegment as hasSymSeg, isPathWithinRoot as inRoot, writeFileAtomicSync as writeAtomic } from './fs-atomic.mjs';
 import { MODULE_MEMORY_FILENAME as MEM_FILE, createSnapshot } from './config-snapshot-service.mjs';
+import { resolveThemeIdFromPackId } from '../channels/theme-pack-reader.cjs';
 import { DLC_PARADIGM_REGISTRY } from '../dlc/dlc-paradigm.mjs';
 import {
   ALLOWED_DOCK_MODULES, PROTECTED_CORE_MODULES, EMBEDDED_MODULES, DOCK_CATALOG_MODULES,
@@ -144,7 +145,7 @@ function dlcStatus(id, cfg, mem, dlcs, packOverride = null) {
   const sleeping = installed && (Boolean(mem.sleepingDlcs[id]) || !parentOn), disabled = Boolean(mem.disabledDlcs[id]);
   let enabled = false;
   if (verified && !sleeping && !disabled) {
-    if (kind === 'theme') enabled = cfg.themeId === id;
+    if (kind === 'theme') enabled = cfg.themeId === resolveThemeIdFromPackId(id, pack) || cfg.themeId === id;
     else if (parentModule === 'periodicModelPicker' && id === 'periodic-keyboard-3d') enabled = parentOn && cfg.periodicModelPicker === 'keyboard3d';
     else enabled = parentOn;
   }
@@ -183,7 +184,7 @@ export function getModulesCatalog(baseDir, currentCfg = null, opts = {}) {
     const emb = EMBEDDED_MODULES[id], enabled = moduleEnabled(id, cfg);
     return {
       id, group: emb ? 'embedded' : 'standalone', category: emb ? 'tools' : 'visual', enabled,
-      ...(emb ? { configKey: emb.configKey, offValue: emb.offValue || 'off', onValue: emb.onValue } : {}),
+      ...(emb ? { configKey: emb.configKey, offValue: emb.offValue || 'off', onValue: emb.onValue, ...(emb.beta ? { beta: true } : {}) } : {}),
       tags: emb ? [...emb.tags] : [id === 'ai' ? 'pure-css' : 'canvas-gpu'],
       impactLevel: MODULE_IMPACT_LEVELS[id], suspendedLabelKey: enabled ? '' : 'searchDisabledModule',
       attachedDlcs: childDlcs(id).map((d) => dlcStatus(d, cfg, mem, opts.installedDlcs)),
@@ -548,7 +549,14 @@ function enableMod(baseDir, moduleId, currentCfg, opts, wakeDlc = null) {
       : (saved && saved !== offVal && saved !== false) ? saved
         : (hasExtraOn && (saved === offVal || saved === false)) ? saved : emb.onValue;
     restoredKeys.push(key);
-    restoreKeys(Object.keys(emb.extraOffDefaults || {}));
+    const handledExtra = new Set();
+    for (const [ek, eOn] of Object.entries(emb.extraOnDefaults || {})) {
+      const eOff = emb.extraOffDefaults?.[ek] ?? 'off', savedExtra = memCfg[ek];
+      nextCfg[ek] = (has(memCfg, ek) && savedExtra && savedExtra !== eOff && savedExtra !== false) ? savedExtra : eOn;
+      restoredKeys.push(ek);
+      handledExtra.add(ek);
+    }
+    restoreKeys(Object.keys(emb.extraOffDefaults || {}).filter((ek) => !handledExtra.has(ek)));
   } else if (id === 'mascot') {
     const isValidMascot = (v) => {
       const s = trim(v);
@@ -601,15 +609,16 @@ export function setModuleDlcEnabled(baseDir, dlcId, enabled, currentCfg = null, 
     return { ...res, id, kind, enabled: true, disabled: false, sleeping: false, autoEnabledParent: parentModule };
   }
   const nextCfg = { ...cfg }, isKbd3d = id === 'periodic-keyboard-3d' && parentModule === 'periodicModelPicker';
+  const themeTid = kind === 'theme' ? resolveThemeIdFromPackId(id, pack) : id;
   if (enabled) {
     delete mem.disabledDlcs[id];
     delete mem.sleepingDlcs[id];
     if (isKbd3d) nextCfg.periodicModelPicker = 'keyboard3d';
-    else if (kind === 'theme') nextCfg.themeId = id;
+    else if (kind === 'theme') nextCfg.themeId = themeTid;
   } else {
     mem.disabledDlcs[id] = true;
     if (isKbd3d && cfg.periodicModelPicker === 'keyboard3d') nextCfg.periodicModelPicker = 'standard';
-    else if (kind === 'theme' && cfg.themeId === id) nextCfg.themeId = 'classic';
+    else if (kind === 'theme' && (cfg.themeId === themeTid || cfg.themeId === id)) nextCfg.themeId = 'classic';
   }
   writeState(root, memPath, mem, nextCfg);
   return { ok: true, ...dlcStatus(id, nextCfg, mem, opts.installedDlcs, pack), config: nextCfg };

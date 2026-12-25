@@ -512,7 +512,14 @@
     };
   }
 
+  let bootHold = false;
+
+  function armBootHold() {
+    bootHold = true;
+  }
+
   function uninstall(win) {
+    bootHold = false;
     const h = win || globalThis;
     const p = h?.[CLEANUP_KEY] || globalThis[CLEANUP_KEY];
     if (typeof p === 'function') try { p(); } catch {}
@@ -526,6 +533,15 @@
     const dispose = install(h);
     if (typeof dispose !== 'function') return false;
     const cleanup = () => {
+      if (bootHold) {
+        bootHold = false;
+        Promise.resolve().then(() => {
+          if (h?.[CLEANUP_KEY] === cleanup) {
+            try { (globalThis.__agCsCleanups = globalThis.__agCsCleanups || []).push(cleanup); } catch {}
+          }
+        });
+        return;
+      }
       try { dispose(); } catch {}
       for (const o of [h, globalThis]) try { if (o?.[CLEANUP_KEY] === cleanup) delete o[CLEANUP_KEY]; } catch {}
     };
@@ -541,5 +557,6 @@
     install,
     sync,
     uninstall,
+    armBootHold,
   };
 });

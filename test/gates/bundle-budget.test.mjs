@@ -12,7 +12,7 @@ const cdp = require(path.join(ROOT, 'cdp.js'));
 const CH1_HARD_LIMIT = 450000;
 const BRIDGE_HARD_LIMIT = 36864;
 const CONFIG_REFRESH_HARD_LIMIT = 6144;
-const TARGET_LOCALES = ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
+const TARGET_LOCALES = ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 
 function listTrackedFiles() {
   try {
@@ -46,7 +46,7 @@ function listTrackedFiles() {
   }
 }
 
-test('Law 4: Channel 1 (auto + 9 locales) < 450,000 B, pulse-vial-bridge.js < 36,864 B, incremental configRefresh < 6,144 B', () => {
+test('Law 4: Channel 1 (auto + 11 locales) < 450,000 B, pulse-vial-bridge.js < 36,864 B, incremental configRefresh < 6,144 B', () => {
   const summary = [];
   for (const locale of TARGET_LOCALES) {
     const expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: locale });
@@ -95,6 +95,7 @@ test('Law 4+: Declarative CHANNEL_REGISTRY multi-channel payloads stay within pe
 
   const allEnabledCfg = {
     ...cdp.DEFAULT_CONFIG,
+    themeId: 'borealis',
     omniModule: 'on',
     sidebarStudio: 'on',
     hostLocalization: 'on',
@@ -120,8 +121,36 @@ test('Law 4+: Declarative CHANNEL_REGISTRY multi-channel payloads stay within pe
   };
   const report = cdp.getChannelBudgetReport(allEnabledCfg, { noDiskCache: true });
   assert.equal(report.ok, true, `Over-budget channels: ${report.overBudgetChannels.join(', ')}`);
+  const classicReport = cdp.getChannelBudgetReport({ ...allEnabledCfg, themeId: 'classic' }, { noDiskCache: true });
+  assert.equal(classicReport.ok, true, `Classic over-budget channels: ${classicReport.overBudgetChannels.join(', ')}`);
+  const classicById = new Map(classicReport.channels.map((c) => [c.id, c]));
+  const extThemeUnsupported = new Set(['mascot', 'mascotBond', 'homeStudio']);
   const lines = [];
   for (const ch of report.channels) {
+    if (extThemeUnsupported.has(ch.id)) {
+      assert.equal(ch.enabled, false, `Channel ${ch.id} must be disabled (0 B) under external theme`);
+      assert.equal(ch.bytes, 0, `Channel ${ch.id} must compile to 0 B under external theme`);
+      const classicCh = classicById.get(ch.id);
+      assert.ok(classicCh && classicCh.enabled && classicCh.bytes > 0, `Channel ${ch.id} expected enabled under classic theme`);
+      assert.ok(
+        classicCh.bytes <= classicCh.budgetBytes,
+        `Channel ${ch.id} payload ${classicCh.bytes} B exceeds budgetBytes ${classicCh.budgetBytes} B`
+      );
+      lines.push(`${ch.id}[classic]=${classicCh.bytes}B/${classicCh.budgetBytes}B`);
+      continue;
+    }
+    if (ch.id === 'themePack' && ch.bytes === 0) {
+      const cssText = ':root{--ag-sample-theme:1;}';
+      const cssDigest = require('node:crypto').createHash('sha256').update(cssText, 'utf8').digest('hex');
+      const sampleExpr = cdp.buildThemePackChannel(
+        { ...allEnabledCfg, themeId: 'sample-ext' },
+        { externalTheme: { id: 'sample-ext', cssText, manifest: { id: 'sample-ext', kind: 'theme', entry: 'theme.css', integrity: { algorithm: 'sha256', files: { 'theme.css': cssDigest } } } } }
+      );
+      const sampleBytes = Buffer.byteLength(sampleExpr, 'utf8');
+      assert.ok(sampleBytes > 0 && sampleBytes <= ch.budgetBytes, `themePack fallback payload ${sampleBytes} B out of bounds`);
+      lines.push(`${ch.id}[ext]=${sampleBytes}B/${ch.budgetBytes}B`);
+      continue;
+    }
     assert.equal(ch.enabled, true, `Channel ${ch.id} expected enabled under allEnabledCfg`);
     assert.ok(ch.bytes > 0, `Channel ${ch.id} compiled to 0 B unexpectedly`);
     assert.ok(
@@ -161,15 +190,17 @@ test('Law 4+: Declarative CHANNEL_REGISTRY multi-channel payloads stay within pe
     assert.equal(row.enabled, false);
     assert.equal(row.bytes, 0);
   }
-  const trI18nCfg = { ...allEnabledCfg, language: 'tr', hostLocalization: 'on' };
-  for (const id of ['hostI18n', 'swarmI18n']) {
-    const ch = cdp.findChannel(id);
-    assert.ok(ch, `Channel ${id} must be registered`);
-    assert.equal(ch.shouldEnable(trI18nCfg), true, `${id} shouldEnable must be true for tr`);
-    const expr = ch.build(trI18nCfg, { noDiskCache: true });
-    const bytes = Buffer.byteLength(expr, 'utf8');
-    assert.ok(bytes > 0 && bytes <= ch.budgetBytes, `Channel ${id}[tr] payload ${bytes} B exceeds budgetBytes ${ch.budgetBytes} B`);
-    lines.push(`${id}[tr]=${bytes}B/${ch.budgetBytes}B`);
+  for (const hostLoc of ['tr', 'vi', 'pt-BR']) {
+    const locI18nCfg = { ...allEnabledCfg, language: hostLoc, hostLocalization: 'on' };
+    for (const id of ['hostI18n', 'swarmI18n']) {
+      const ch = cdp.findChannel(id);
+      assert.ok(ch, `Channel ${id} must be registered`);
+      assert.equal(ch.shouldEnable(locI18nCfg), true, `${id} shouldEnable must be true for ${hostLoc}`);
+      const expr = ch.build(locI18nCfg, { noDiskCache: true });
+      const bytes = Buffer.byteLength(expr, 'utf8');
+      assert.ok(bytes > 0 && bytes <= ch.budgetBytes, `Channel ${id}[${hostLoc}] payload ${bytes} B exceeds budgetBytes ${ch.budgetBytes} B`);
+      lines.push(`${id}[${hostLoc}]=${bytes}B/${ch.budgetBytes}B`);
+    }
   }
 
   console.log(`[bundle-budget] Channels (${report.channels.length}): ${lines.join(', ')}`);

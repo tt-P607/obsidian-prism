@@ -18,7 +18,7 @@ export const PKG_VERSION = (() => {
     const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
     if (pkg && typeof pkg.version === 'string' && pkg.version.trim()) return pkg.version.trim();
   } catch {}
-  return '1.0.9-beta.10';
+  return '1.1.3';
 })();
 
 export const METRICS_BINDING = '__agPrismMetricsCall';
@@ -35,6 +35,13 @@ export const PARTITIONS_BINDING = '__agPrismPartitionsCall';
 export const PARTITIONS_MAX_PAYLOAD_BYTES = 65536;
 export const PRISM_DOCK_BINDING = '__agPrismDockCall';
 export const PRISM_DOCK_MAX_PAYLOAD_BYTES = 128 * 1024;
+export const CODEX_MEDIA_BINDING = '__agPrismCodexMediaRpc';
+export const CODEX_MEDIA_MAX_PAYLOAD_BYTES = 65536;
+export const CODEX_MEDIA_ALLOWED_ACTIONS = new Set(['register', 'revoke']);
+export const VISUAL_CAPTURE_BINDING = '__agPrismVisualCaptureRpc';
+export const VISUAL_CAPTURE_MAX_PAYLOAD_BYTES = 8192;
+export const THEME_ASSET_BINDING = '__agPrismThemeAssetCall';
+export const THEME_ASSET_MAX_PAYLOAD_BYTES = 8192;
 export const MEDIA_ORIGIN_BINDING = '__agPrismMediaOriginCall';
 export const MEDIA_ORIGIN_MAX_PAYLOAD_BYTES = 1024 * 1024;
 export const MEDIA_ORIGIN_ALLOWED_ACTIONS = new Set([
@@ -134,9 +141,9 @@ export const COMPOSER_DRAFTS_ALLOWED_ACTIONS = new Set([
 export const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const RPC_ROUTE_STORAGE = new AsyncLocalStorage();
 export const USAGE_CACHE_MAX_BYTES = 4 * 1024 * 1024;
-export const USAGE_CACHE_MAX_PER_SCOPE = 1200;
+export const USAGE_CACHE_MAX_PER_SCOPE = 4000;
 export const USAGE_CACHE_MAX_SCOPES = 32;
-export const USAGE_CACHE_MAX_TOTAL_RECORDS = 2400;
+export const USAGE_CACHE_MAX_TOTAL_RECORDS = 8000;
 export const LOCAL_COLD_WAKEUP_CAP = 12;
 export const FORBIDDEN_SCOPE_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
 

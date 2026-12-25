@@ -46,7 +46,7 @@
     else if (RE_ZC.test(base)) brand = 'zcode';
     else if (RE_DS.test(base) || base.includes('深度求索')) brand = 'deepseek';
     else if (RE_GPT.test(base)) brand = 'openai';
-    else if (isOrchestrator || (/\bantigravity\b/.test(base) && !/\b(gemini|neon|argon|carbon|hydrogen|flash)\b/.test(base))) brand = 'antigravity';
+    else if (isOrchestrator || (/\bantigravity\b/.test(base) && !/\b(gemini|neon|argon|carbon|hydrogen|helium|flash)\b/.test(base))) brand = 'antigravity';
 
     const tier = /\b(gpt-oss|fixed)\b|固定/.test(norm) ? 'fixed'
       : /\b(xhigh|extra)\b|超高|极高|超深/.test(norm) ? 'xhigh'
@@ -148,17 +148,17 @@
     const ensurePanelCtl = () => {
       const mod = G.__agOrchCrystalPanel || (typeof window !== 'undefined' && window.__agOrchCrystalPanel) || (typeof module === 'object' && module.exports && typeof require === 'function' ? (() => { try { return require('./src/runtime/orch-crystal-panel.js'); } catch { return null; } })() : null);
       if (!mod?.createOrchCrystalPanelController) {
-        if (panelCtl) { try { panelCtl.teardownCrystalMount?.(); } catch {} panelCtl = panelModRef = null; }
+        if (panelCtl) { try { panelCtl.teardownCrystalMount?.(); panelCtl.disposePool?.(); } catch {} panelCtl = panelModRef = null; }
         return null;
       }
       if (panelCtl && panelModRef === mod) return panelCtl;
-      try { panelCtl?.teardownCrystalMount?.(); } catch {}
+      try { panelCtl?.teardownCrystalMount?.(); panelCtl?.disposePool?.(); } catch {}
       panelModRef = mod;
       return (panelCtl = mod.createOrchCrystalPanelController({ ...opts, readButtonLabelWithoutGlyph, stripTranslatedEffortSuffix, syncModelMenuAttrs, clearPanelRowGlyphs }));
     };
 
     const teardownCrystalMount = () => {
-      try { panelCtl?.teardownCrystalMount?.(); } catch {}
+      try { panelCtl?.teardownCrystalMount?.(); panelCtl?.disposePool?.(); } catch {}
       panelCtl = panelModRef = mOv = null;
       clearPanelRowGlyphs();
       syncModelMenuAttrs(null);
@@ -187,6 +187,9 @@
       readButtonLabelWithoutGlyph, stripTranslatedEffortSuffix, normalizeModelEffortLabel, parseModelLabelInfo, resolveMascotCamp,
       parseModelTriggerInfo, renderSparkSvg, buildBrandMarkSvg, parseSvgElement, mountNode, cloneCachedSvgElement,
       syncModelGlyphOnButton, syncPanelRowGlyphs, clearPanelRowGlyphs, teardownCrystalMount, syncModelSelectorPanel,
+      disposePool: () => { panelCtl?.disposePool?.(); },
+      parkCrystalMount: () => { panelCtl?.parkCrystalMount?.(); },
+      getLifecycleState: () => panelCtl?.getLifecycleState?.() || 'disposed',
       getActiveCrystalTrack: () => panelCtl?.getActiveCrystalTrack?.() || null,
       setCrystalPointerClient: (x, y) => { panelCtl?.setCrystalPointerClient?.(x, y); },
     };

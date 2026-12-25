@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import fsSafe from '../utils/fs-safe.cjs';
 
 export const BLOCKED_AI_PORTS = new Set([
   21, 22, 23, 25, 53, 110, 135, 139, 143, 445, 1433, 3306, 3389, 5432, 6379, 11211, 27017,
@@ -41,6 +42,20 @@ export function isPrivateOrLoopbackIpv4(a, b, c, d) {
   if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 基准测试/Clash fake-ip 段
   if (a >= 224) return true; // 组播与保留地址段
   return false;
+}
+
+// #437: profile-only HTTP exception. Never infer LAN permission from DNS,
+// the proxy setting or a service-wide default. Permit HTTP port 80 or an allowed application port.
+export function isLanModelEndpoint(url, allowInsecureHttp) {
+  if (allowInsecureHttp !== true) return false;
+  const target = url instanceof URL ? url : new URL(url);
+  const port = Number(target.port || 80);
+  if (target.protocol !== 'http:' || target.username || target.password || (port !== 80 && port < 1024) || BLOCKED_AI_PORTS.has(port)) return false;
+  const ip = parseIpv4Octets(target.hostname);
+  if (!ip || isBlockedCloudOrUnspecifiedIpv4(...ip)) return false;
+  const [a, b] = ip;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
 }
 
 export function isClashFakeIp(rawIp) {
@@ -101,6 +116,40 @@ export function isPublicDomainHost(rawHost) {
   }
   const labels = host.split('.');
   return labels.length >= 2 && labels.every((label) => label.length > 0 && label.length <= 63);
+}
+
+/** Normalize and deduplicate pre-validated IP strings/records into { address, family } entries. */
+export function normalizePinnedAddresses(rawAddresses) {
+  const seen = new Set();
+  const out = [];
+  for (const entry of Array.isArray(rawAddresses) ? rawAddresses : rawAddresses ? [rawAddresses] : []) {
+    const address = String(typeof entry === 'string' ? entry : entry?.address || '').trim().replace(/^\[|\]$/g, '');
+    const family = net.isIP(address);
+    if (!family || seen.has(address)) continue;
+    seen.add(address);
+    out.push({ address, family });
+  }
+  return out;
+}
+
+/** Build a Node http/https lookup callback strictly pinned to pre-validated addresses (supports Happy Eyeballs). */
+export function createPinnedLookup(pinnedList) {
+  const list = normalizePinnedAddresses(pinnedList);
+  return (_host, opts, cb) => {
+    const fn = typeof opts === 'function' ? opts : cb;
+    if (typeof fn !== 'function') return;
+    const rawFam = typeof opts === 'number' ? opts : opts?.family;
+    const want = rawFam === 'IPv4' ? 4 : rawFam === 'IPv6' ? 6 : Number(rawFam) || 0;
+    const matched = want === 4 || want === 6 ? list.filter((e) => e.family === want) : list;
+    process.nextTick(() => {
+      if (matched.length === 0) {
+        fn(Object.assign(new Error('No pinned address matching family'), { code: 'ENOTFOUND' }));
+        return;
+      }
+      if (opts && typeof opts === 'object' && opts.all) fn(null, matched);
+      else fn(null, matched[0].address, matched[0].family);
+    });
+  };
 }
 
 /**
@@ -204,6 +253,30 @@ function extractEmbeddedIpv4FromIpv6(h) {
     return [h[1] >> 8, h[1] & 0xff, h[2] >> 8, h[2] & 0xff];
   }
   return null;
+}
+
+export const REMOTE_HTTP_CREDENTIALS_ERROR = 'API credentials require HTTPS for non-loopback endpoints unless allowInsecureHttp is explicitly enabled. For plain HTTP without opting in, use HTTPS or enable allowInsecureHttp.';
+
+const MODEL_CREDENTIAL_HEADERS = new Set(['authorization', 'x-api-key', 'x-goog-api-key']);
+
+export function isRemoteInsecureHttpWithCredentials(rawUrl, apiKey = '', headers = null, allowInsecureHttp = false) {
+  let url;
+  try {
+    url = rawUrl instanceof URL ? rawUrl : new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'http:' || isExplicitLoopbackHost(url.hostname)) return false;
+  if (allowInsecureHttp === true) return false;
+  if (url.username || url.password || String(apiKey || '').trim()) return true;
+
+  const entries = Array.isArray(headers) ? headers
+    : typeof headers?.entries === 'function' ? headers.entries()
+      : Object.entries(headers || {});
+  for (const [name, value] of entries) {
+    if (MODEL_CREDENTIAL_HEADERS.has(String(name).trim().toLowerCase()) && String(value || '').trim()) return true;
+  }
+  return false;
 }
 
 export function isExplicitLoopbackHost(rawHost) {
@@ -437,7 +510,7 @@ export function assertNoSymlink(filePath, { expectDir = false, platform = proces
     try {
       const st = f.lstatSync(cur);
       if (st.isSymbolicLink()) {
-        if (!isAllowedDarwinSystemSymlink(cur, platform, f)) {
+        if (!isAllowedDarwinSystemSymlink(cur, platform, f) && !fsSafe.isTrustedWindowsGeminiRootJunction(cur, { platform, fsImpl: f })) {
           throw new Error(`Refusing symbolic link path: ${cur}`);
         }
         if (cur === resolved) {

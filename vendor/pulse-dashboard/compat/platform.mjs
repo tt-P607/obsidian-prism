@@ -27,6 +27,7 @@ export function platformPaths({ platform = process.platform, home = homedir(), e
     env.OBSIDIAN_PRISM_TELEMETRY_DIR ||
     join(home, '.gemini', 'antigravity', 'sidecar_data', 'obsidian-prism', 'telemetry');
   return {
+    homeDir: home,
     profile,
     log,
     logCandidates: env.AG_PULSE_LOG

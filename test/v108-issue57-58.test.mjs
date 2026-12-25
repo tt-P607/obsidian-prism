@@ -342,18 +342,18 @@ test('Issue #58 Bugs 3 & 5: focus outline suppression on conversation-view/autos
   // Bug 5 + Issue #58 residual #4: overview-panel-host, conversation-view & autoscroll-viewport disable focus/focus-visible outline and box-shadow with (1,3,1) specificity
   assert.match(
     css,
-    /:is\(\[data-testid="overview-panel-host"\],\[data-testid="conversation-view"\],\[data-testid="autoscroll-viewport"\]\):not\(#_\)\{&:is\(:focus,:focus-visible\)\{outline:none !important;box-shadow:none !important;\}\}/,
+    /:is\(\[data-testid="overview-panel-host"\],\[data-testid="conversation-view"\],\[data-testid="autoscroll-viewport"\]\):not\(#_\)\{&:is\(:focus,:focus-visible\)\{outline:(?:none|0)\s*!important;box-shadow:none\s*!important;?\}\}/,
     'overview-panel-host, conversation-view and autoscroll-viewport must suppress :focus/:focus-visible outline and box-shadow via :not(#_)'
   );
   assert.equal(css.includes(',[data-testid="autoscroll-viewport"],'), false, 'must keep Issue #8 autoscroll-viewport scrollbar guard intact');
 
-  // Subtle motion mode: exclude .agy-scroll-bottom (PR #179) and .ag-v2-mascot-actor from transform:none override (prevents scroll-bottom hover jitter & mascot teleport)
+  // Subtle motion mode: exclude .agy-scroll-bottom (PR #179), [data-testid="holiday-hat-button"] (2.43.1), and .ag-v2-mascot-actor from transform:none override (prevents scroll-bottom hover jitter, hat fly-off & mascot teleport)
   const subtleIdx = css.indexOf('&[data-ag-cs-motion="subtle"]{');
   assert.ok(subtleIdx > 0, 'subtle motion block must exist');
   const subtleSlice = css.slice(subtleIdx, css.indexOf('\n}\n', subtleIdx));
   assert.ok(
-    subtleSlice.includes('& :is(button:not(.agy-scroll-bottom),[role="button"]:not(.ag-v2-mascot-actor):not([data-no-press-spring="1"])):is(:hover,:active){transform:none!important}'),
-    'subtle motion mode must exclude .agy-scroll-bottom and .ag-v2-mascot-actor from transform:none!important on :hover/:active'
+    subtleSlice.includes('& :is(button:not(.agy-scroll-bottom,[data-testid="holiday-hat-button"]),[role="button"]:not(.ag-v2-mascot-actor):not([data-no-press-spring="1"])):is(:hover,:active){transform:none!important}'),
+    'subtle motion mode must exclude .agy-scroll-bottom, [data-testid="holiday-hat-button"], and .ag-v2-mascot-actor from transform:none!important on :hover/:active'
   );
   assert.ok(
     subtleSlice.includes('[role="button"]:not(.ag-v2-mascot-actor):not([data-no-press-spring="1"])'),
@@ -367,8 +367,9 @@ test('Issue #58 Bugs 3 & 5: focus outline suppression on conversation-view/autos
 
   // Bug 3 (mascot): .ag-v2-mascot-actor disables focus/focus-visible outline & box-shadow
   const actorLine = css.split('\n').find((l) => l.includes('& .ag-v2-mascot-actor{')) || '';
-  assert.ok(
-    actorLine.includes('&:is(:focus,:focus-visible){outline:none !important;box-shadow:none !important;}'),
+  assert.match(
+    actorLine,
+    /&:is\(:focus,:focus-visible\)\{outline:(?:none|0)\s*!important;box-shadow:none\s*!important;?\}/,
     '.ag-v2-mascot-actor must suppress :focus and :focus-visible outline and box-shadow'
   );
 
@@ -379,7 +380,7 @@ test('Issue #58 Bugs 3 & 5: focus outline suppression on conversation-view/autos
   const footerSlice = css.slice(footerStart, footerEnd > footerStart ? footerEnd : footerStart + 8000);
   const focusRule = footerSlice.split('\n').find((l) => l.includes(':focus-visible{') && l.includes('inset 0 0 0 1.5px')) || '';
   assert.ok(focusRule, '.agy-composer-footer must define an inset :focus-visible ring that avoids overflow:hidden clipping');
-  assert.ok(focusRule.includes('outline:none !important;'), 'composer footer :focus-visible must suppress default clipped outline');
+  assert.match(focusRule, /outline:(?:none|0)\s*!important;/, 'composer footer :focus-visible must suppress default clipped outline');
   for (const sel of [
     '[data-testid="model-selector-trigger"]',
     '[data-testid="permissions-selector-trigger"]',
@@ -391,7 +392,7 @@ test('Issue #58 Bugs 3 & 5: focus outline suppression on conversation-view/autos
     assert.ok(focusRule.includes(sel), `composer footer :focus-visible rule must cover ${sel}`);
   }
 
-  const rightGroupLine = footerSlice.split('\n').find((l) => l.includes('>div:not(:first-child)') && l.includes('>div.flex{')) || '';
+  const rightGroupLine = footerSlice.split('\n').find((l) => l.includes('&>[data-ag-cs-native-footer-right="1"]>div.flex{')) || '';
   const gapMatch = rightGroupLine.match(/gap:(\d+(?:\.\d+)?)px/);
   assert.ok(gapMatch && Number(gapMatch[1]) >= 7, `composer footer right button group gap must be >= 7px, got ${rightGroupLine}`);
 

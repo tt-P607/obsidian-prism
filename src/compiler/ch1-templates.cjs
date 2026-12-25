@@ -34,6 +34,8 @@ function normalizeLangIdNode(rawLang, fallback = 'en') {
   if (raw === 'fr' || raw.startsWith('fr-') || raw === 'french') return 'fr';
   if (raw === 'de' || raw.startsWith('de-') || raw === 'german') return 'de';
   if (raw === 'tr' || raw.startsWith('tr-') || raw === 'turkish' || raw === 'türkçe' || raw === 'turkce') return 'tr';
+  if (raw === 'vi' || raw.startsWith('vi-') || raw === 'vietnamese' || raw === 'tiếng việt' || raw === 'tieng viet') return 'vi';
+  if (raw === 'pt' || raw.startsWith('pt-') || raw === 'portuguese' || raw === 'português' || raw === 'portugues') return 'pt-BR';
   if (raw === 'yue' || raw.startsWith('yue-') || raw === 'zh-yue' || raw.includes('cantonese')) return 'zh-CN';
   if (raw === 'zh-tw' || raw === 'zh-hk' || raw.startsWith('zh-hk-') || raw === 'zh-mo' || raw === 'zh-hant' || raw.startsWith('zh-hant-') || raw === 'tw' || raw === 'hant') return 'zh-TW';
   if (raw === 'zh' || raw === 'zh-cn' || raw === 'zh-hans' || raw.startsWith('zh-')) return 'zh-CN';
@@ -137,11 +139,14 @@ function createCh1Templates({
     const locPath = path.join(rootDir, 'i18n-locales.js');
     if (!fs.existsSync(locPath)) return null;
     try {
-      const sig = getFileSig(locPath);
+      const packPaths = ['i18n-tr-locale.js', 'i18n-vi-locale.js', 'i18n-pt-br-locale.js'].map((f) => path.join(rootDir, 'src', 'runtime', f));
+      const sig = [locPath, ...packPaths].map((p) => (fs.existsSync(p) ? getFileSig(p) : 'none')).join('|');
       if (_localesFreshCache.sig === sig && _localesFreshCache.mod) {
         return _localesFreshCache.mod;
       }
-      try { delete require.cache[require.resolve(locPath)]; } catch {}
+      for (const p of [locPath, ...packPaths]) {
+        try { delete require.cache[require.resolve(p)]; } catch {}
+      }
       const mod = require(locPath);
       _localesFreshCache = { sig, mod };
       return mod;
@@ -184,6 +189,7 @@ function createCh1Templates({
         __AG_REF_COMPACT_MEDIA__
         __AG_REF_ORIGINAL_MEDIA__
         const e = api.getState?.()?.cfg || cfg, de = D.documentElement;
+        T(() => P('CssMgr')?.sync?.(e));
         const qa = (s) => D.querySelectorAll?.(s) || [];
         const rm = (s) => qa(s).forEach((n) => n.remove?.());
         const ra = (s) => de && s.split(',').forEach((a) => de.removeAttribute?.(a));
@@ -201,7 +207,7 @@ function createCh1Templates({
           const m = e?.hostLocalization, l = e?.language, hi = W.__agPrismHostI18n;
           const navL = String((typeof navigator !== 'undefined' && (navigator.languages?.[0] || navigator.language)) || '').trim();
           if (m === 'off' || m === 'on') hi?.setMode?.(m);
-          else if ((l && l !== 'zh-CN' && l !== 'tr' && l !== 'auto') || ((!l || l === 'auto') && navL && !/^(?:zh(?:$|-(?:cn|hans|sg)(?:-|$))|tr(?:$|-))/i.test(navL))) hi?.destroy?.();
+          else if ((l && l !== 'zh-CN' && l !== 'zh-TW' && l !== 'tr' && l !== 'vi' && l !== 'pt-BR' && l !== 'auto') || ((!l || l === 'auto') && navL && !/^(?:zh(?:$|-(?:cn|hans|sg|tw|hk|mo|hant)(?:-|$))|(?:tr|vi|pt)(?:$|-))/i.test(navL))) hi?.destroy?.();
           else hi?.setMode?.('auto');
         });
         if (off(e?.mascot)) {
@@ -271,6 +277,22 @@ function createCh1Templates({
       const T = (x) => { try { return x(); } catch {} }, p = (s) => s.split(','), j = (s, h) => p(s).map(h);
       const g = (i) => D.getElementById?.(i), Q = (s) => D.querySelectorAll?.(s) || [], q = (s) => T(() => D.querySelector(s));
       const V = ${JSON.stringify(pluginVersion)}, I = ${JSON.stringify(STYLE_ID)}, L = ${JSON.stringify(LEGACY_STYLE_ID)}, U = 'Sidecar daemon offline';
+      const boot = __AG_INJ_BOOTCFG__;
+      // Antigravity 2.43+ sets singleTilde:false in all three Markdown pipelines.
+      const nativeTilde = /\\bAntigravity\\/(?:2\\.(?:4[3-9]|[5-9]\\d|\\d{3,})|(?:[3-9]|\\d{2,})\\.\\d+)\\b/i;
+      if (!G.__agStGfm && T(() => W.top == W) && (boot.__forceSingleTilde === true ||
+          !T(() => nativeTilde.test(G.navigator?.userAgent) || nativeTilde.test('Antigravity/' + W.__APP_CONFIG__?.appVersion)))) {
+        const k = 'remark-gfm', Z = Object, d = T(() => Z.getOwnPropertyDescriptor(G, k)), w = (v) => {
+          const o = O(v) && f(v.default) && !v.default.__agSt && v.default;
+          if (!o) return v;
+          const n = function (x, ...r) { return o.call(this, x?.singleTilde != null ? x : { ...x, singleTilde: !1 }, ...r); };
+          n.__agSt = 1;
+          return { ...v, __esModule: !0, default: n };
+        };
+        let c = d ? w(d.get ? T(() => d.get.call(G)) : d.value) : void 0;
+        if (!d || d.configurable) T(() => Z.defineProperty(G, k, { configurable: !0, enumerable: !0, get: () => c, set: (v) => { const b = !c && !d; c = w(v); if (b && c?.default?.__agSt) G.__agStGfm = 2; } }));
+        G.__agStGfm = 1;
+      }
       const X = (s) => {
         if (!S(s) || !s.includes(':is(')) return s;
         try {
@@ -318,7 +340,8 @@ function createCh1Templates({
           return o + s.slice(a);
         } catch { return s; }
       };
-      let _ = null, __P = null;
+      let _ = null, __P = null, _c = null;
+      const T_ = (v) => !!(S(v) && v && v != 'classic');
       const _U = () => { if (!__P) { const r = __AG_INJ_CSS__, i = r.indexOf('|'); if (i > 0 && /^\\d+$/.test(r.slice(0, i))) { const n = +r.slice(0, i); __P = [r.slice(i + 1, i + 1 + n), r.slice(i + 1 + n)]; } else __P = [r, '']; } return __P; };
       const H = () => (_ ??= X((() => { const p = _U(), c = p[0]; p[0] = ''; return c; })())), A = () => W.__agPrism || W.__agClaudeStyle, M = () => W.__agPrismCssMgr;
       const K = () => {
@@ -329,15 +352,15 @@ function createCh1Templates({
         const k = __AG_INJ_CSSHASH__, v = M();
         if (v && v.cssHash == k && !v._disposed) return v;
         T(() => v?.destroy?.());
-        const c = H(), C = W.CSSStyleSheet || (f(G.CSSStyleSheet) ? G.CSSStyleSheet : null), B = 'data-ag-cs-adopted';
+        let c = null, h = null;
+        const C = W.CSSStyleSheet || (f(G.CSSStyleSheet) ? G.CSSStyleSheet : null), B2 = 'data-ag-cs-adopted';
         const u = () => f(D.adoptedStyleSheets?.[Symbol.iterator]), a = () => !!T(() => C && f(C.prototype?.replaceSync) && u()), l = () => Array.from(D.adoptedStyleSheets);
-        let h = null;
         const d = () => { h && u() && T(() => { D.adoptedStyleSheets = l().filter((s) => s != h); }); };
         const y = (t, z) => {
           const r = D.head || D.documentElement; if (!r) return;
           let s = g(I); if (!s) { s = D.createElement('style'); s.id = I; }
           const w = (x, v) => { s.getAttribute?.(x) != v && s.setAttribute?.(x, v); };
-          z ? (s.textContent && (s.textContent = ''), w(B, '1')) : (s.hasAttribute?.(B) && s.removeAttribute?.(B), s.textContent != t && (s.textContent = t));
+          z ? (s.textContent && (s.textContent = ''), w(B2, '1')) : (s.hasAttribute?.(B2) && s.removeAttribute?.(B2), s.textContent != t && (s.textContent = t));
           w('data-ag-cs-css-hash', k); w('data-ag-cs-flat', k + ':' + (z ? 0 : t.length));
           const ch = [...(r.children || r.childNodes || [])], n = ch.find((q) => /^ag-prism-(?:wallpaper|wp-vars|project-partitions|visual-accents)-css$/.test(q?.id));
           if (n && f(r.insertBefore)) (s.parentNode != r || (!z && ch.indexOf(s) > ch.indexOf(n))) && r.insertBefore(s, n);
@@ -345,8 +368,15 @@ function createCh1Templates({
         };
         const m = {
           cssHash: k, singlePack: !0, _disposed: !1,
-          sync() {
+          sync(o) {
             if (m._disposed) return m;
+            if (O(o) && 'themeId' in o) _c = o;
+            if (T_(_c?.themeId)) {
+              d(); h = null; m.mode = 'bypass'; m.activeKeys = []; m.activeBytes = 0;
+              T(() => g(I)?.remove());
+              return m;
+            }
+            c ??= H();
             const z = a(); m.mode = z ? 'adopted' : 'style'; m.activeKeys = ['all']; m.activeBytes = c.length;
             if (z) {
               if (!h) { h = new C(); h.replaceSync(c); }
@@ -364,7 +394,7 @@ function createCh1Templates({
         };
         return (W.__agPrismCssMgr = G.__agPrismCssMgr = m);
       };
-      const N = () => { (D.head || D.documentElement) && (K(), E().sync(), T(() => { M()?.mode != 'adopted' && W.__agPrism?.flattenCss?.(); })); };
+      const N = () => { (D.head || D.documentElement) && (K(), E().sync(_c), T(() => { const md = M()?.mode; md != 'adopted' && md != 'bypass' && W.__agPrism?.flattenCss?.(); })); };
       const J = (a) => {
         if (!a || a.__agCssMgrHooked) return;
         a.__agCssMgrHooked = !0;
@@ -392,7 +422,7 @@ function createCh1Templates({
           const k = '__agPrismRepoCall', t = 'status', c = R(k, 8, () => F({ timeout: !0, noRemote: !0, hasRemote: !1 }));
           const n = (v) => {
             const o = S(v) ? { action: v } : O(v) ? { ...v } : { action: t }, a = o.action || t;
-            return f(W[k]) ? c.s((i) => ({ id: i, action: a, input: o }), 16000).then((r) => (r && !r.action ? { ...r, action: a } : r)) : P(F({ offline: !0, action: a, isGitRepo: !1, noRemote: !0, hasRemote: !1, branch: 'local', commit: V, shortHash: V, remoteUrl: '', hasUpdates: !1, upToDate: !0, updated: !1, message: U }));
+            return f(W[k]) ? c.s((i) => ({ id: i, action: a, input: o }), a == 'apply-update' ? 125000 : a == 'check-update' ? 45000 : 16000).then((r) => (r && !r.action ? { ...r, action: a } : r)) : P(F({ offline: !0, action: a, isGitRepo: !1, noRemote: !0, hasRemote: !1, branch: 'local', commit: V, shortHash: V, remoteUrl: '', hasUpdates: !1, upToDate: !0, updated: !1, message: U }));
           };
           const l = () => n({ action: 'pull' });
           Object.assign(n, c.b, { call: n, request: n, status: () => n({ action: t }), pull: l, sync: l });
@@ -441,7 +471,7 @@ function createCh1Templates({
       };
       const m = (e) => {
         T(() => W.__agPrismRippleWorker?.disposeAll?.());
-        j('__agPrismTelemetry,__agPrismEffortSlider,__agPrismThought,__agPrismOmni,__agPrismContextMenu' + (e ? ',' + e : ''), (k) => T(() => W[k]?.destroy?.()));
+        j('__agPrismTelemetry,__agPrismEffortSlider,__agPrismThought,__agPrismOmni,__agPrismContextMenu,__agPrismStGuard' + (e ? ',' + e : ''), (k) => T(() => W[k]?.destroy?.()));
       };
       const s = () => {
         m('__agPrism,__agPrismInlineDiff,__agPrismHostI18n,__agPrismPeriodicStub,__agPrismPeriodicPicker,__agPrismProjectPartitions,__agPrismCssMgr');
@@ -452,16 +482,15 @@ function createCh1Templates({
           Q('[data-testid="prism-thought-ai-config"],[data-testid="prism-thought-general-config"],.ag-cs-ctx-menu,.ag-cs-ctx-toast,.ag-cs-inline-diff-box,.ag-cs-diff-ctx-menu,.ag-pp-hold-ring,.ag-pp-mini-keycap').forEach((n) => n.remove());
         });
         j('Repo,Thought,Usage,Omni', (x) => T(() => W['__agPrism' + x + 'Bridge']?.dispose?.()));
-        j('CompactMediaBudget,OriginalMediaPaths', (x) => T(() => (W['__agPrism' + x] || G['__agPrism' + x])?.uninstall?.(W)));
-        [I, L, ...j('settings-v101,studio-v101,omni,inline-diff,periodic-stub,periodic-picker', (x) => 'ag-prism-' + x + '-css')].map((i) => T(() => g(i)?.remove()));
-        [...j('CssMgr,PeriodicStub,PeriodicStubFactory,Thought,ThoughtSettingsUi,InlineDiff,InlineDiffFactory,InlineDiffResolve,Omni,ContextMenu', (x) => '__agPrism' + x), ...j('PeriodicPendingOpen,PeriodicFullLoaded,PeriodicStubHash,Prism,ClaudeStyle,B91', (x) => '__ag' + x)].map((k) => { delete W[k]; delete G[k]; });
+        [I, L, ...j('st,settings-v101,studio-v101,omni,inline-diff,periodic-stub,periodic-picker', (x) => 'ag-prism-' + x + '-css')].map((i) => T(() => g(i)?.remove()));
+        [...j('CssMgr,StGuard,PeriodicStub,PeriodicStubFactory,Thought,ThoughtSettingsUi,InlineDiff,InlineDiffFactory,InlineDiffResolve,Omni,ContextMenu', (x) => '__agPrism' + x), ...j('PeriodicPendingOpen,PeriodicFullLoaded,PeriodicStubHash,Prism,ClaudeStyle,B91', (x) => '__ag' + x)].map((k) => { delete W[k]; delete G[k]; });
         j(',Factory,Ui,Host', (x) => { const k = '__agPrismProjectPartitions' + x; delete W[k]; delete G[k]; });
       };
       const r = () => String(D.readyState || '');
       const h = () => T(() => {
         const a = S(W.location?.href) ? W.location.href : ''; if (!a) return 'ok';
         const l = a.toLowerCase(), t = String(D.title || ''), x = 'reject', k = 'ok';
-        if (/^(?:devtools:\\/\\/|(?:data|chrome(?:-extension)?|edge|blob|plugin):)/.test(l)) return x;
+        if (/^(?:devtools:\\/\\/|(?:data|chrome(?:-extension)?|edge|blob|plugin|agy-(?:mcp-app|browser-stream|favicon)):)/.test(l)) return x;
         if (/^(?:vscode-file|app):\\/\\/|^about:/.test(l)) return /^(?:untitled|launchpad)$/i.test(t.trim()) || /\\/launchpad(?:\\.html)?(?:[?#]|$)/.test(l) ? x : k;
         const z = /^(https?):\\/\\/(127\\.0\\.0\\.1|localhost|\\[::1\\])(?::\\d+)?(\\/[^?#]*)?(?:[?#]|$)/.exec(l);
         if (!z) return /^https?:/.test(l) ? x : k;
@@ -483,7 +512,20 @@ function createCh1Templates({
         r() != 'complete' && W.addEventListener?.('load', () => { h() == 'reject' && s(); }, o);
         try {
           K(); B();
-          const b = __AG_INJ_BOOTCFG__;
+          const b = boot;
+          _c = b;
+          if (T_(b?.themeId)) {
+            a.setAttribute('data-ag-theme-id', b.themeId);
+            if (b.themeId == 'borealis') {
+              b.borealisHomePreset && a.setAttribute('data-ag-borealis-preset', b.borealisHomePreset);
+              const po = b.themeOverride;
+              if (po == 'light' || po == 'dark') a.setAttribute('data-ag-borealis-polarity', po);
+              else {
+                const cl = String(a.className || '') + ' ' + String(D.body?.className || '');
+                a.setAttribute('data-ag-borealis-polarity', /(?:^|\\s)(?:theme-light|light-theme|light|vs)(?:\\s|$)/.test(cl) ? 'light' : 'dark');
+              }
+            }
+          }
           D.head ? N() : e(d, N, o);
           const w = A(), y = () => T(() => (W.__agDomBus || G.__agDomBus)?.resolveAutoBootPerfMode?.(b, W));
           if (w && w.version == V && w.codeHash == __AG_INJ_CODEHASH__) { y(); w.refreshConfig(b); }
@@ -498,8 +540,8 @@ function createCh1Templates({
           z ? (W.__agClaudeStyle = z) : W.__agClaudeStyle && (z = W.__agPrism = W.__agClaudeStyle);
           J(z);
           const c = (f(z?.getState) ? z.getState()?.cfg : null) || b;
-          j('CompactMediaBudget:compactMediaBudget,OriginalMediaPaths:originalMediaPaths', (s) => { const [m, k] = s.split(':'); T(() => (W['__agPrism' + m] || G['__agPrism' + m])?.sync?.(c?.[k] === true, W)); });
           T(() => M()?.sync?.());
+          T(() => G.__agPrismStGuard?.start?.(D, { force: b.__forceSingleTilde }));
           const x = W.__agPrismOmni;
           T(() => (c?.omniModule == 'off' ? x?.destroy?.() : x?.sync?.(c, W.__agPrismOmniServerMeta || null)));
           a.hasAttribute('data-ag-prism') || a.setAttribute('data-ag-prism', V);

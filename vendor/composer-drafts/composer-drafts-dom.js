@@ -9,30 +9,58 @@
   var SCOPE_RE = /^[A-Za-z0-9._:@+%\/-]{1,256}$/;
 
   // @host-compat composerEditor
-  var ROOT_SEL = '[id="antigravity.agentSidePanelInputBox"],[data-testid="agent-input-box"]';
+  var dt = (s) => '[data-testid="' + s + '"]';
+  var ROOT_SEL = '[id="antigravity.agentSidePanelInputBox"],' + dt('agent-input-box');
   var ED_SEL = '[data-lexical-editor="true"],[contenteditable="true"],textarea';
-  var PANE_SEL = '[data-testid="conversation-view"],.conversation-view,.agy-conversation,[data-testid="chat-panel"],[data-tiling-pane]';
-  var EXCL_SEL = '[data-side-panel-focus-scope="true"],[data-testid="side-question-panel"],[data-testid="subagent-tab-conversation"],[role="dialog"],[aria-modal="true"],[data-testid="ag-prism-dock-host"],[data-ag-owned="1"]';
+  var PANE_SEL = dt('conversation-view') + ',.conversation-view,.agy-conversation,' + dt('chat-panel') + ',[data-tiling-pane]';
+  var NON_MAIN_EXCL = dt('side-question-panel') + ',' + dt('subagent-tab-conversation') + ',[role="dialog"],[aria-modal="true"],' + dt('ag-prism-dock-host') + ',[data-ag-owned="1"]';
+  var EXCL_SEL = '[data-side-panel-focus-scope="true"],' + NON_MAIN_EXCL;
   var CASCADE_SEL = '[data-cascade-id]';
   var PROJECT_ATTRS = ['data-project-id', 'data-workspace-id'];
   var BLOCK_TAGS = { P: 1, DIV: 1, LI: 1, BLOCKQUOTE: 1, PRE: 1, H1: 1, H2: 1, H3: 1, H4: 1, H5: 1, H6: 1 };
 
   var isFn = (val) => typeof val === 'function';
   var isStr = (val) => typeof val === 'string';
+  var qs = (el, sel) => (el && isFn(el.querySelector) ? el.querySelector(sel) : null);
+  var qsa = (el, sel) => (el && isFn(el.querySelectorAll) ? el.querySelectorAll(sel) : []);
   var closestSafe = (el, sel) => (el && el.closest ? el.closest(sel) : null);
   var isExcluded = (el) => Boolean(closestSafe(el, EXCL_SEL));
   var getAttr = (el, key) => String((el && el.getAttribute && el.getAttribute(key)) || '').trim();
+  var isLexAttr = (el) => getAttr(el, 'data-lexical-editor') === 'true';
   var normNewlines = (text) => String(text).replace(/\r\n?/g, '\n');
   var pickCtor = (win, name) => (win && win[name]) || G[name] || null;
+  var getLexNode = (lex, name) => {
+    var entry = lex && lex._nodes && isFn(lex._nodes.get) ? lex._nodes.get(name) : null;
+    return isFn(entry) ? entry : entry && entry.klass;
+  };
+  var getLexRoot = (lex) => {
+    var st = lex._pendingEditorState || (isFn(lex.getEditorState) ? lex.getEditorState() : null);
+    var root = st && st._nodeMap && isFn(st._nodeMap.get) ? st._nodeMap.get('root') : null;
+    return root && isFn(root.getWritable) ? root.getWritable() : root;
+  };
+  var findLexCmd = (lx, n) => { for (var k of (lx?._commands?.keys?.() || [])) if (k?.type === n) return k; return null; };
+  var lxUpd = (lx, fn) => (isFn(lx?.update) ? lx.update(fn, { discrete: true }) : fn());
+  var lxCmd = (lx, n, a) => { var c = findLexCmd(lx, n); return c ? lx.dispatchCommand(c, a) : 0; };
+  var countQuotePills = (sc) => qsa(sc, '[data-testid="quote-scope-pill"]').length;
+  var selectEdRange = (doc, ed, collapse) => {
+    if (!doc || !isFn(doc.createRange) || !isFn(doc.getSelection)) return;
+    var sel = doc.getSelection(), rng = sel && isFn(sel.removeAllRanges) && isFn(sel.addRange) ? doc.createRange() : null;
+    if (rng) { rng.selectNodeContents(ed); if (collapse && isFn(rng.collapse)) rng.collapse(false); sel.removeAllRanges(); sel.addRange(rng); }
+  };
   function focusSafe(el) {
     try { el.focus({ preventScroll: true }); } catch { try { el.focus(); } catch {} }
   }
 
-  function isVisible(el) {
+  function isVisible(el, fast) {
     if (!el || el.hidden === true || el.isConnected === false) return false;
     var st = el.style;
     if (st && (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0')) return false;
-    return !closestSafe(el, '[hidden],.hidden');
+    if (closestSafe(el, fast ? '[hidden],.hidden,[aria-hidden="true"],[inert]' : '[hidden],.hidden')) return false;
+    if (!fast && isFn(el.getBoundingClientRect)) {
+      var rect = el.getBoundingClientRect();
+      if (rect && (rect.width <= 0 || rect.height <= 0)) return false;
+    }
+    return true;
   }
 
   function extractBlockPlainText(rootNode) {
@@ -56,15 +84,12 @@
     return out;
   }
 
-  function readEditorPlainText(ed) {
+  var readEditorPlainText = (ed) => {
     if (!ed) return '';
     if (isStr(ed.value)) return normNewlines(ed.value);
-    if (isStr(ed.__lexicalTextContent)) return normNewlines(ed.__lexicalTextContent);
-    if (ed.childNodes && ed.childNodes.length) {
-      return normNewlines(extractBlockPlainText(ed));
-    }
-    return normNewlines(ed.textContent || '');
-  }
+    var d = normNewlines(ed.childNodes?.length ? extractBlockPlainText(ed) : ed.textContent || ''), lx = ed.__lexicalTextContent;
+    return isStr(lx) && (!isEmptyText(lx) || isEmptyText(d)) ? normNewlines(lx) : d;
+  };
 
   function stripForSave(text) {
     var norm = normNewlines(text == null ? '' : text).replace(/\u0000/g, '');
@@ -116,7 +141,7 @@
     if (direct) return direct;
     var pane = closestSafe(el, PANE_SEL) || closestSafe(rootEl, PANE_SEL) || null;
     if (!pane || isExcluded(pane)) return '';
-    return getAttr(pane, attr) || (isFn(pane.querySelectorAll) ? findUniqueAttr(pane.querySelectorAll(sel), attr).val : '');
+    return getAttr(pane, attr) || findUniqueAttr(qsa(pane, sel), attr).val;
   }
 
   function resolveDraftScopeKey(doc, win, rootEl, edEl, totalCount, cachedDocCid, docOut) {
@@ -138,8 +163,8 @@
     var cleanDocCid = '';
     if (cachedDocCid) {
       cleanDocCid = sanitizeScopeId(cachedDocCid);
-    } else if (cachedDocCid !== false && doc && isFn(doc.querySelectorAll)) {
-      var hit = findUniqueAttr(doc.querySelectorAll(CASCADE_SEL), 'data-cascade-id');
+    } else if (cachedDocCid !== false) {
+      var hit = findUniqueAttr(qsa(doc, CASCADE_SEL), 'data-cascade-id');
       cleanDocCid = sanitizeScopeId(hit.val);
       if (cleanDocCid && docOut) { docOut.cid = cleanDocCid; docOut.node = hit.node; }
     }
@@ -154,9 +179,9 @@
         }
       }
     }
-    if (!project && doc && isFn(doc.querySelector)) {
+    if (!project) {
       for (var attrIdx = 0; attrIdx < PROJECT_ATTRS.length; attrIdx++) {
-        var host = doc.querySelector('[' + PROJECT_ATTRS[attrIdx] + ']');
+        var host = qs(doc, '[' + PROJECT_ATTRS[attrIdx] + ']');
         if (host && !isExcluded(host)) {
           project = getAttr(host, PROJECT_ATTRS[attrIdx]);
           if (project) break;
@@ -167,19 +192,14 @@
     return pid ? 'home:' + pid : '';
   }
 
-  function findComposers(doc) {
+  function findComposers(doc, opts) {
     var out = [], seen = new Set();
-    if (!doc || !isFn(doc.querySelectorAll)) return out;
-    var roots = doc.querySelectorAll(ROOT_SEL);
-    for (var idx = 0; idx < roots.length; idx++) {
-      var rootEl = roots[idx];
-      if (!rootEl || isExcluded(rootEl)) continue;
-      var editors = rootEl.querySelectorAll(ED_SEL);
-      for (var edIdx = 0; edIdx < editors.length; edIdx++) {
-        var ed = editors[edIdx];
-        if (ed && !seen.has(ed) && !isExcluded(ed) && (isVisible(ed) || ed === doc.activeElement)) {
-          seen.add(ed);
-          out.push({ rootEl: rootEl, editor: ed });
+    var fast = Boolean(opts && opts.fast && !qs(doc, '.agy-sheet[data-side-panel-maximized="true"]'));
+    for (var r of qsa(doc, ROOT_SEL)) {
+      if (!r || isExcluded(r)) continue;
+      for (var ed of qsa(r, ED_SEL)) {
+        if (ed && !seen.has(ed) && !isExcluded(ed) && (isVisible(ed, fast) || ed === doc.activeElement)) {
+          seen.add(ed); out.push({ rootEl: r, editor: ed });
         }
       }
     }
@@ -188,104 +208,296 @@
 
   function findComposer(doc) { return findComposers(doc)[0] || null; }
 
-  function writeMultilineDom(doc, ed, text) {
-    while (ed.firstChild) ed.removeChild(ed.firstChild);
-    var lines = text.split('\n');
-    for (var idx = 0; idx < lines.length; idx++) {
-      var para = doc.createElement('p');
-      para.appendChild(lines[idx] === '' ? doc.createElement('br') : doc.createTextNode(lines[idx]));
-      ed.appendChild(para);
+  var FLOATING_SEL = '[data-testid="aux-pane-floating-composer"]';
+  var FLOATING_TRIG = '[data-testid="aux-pane-floating-composer-trigger"]';
+  var isEdReady = (doc, ed) => Boolean(ed && (isVisible(ed) || ed === doc.activeElement));
+
+  function pickEditorIn(rootEl) { return qs(rootEl, ED_SEL); }
+
+  function findRawMainComposer(doc) {
+    for (var r of qsa(doc, ROOT_SEL)) {
+      if (!r || closestSafe(r, NON_MAIN_EXCL)) continue;
+      var ed = pickEditorIn(r);
+      if (ed && !closestSafe(ed, NON_MAIN_EXCL)) return { rootEl: r, editor: ed };
+    }
+    return null;
+  }
+
+  async function findActiveComposerEditor(doc, win) {
+    if (!doc || !isFn(doc.querySelector)) return null;
+    if (qs(doc, '.agy-sheet[data-side-panel-maximized="true"]')) {
+      var fc = qs(doc, FLOATING_SEL), ed = pickEditorIn(fc);
+      if (!ed || getAttr(fc, 'data-mode') === 'collapsed' || !isVisible(ed)) {
+        var trig = qs(fc, FLOATING_TRIG) || qs(doc, FLOATING_TRIG);
+        if (trig && isFn(trig.click)) {
+          try { trig.click(); } catch {}
+          var setT = (win && win.setTimeout) || setTimeout;
+          for (var tick = 0; tick < 15; tick++) {
+            await new Promise((res) => { setT(res, 40); });
+            fc = qs(doc, FLOATING_SEL);
+            ed = pickEditorIn(fc);
+            if (ed && getAttr(fc, 'data-mode') !== 'collapsed' && isEdReady(doc, ed)) break;
+          }
+        }
+      }
+      fc = qs(doc, FLOATING_SEL);
+      ed = pickEditorIn(fc);
+      if (isEdReady(doc, ed)) return { rootEl: fc, editor: ed, target: 'floating' };
+      var visMain = findComposer(doc);
+      if (visMain) return { rootEl: visMain.rootEl, editor: visMain.editor, target: 'main' };
+      var rawMain = findRawMainComposer(doc);
+      return rawMain ? { rootEl: rawMain.rootEl, editor: rawMain.editor, target: 'main-hidden' } : null;
+    }
+    var main = findComposer(doc);
+    if (main) return { rootEl: main.rootEl, editor: main.editor, target: 'main' };
+    var fbRoot = qs(doc, '[data-testid="chat-input"],.surface-composer-card');
+    var fbEd = fbRoot && !isExcluded(fbRoot) ? pickEditorIn(fbRoot) : null;
+    return fbEd && !isExcluded(fbEd) ? { rootEl: fbRoot, editor: fbEd, target: 'main' } : null;
+  }
+
+  function wrMl(doc, ed, text, keep) {
+    if (!keep) while (ed.firstChild) ed.removeChild(ed.firstChild);
+    for (var ln of text.split('\n')) {
+      var p = doc.createElement('p');
+      p.appendChild(ln === '' ? doc.createElement('br') : doc.createTextNode(ln));
+      ed.appendChild(p);
     }
   }
 
-  function writeEditorPlainText(win, doc, ed, text) {
+  function writeEditorPlainText(w, d, ed, text, opts) {
     if (!ed || !isStr(text)) return false;
     try {
-      if (isStr(ed.value)) {
-        ed.value = text;
-        try { ed.selectionStart = ed.selectionEnd = text.length; } catch {}
-        var EvCtor = pickCtor(win, 'Event');
-        if (isFn(EvCtor) && isFn(ed.dispatchEvent)) ed.dispatchEvent(new EvCtor('input', { bubbles: true }));
-        return true;
-      }
-      var prevActive = doc.activeElement || null;
-      var isOtherEl = (el) => Boolean(el && el !== ed && el !== doc.body && el !== doc.documentElement);
-      var otherFocused = isOtherEl(prevActive);
-      var isLexical = Boolean((ed.getAttribute && ed.getAttribute('data-lexical-editor') === 'true') || (ed.dataset && ed.dataset.lexicalEditor === 'true') || ('__lexicalTextContent' in ed));
-      var ok = false;
-      if (!otherFocused) {
-        var didFocusEd = false;
-        var setFocusSel = () => {
-          if (prevActive !== ed && isFn(ed.focus)) { didFocusEd = true; focusSafe(ed); }
-          if (isFn(doc.createRange) && isFn(doc.getSelection)) {
-            var sel = doc.getSelection(), range = sel && isFn(sel.removeAllRanges) && isFn(sel.addRange) ? doc.createRange() : null;
-            if (range) { range.selectNodeContents(ed); sel.removeAllRanges(); sel.addRange(range); }
-          }
-        };
-        var restoreFocus = () => {
-          if (isOtherEl(prevActive) && isFn(prevActive.focus)) {
-            if (doc.activeElement === ed) focusSafe(prevActive);
-          } else if ((didFocusEd || (prevActive !== ed && doc.activeElement === ed)) && isFn(ed.blur)) {
-            try { ed.blur(); } catch {}
-          }
-        };
-        if (isLexical) {
-          try {
-            var DT = pickCtor(win, 'DataTransfer'), CEv = pickCtor(win, 'ClipboardEvent');
-            if (DT && CEv && isFn(ed.dispatchEvent)) {
-              var dt = new DT();
-              if (isFn(dt.setData)) dt.setData('text/plain', text);
-              var pasteEv = new CEv('paste', { bubbles: true, cancelable: true, clipboardData: dt });
-              if (pasteEv.clipboardData !== dt) { try { Object.defineProperty(pasteEv, 'clipboardData', { value: dt, configurable: true }); } catch {} }
-              setFocusSel();
-              ed.dispatchEvent(pasteEv);
-              var norm = normNewlines(text), afterPaste = readEditorPlainText(ed);
-              if (isEmptyText(norm) ? isEmptyText(afterPaste) : (afterPaste === norm || afterPaste.indexOf(norm) >= 0)) ok = true;
-            }
-          } catch {}
-          if (!ok && isFn(doc.execCommand)) {
-            try {
-              setFocusSel();
-              var lines = normNewlines(text).split('\n'), stepOk = true;
-              for (var lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-                if (lineIdx > 0 && !doc.execCommand('insertLineBreak', false, '')) { stepOk = false; break; }
-                if (lines[lineIdx] !== '' && !doc.execCommand('insertText', false, lines[lineIdx])) { stepOk = false; break; }
-              }
-              if (stepOk) ok = true;
+      if (isStr(ed.value)) { setInp(w, ed, text, text.length); return true; }
+      var ua = Boolean(opts?.user);
+      if (ua) allowAndFocus(w, d, ed);
+      var pa = d.activeElement || null, isOt = (el) => Boolean(el && el !== ed && el !== d.body && el !== d.documentElement);
+      var lex = ed.__lexicalEditor, isLx = Boolean(isLexAttr(ed) || ed.dataset?.lexicalEditor === 'true' || ('__lexicalTextContent' in ed));
+      var nm = normNewlines(text), em = isEmptyText(nm), ok = false, df = false;
+      var sfs = () => { if (pa !== ed && isFn(ed.focus)) { df = true; focusSafe(ed); } selectEdRange(d, ed, false); };
+      var rfc = () => { if (ua) return; if (isOt(pa) && isFn(pa.focus)) { if (d.activeElement === ed) focusSafe(pa); } else if ((df || (pa !== ed && d.activeElement === ed)) && isFn(ed.blur)) try { ed.blur(); } catch {} };
+      if (ua || !isOt(pa)) {
+        if (isLx) {
+          var ht = (c) => em ? isEmptyText(c) : (c === nm || c.indexOf(nm) >= 0);
+          var rEx = () => { if (!isFn(d.execCommand)) return false; try { sfs(); if (!em) return exLn(d, nm); try { d.execCommand('selectAll', false); } catch {} d.execCommand('delete', false); return ht(readEditorPlainText(ed)); } catch { return false; } };
+          var pAcc = false;
+          if (em) {
+            if (lex && isFn(lex.dispatchCommand)) try {
+              sfs(); focusSafe(lex);
+              lxUpd(lex, () => {
+                lxCmd(lex, 'CLEAR_EDITOR_COMMAND');
+                if (!ht(readEditorPlainText(ed))) { lxCmd(lex, 'SELECT_ALL_COMMAND'); lxCmd(lex, 'REMOVE_TEXT_COMMAND'); }
+                if (!ht(readEditorPlainText(ed))) lxCmd(lex, 'CONTROLLED_TEXT_INSERTION_COMMAND', '');
+              });
+              ok = ht(readEditorPlainText(ed));
             } catch {}
+            if (!ok) ok = rEx();
+          } else {
+            try { var pe = makePaste(w, ed, (dt) => { if (isFn(dt.setData)) dt.setData('text/plain', text); sfs(); return 1; }); if (pe) { if (ht(readEditorPlainText(ed))) ok = true; else if (pe.defaultPrevented) { ok = true; pAcc = true; } } } catch {}
+            if (!ok && rEx()) ok = true;
           }
-          restoreFocus();
-        } else {
-          try {
-            if (isFn(doc.execCommand) && isFn(doc.createRange) && isFn(doc.getSelection)) {
-              setFocusSel();
-              if (doc.execCommand('insertText', false, text)) ok = true;
-              restoreFocus();
-            }
-          } catch {}
-        }
+          rfc();
+          if (pAcc && !em && isFn(d.execCommand)) Promise.resolve().then(() => { if (ed.isConnected === false || ht(readEditorPlainText(ed))) return; var ca = d.activeElement || null; if (isOt(ca)) return; pa = ca; df = false; rEx(); rfc(); });
+        } else try { if (isFn(d.execCommand) && isFn(d.createRange) && isFn(d.getSelection)) { sfs(); if (d.execCommand('insertText', false, text)) ok = true; rfc(); } } catch {}
       }
       if (!ok) {
-        if (text.indexOf('\n') >= 0 && isFn(doc.createElement) && isFn(doc.createTextNode) && isFn(ed.appendChild) && isFn(ed.removeChild)) {
-          writeMultilineDom(doc, ed, text);
-        } else {
-          ed.textContent = text;
-        }
-        if ('__lexicalTextContent' in ed) { try { ed.__lexicalTextContent = text; } catch {} }
-        var InputEv = pickCtor(win, 'InputEvent') || pickCtor(win, 'Event');
-        if (isFn(InputEv) && isFn(ed.dispatchEvent)) {
-          ed.dispatchEvent(new InputEv('input', { bubbles: true, data: text, inputType: 'insertReplacementText' }));
-        }
+        if (em && lex) return false;
+        if (text.indexOf('\n') >= 0 && isFn(d.createElement) && isFn(d.createTextNode) && isFn(ed.appendChild) && isFn(ed.removeChild)) wrMl(d, ed, text); else ed.textContent = text;
+        if (!lex && '__lexicalTextContent' in ed) try { ed.__lexicalTextContent = text; } catch {}
+        evOut(w, ed, 'input', 'InputEvent', { bubbles: true, data: text, inputType: 'insertReplacementText' });
       }
       return true;
     } catch { return false; }
   }
 
+  function allowAndFocus(win, doc, ed) {
+    try { ((win && win.__agPrismStrictInputFocus) || G.__agPrismStrictInputFocus)?.allowReturnFocus?.(doc, ed, 320); } catch {}
+    focusSafe(ed);
+  }
+
+  function collapseEnd(win, doc, ed) {
+    selectEdRange(doc, ed, true);
+    try { evOut(win, doc, 'selectionchange'); } catch {}
+  }
+
+  function makePaste(win, ed, fillFn) {
+    var DT = pickCtor(win, 'DataTransfer'), CEv = pickCtor(win, 'ClipboardEvent');
+    if (!DT || !CEv || !isFn(ed.dispatchEvent)) return null;
+    var dt = new DT();
+    if (fillFn(dt) === false) return null;
+    var ev = new CEv('paste', { bubbles: true, cancelable: true, clipboardData: dt });
+    if (ev.clipboardData !== dt) { try { Object.defineProperty(ev, 'clipboardData', { value: dt, configurable: true }); } catch {} }
+    ed.dispatchEvent(ev);
+    return ev;
+  }
+
+  function evOut(w, el, tp, ct, init) { var C = pickCtor(w, ct || 'Event') || pickCtor(w, 'Event'); if (C && isFn(el?.dispatchEvent)) el.dispatchEvent(new C(tp, init || { bubbles: true })); }
+  function exLn(d, s) {
+    if (!isFn(d?.execCommand)) return false;
+    try {
+      var ls = s.split('\n'), i = 0;
+      for (; i < ls.length; i++) {
+        if (i > 0 && !d.execCommand('insertLineBreak', false, '')) break;
+        if (ls[i] !== '' && !d.execCommand('insertText', false, ls[i])) break;
+      }
+      return i === ls.length;
+    } catch { return false; }
+  }
+  function setInp(w, ed, nv, c) {
+    var ok = 0;
+    try { var d = Object.getOwnPropertyDescriptor(w?.['HTML' + (/^I/i.test(ed.tagName) ? 'Input' : 'TextArea') + 'Element']?.prototype, 'value'); if (d?.set) { d.set.call(ed, nv); ok = 1; } } catch {}
+    if (!ok) ed.value = nv;
+    try { ed.selectionStart = ed.selectionEnd = c; } catch {}
+    evOut(w, ed, 'input');
+  }
+
+  function pasteDom(w, d, ed, p) {
+    var ev = makePaste(w, ed, (dt) => isFn(dt.setData) && dt.setData('text/plain', p));
+    return Boolean((ev && ev.defaultPrevented && p !== '') || exLn(d, p));
+  }
+
+  function writePlainAt(w, d, ed, t, ap, sr) {
+    if (!ed || !isStr(t) || !t) return false;
+    try {
+      allowAndFocus(w, d, ed);
+      var n = normNewlines(t), p = n;
+      if (ap) { var cur = readEditorPlainText(ed); p = (isEmptyText(cur) ? '' : /\n\n$/.test(cur) || /^\n/.test(n) ? '' : /\n$/.test(cur) ? '\n' : '\n\n') + n; }
+      if (isStr(ed.value)) {
+        var v = String(ed.value || ''), a = ap ? v.length : (ed.selectionStart ?? v.length), b = ap ? v.length : (ed.selectionEnd ?? a);
+        if (!ap && isFn(ed.setRangeText)) { ed.setRangeText(p, a, b, 'end'); evOut(w, ed, 'input'); }
+        else setInp(w, ed, v.slice(0, a) + p + v.slice(b), a + p.length);
+        return true;
+      }
+      var sel = d?.getSelection?.() || w?.getSelection?.() || null;
+      if (ap) collapseEnd(w, d, ed);
+      else if (sr && sel?.removeAllRanges && (!ed.contains || ed.contains(sr.startContainer))) { try { sel.removeAllRanges(); sel.addRange(sr); evOut(w, d, 'selectionchange'); } catch {} }
+      else if (sel && (!sel.rangeCount || (ed.contains && !ed.contains(sel.getRangeAt(0).startContainer)))) collapseEnd(w, d, ed);
+      var lx = !ap && ed.__lexicalEditor;
+      if (findLexCmd(lx, 'CONTROLLED_TEXT_INSERTION_COMMAND')) { var hd = 0; lxUpd(lx, () => { hd = lxCmd(lx, 'CONTROLLED_TEXT_INSERTION_COMMAND', p); }); if (hd) return true; }
+      if (pasteDom(w, d, ed, p)) return true;
+      if (!ap && sel?.rangeCount > 0 && d?.createTextNode) {
+        var rng = sel.getRangeAt(0), tn = rng.deleteContents && rng.insertNode && d.createTextNode(p);
+        if (tn) { rng.deleteContents(); rng.insertNode(tn); if (rng.setStartAfter) { rng.setStartAfter(tn); rng.collapse(true); sel.removeAllRanges(); sel.addRange(rng); } evOut(w, ed, 'input', 'InputEvent', { bubbles: true, data: p, inputType: 'insertFromPaste' }); return true; }
+      }
+      if (d?.createElement && p.indexOf('\n') >= 0 && ed.appendChild) wrMl(d, ed, p, true);
+      else if (d?.createTextNode && ed.appendChild) ed.appendChild(d.createTextNode(p));
+      else ed.textContent = String(ed.textContent || '') + p;
+      evOut(w, ed, 'input', 'InputEvent', { bubbles: true, data: p, inputType: 'insertText' });
+      return true;
+    } catch { return false; }
+  }
+  function insertOrReplaceEditorPlainText(w, d, e, t, r) { return writePlainAt(w, d, e, t, false, r); }
+  function appendEditorPlainText(w, d, e, t) { return writePlainAt(w, d, e, t, true, null); }
+
+  function insertNativeQuotePill(win, doc, ed, text, label) {
+    var raw = String(text || '').trim();
+    if (!ed || !raw) return false;
+    var quoteMd = raw.split(/\r?\n/).map((l) => '> ' + l).join('\n') + '\n\n';
+    try {
+      allowAndFocus(win, doc, ed);
+      var lex = ed.__lexicalEditor;
+      var MentionCls = getLexNode(lex, 'contextScopeItemMention'), TextCls = getLexNode(lex, 'text'), ParaCls = getLexNode(lex, 'paragraph');
+      if (lex && isFn(lex.update) && MentionCls && isFn(MentionCls.importJSON) && TextCls) {
+        var lbl = isStr(label) && label.trim() && label.trim() !== 'Quote' ? label.trim() : '';
+        var payload = { textBlock: { content: lbl ? '[' + lbl + ']\n' + raw : raw, label: 'Quote' } };
+        var scope = closestSafe(ed, '[data-testid="agent-input-box"], .surface-composer-card') || ed;
+        var beforePills = countQuotePills(scope), mentionKey = '';
+        lex.update(() => {
+          var root = getLexRoot(lex);
+          if (!root) return;
+          var kids = isFn(root.getChildren) ? root.getChildren() : [];
+          var para = kids.length ? kids[kids.length - 1] : null;
+          if (!para || !isFn(para.append)) {
+            if (!ParaCls) return;
+            para = new ParaCls();
+            if (isFn(root.append)) root.append(para);
+          } else if (isFn(para.getWritable)) {
+            para = para.getWritable();
+          }
+          var mNode = MentionCls.importJSON({
+            trigger: '@', value: 'contextScopeItemMention',
+            data: { data: JSON.stringify(payload) }, type: 'contextScopeItemMention', version: 1,
+          });
+          var spNode = new TextCls(' ');
+          para.append(mNode, spNode);
+          if (isFn(spNode.selectEnd)) spNode.selectEnd();
+          mentionKey = isFn(mNode.getKey) ? mNode.getKey() : (mNode.__key || '');
+        }, { discrete: true });
+        var curMap = (isFn(lex.getEditorState) && lex.getEditorState()?._nodeMap) || lex._editorState?._nodeMap;
+        var hasKey = Boolean(mentionKey && curMap && isFn(curMap.has) && curMap.has(mentionKey));
+        if (hasKey || countQuotePills(scope) > beforePills) { collapseEnd(win, doc, ed); return true; }
+      }
+    } catch {}
+    return appendEditorPlainText(win, doc, ed, quoteMd);
+  }
+
+  function attachImageFileToEditor(win, doc, ed, pngBlob, filename) {
+    if (!ed || !pngBlob) return false;
+    try {
+      allowAndFocus(win, doc, ed);
+      collapseEnd(win, doc, ed);
+      var FC = pickCtor(win, 'File'), f = FC ? new FC([pngBlob], filename || 'visual-feedback.png', { type: pngBlob.type || 'image/png' }) : pngBlob;
+      return Boolean(makePaste(win, ed, (dt) => Boolean(dt.items && isFn(dt.items.add) && (dt.items.add(f), 1))));
+    } catch { return false; }
+  }
+
+  function replaceBlockOrAppend(win, doc, ed, prevBlock, nextBlock) {
+    var prev = String(prevBlock || '').trim(), next = String(nextBlock || '');
+    if (!ed || !next) return false;
+    if (!prev) return appendEditorPlainText(win, doc, ed, next);
+    try {
+      if (ed.tagName === 'TEXTAREA' || ed.tagName === 'INPUT') {
+        var cur = String(ed.value || '');
+        return cur.includes(prev) ? writeEditorPlainText(win, doc, ed, cur.replace(prev, next)) : appendEditorPlainText(win, doc, ed, next);
+      }
+      var lex = ed.__lexicalEditor, TextCls = getLexNode(lex, 'text');
+      var hasChip = (p) => isFn(p.getChildren) && p.getChildren().some((c) => { var tp = c && (c.type || (isFn(c.getType) && c.getType())); return tp && tp !== 'text' && tp !== 'linebreak'; });
+      if (lex && isFn(lex.update) && TextCls) {
+        var norm = (s) => String(s || '').replace(/\r/g, '').trim(), pNorm = norm(prev), removed = false, replacedInPara = false;
+        lex.update(() => {
+          var root = getLexRoot(lex);
+          if (!root) return;
+          var paras = isFn(root.getChildren) ? root.getChildren() : [];
+          for (var i = 0; i < paras.length; i++) {
+            var buf = [];
+            for (var j = i; j < paras.length; j++) {
+              if (hasChip(paras[j])) break;
+              buf.push(isFn(paras[j].getTextContent) ? paras[j].getTextContent() : String(paras[j].text || ''));
+              var joined = norm(buf.join('\n'));
+              if (joined === pNorm) {
+                for (var k = j; k >= i; k--) { if (isFn(paras[k].remove)) paras[k].remove(); }
+                removed = true;
+                return;
+              }
+              if (joined.length > pNorm.length + 24) break;
+            }
+          }
+          for (var x = paras.length - 1; x >= 0; x--) {
+            if (hasChip(paras[x])) continue;
+            var pt = isFn(paras[x].getTextContent) ? paras[x].getTextContent() : '';
+            if (pt.includes(prev) && isFn(paras[x].clear) && isFn(paras[x].append)) {
+              var pw = isFn(paras[x].getWritable) ? paras[x].getWritable() : paras[x];
+              pw.clear(); pw.append(new TextCls(pt.replace(prev, next)));
+              replacedInPara = true;
+              return;
+            }
+          }
+        }, { discrete: true });
+        if (replacedInPara) { collapseEnd(win, doc, ed); return true; }
+        if (removed) return appendEditorPlainText(win, doc, ed, next);
+      }
+      if (!(isLexAttr(ed) && lex)) {
+        var raw = readEditorPlainText(ed);
+        if (raw.includes(prev)) return writeEditorPlainText(win, doc, ed, raw.replace(prev, next));
+      }
+      return appendEditorPlainText(win, doc, ed, next);
+    } catch { return appendEditorPlainText(win, doc, ed, next); }
+  }
+
   var domApi = {
-    readEditorPlainText: readEditorPlainText, writeEditorPlainText: writeEditorPlainText,
-    stripForSave: stripForSave, isEmptyText: isEmptyText, sanitizeScopeId: sanitizeScopeId,
-    safeLocation: safeLocation, resolveDraftScopeKey: resolveDraftScopeKey,
-    findComposers: findComposers, findComposer: findComposer, isVisible: isVisible, isExcluded: isExcluded,
+    readEditorPlainText, writeEditorPlainText, appendEditorPlainText, insertOrReplaceEditorPlainText,
+    upsertEditorBlock: replaceBlockOrAppend, replaceBlockOrAppend, attachImageFileToEditor, insertNativeQuotePill,
+    stripForSave, isEmptyText, sanitizeScopeId, safeLocation, resolveDraftScopeKey,
+    findComposers, findComposer, findActiveComposerEditor, isVisible, isExcluded,
   };
   G.__agPrismComposerDraftsDom = domApi;
   if (typeof window !== 'undefined' && window && window !== G) window.__agPrismComposerDraftsDom = domApi;

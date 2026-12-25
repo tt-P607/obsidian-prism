@@ -29,7 +29,7 @@ const mkDirtyModal=(c,onDisc,onSav)=>c.openModal({title:tx(c,'dirtyLeaveTitle'),
 
 function mkEd(d,c,ex0,o={}){
   const ex=ex0&&typeof ex0==='object'?ex0:0,ed=!!ex?.id,{T,E,dv,cln,B,F,pEr}=H(d,c);
-  const bs={protocol:ex?.protocol||'openai-compat',name:ex?.name||'',baseUrl:nu(ex?.baseUrl||''),apiKey:'',defaultModel:ex?.defaultModel||'',timeoutMs:+ex?.timeoutMs||15000,useProxy:ex?ex.useProxy!==false:true,allowInsecureHttp:!!ex?.allowInsecureHttp};
+  const bs={protocol:ex?.protocol||'openai-compat',name:ex?.name||'',baseUrl:nu(ex?.baseUrl||''),apiKey:'',defaultModel:ex?.defaultModel||'',timeoutMs:+ex?.timeoutMs||60000,useProxy:ex?ex.useProxy!==false:true,allowInsecureHttp:!!ex?.allowInsecureHttp};
   const dr={...bs};let sv=0,fS=0,fB=0,cl=0,kV=0,cpT=0,mLs=[],aSig='',pendAF=false;
   const isD=()=>!cl&&(dr.protocol!==bs.protocol||sz(dr.name)!==bs.name||nu(dr.baseUrl)!==bs.baseUrl||sz(dr.apiKey)!==''||sz(dr.defaultModel)!==bs.defaultModel||+dr.timeoutMs!==bs.timeoutMs||!!dr.useProxy!==!!bs.useProxy||!!dr.allowInsecureHttp!==!!bs.allowInsecureHttp);
   const uB=E('span','micro-badge is-warn',T('inputUnsaved'),{'data-testid':'prism-ai-unsaved-badge',hidden:true}),syD=()=>shw(uB,isD());
@@ -54,9 +54,9 @@ function mkEd(d,c,ex0,o={}){
   const mI=ip('text','defaultModel',{placeholder:T('dock.ai.modelPh')},dr.defaultModel,(v)=>{dr.defaultModel=v;syD();},0);
   const fBtn=B('dock-btn-sm',T('aiFetchModels'),{'data-dock-action':'llm-fetch-models'},()=>{void doF();});
   const mBx=dv('dock-model-picker',0,{'data-testid':'prism-ai-model-picker',hidden:true}),eH=dv('dock-form-error',0,{'data-testid':'prism-ai-editor-error'});
-  const tI=ip('number','timeoutMs',{min:'1000',max:'120000',step:'500'},S(dr.timeoutMs),(v)=>{dr.timeoutMs=+v||15000;syD();});
+  const tI=ip('number','timeoutMs',{min:'1000',max:'120000',step:'500'},S(dr.timeoutMs),(v)=>{dr.timeoutMs=+v||60000;syD();});
   const pxC=E('input','','',{type:'checkbox','data-dock-field':'useProxy',checked:dr.useProxy,onChange:()=>{dr.useProxy=!!pxC.checked;syD();}});
-  const snap=()=>{const nm=sz(nI.value),ur=nu(uI.value),md=sz(mI.value),ky=sz(kI.value);nI.value=dr.name=nm;uI.value=dr.baseUrl=ur;mI.value=dr.defaultModel=md;dr.apiKey=ky;const x={protocol:pS.value||'openai-compat',name:nm,baseUrl:ur,defaultModel:md,timeoutMs:+tI.value||15000,useProxy:!!pxC.checked,allowInsecureHttp:isNLH(ur)?!!htC.checked:false};if(ed)x.id=ex.id;if(ky||!ed)x.apiKey=ky;return x;};
+  const snap=()=>{const nm=sz(nI.value),ur=nu(uI.value),md=sz(mI.value),ky=sz(kI.value);nI.value=dr.name=nm;uI.value=dr.baseUrl=ur;mI.value=dr.defaultModel=md;dr.apiKey=ky;const x={protocol:pS.value||'openai-compat',name:nm,baseUrl:ur,defaultModel:md,timeoutMs:+tI.value||60000,useProxy:!!pxC.checked,allowInsecureHttp:isNLH(ur)?!!htC.checked:false};if(ed)x.id=ex.id;if(ky||!ed)x.apiKey=ky;return x;};
   const fEr=(e,m)=>{const er=e||{code:EN},ry=()=>void doF();pEr(eH,er,m===2?doS:ry);if(m===1)sEr(c,er,{onRetry:ry});};
   const mkSig=(pr,ur,ky)=>{const ks=ky?kHash(ky):((ed&&ex?.hasApiKey&&ori(ur)&&ori(ur)===ori(bs.baseUrl))?'kept':'');return`${pr||'openai-compat'}|${ur}|${ks}`;};
   const doF=async(fo)=>{

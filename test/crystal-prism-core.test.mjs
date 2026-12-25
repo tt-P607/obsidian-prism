@@ -626,3 +626,20 @@ test('crystal-prism-core observes layout containers for horizontal translation (
     globalThis.ResizeObserver = prevRo;
   }
 });
+
+test('Issue #369: Orchestrator slider initial mount invokes _syP() on tunable mount and sizes .ces-knob to 26px', () => {
+  const fs = require('node:fs');
+  const upstreamSrc = fs.readFileSync(new URL('../vendor/effort-slider/upstream-client.js', import.meta.url), 'utf8');
+  const cssSrc = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+
+  assert.match(
+    upstreamSrc,
+    /if\s*\(\(didMount \|\| !wasOt\) && activeSection && panel\.getAttribute\(_A_OT\) === "true"\)\s*_syP\(\);/,
+    'scan() must invoke _syP() when mounting or entering data-ces-orch-tunable="true" so crystal styling applies immediately'
+  );
+  assert.match(
+    cssSrc,
+    /\.ces-ag-effort-row\[data-ag-orch-p\][^\n]*& \.ces-knob\{z-index:5;width:26px!important;height:26px!important;margin:-13px 0 0 -13px!important;/,
+    'Orchestrator .ces-knob must be 26px x 26px with -13px centering margin inside the 28px track'
+  );
+});

@@ -22,15 +22,16 @@ function readOriginalMediaMinified(rootDir) {
   }
 }
 
-function buildOriginalMediaInjectSource(rootDir, config) {
+function buildOriginalMediaInjectSource(rootDir, config, { armHold = false } = {}) {
   if (config?.originalMediaPaths !== true) return '';
   const min = readOriginalMediaMinified(rootDir);
   if (!min) return '';
-  return `try{(()=>{const module=undefined;${min};(typeof window!=='undefined'&&window.__agPrismOriginalMediaPaths||globalThis.__agPrismOriginalMediaPaths)?.sync?.(true,typeof window!=='undefined'?window:globalThis);})();}catch{}`;
+  const holdCall = armHold ? 'm?.armBootHold?.();' : '';
+  return `try{(()=>{const module=undefined;${min};const w=typeof window!=='undefined'?window:globalThis,m=w.__agPrismOriginalMediaPaths||globalThis.__agPrismOriginalMediaPaths;m?.sync?.(true,w);${holdCall}})();}catch{}`;
 }
 
 function wrapOriginalMediaInject(rootDir, config, expr) {
-  const prefix = buildOriginalMediaInjectSource(rootDir, config);
+  const prefix = buildOriginalMediaInjectSource(rootDir, config, { armHold: true });
   return prefix ? `${prefix}\n${expr}` : expr;
 }
 

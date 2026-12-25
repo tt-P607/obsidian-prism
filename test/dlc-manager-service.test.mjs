@@ -26,6 +26,7 @@ import {
   uninstallPack,
 } from '../src/daemon/dlc-manager-service.mjs';
 import { DLC_PARADIGM_REGISTRY } from '../src/dlc/dlc-paradigm.mjs';
+import { DEFAULT_DLC_MANIFEST_TIMEOUT_MS, DEFAULT_DLC_ZIP_TIMEOUT_MS, safeTrustedFetch } from '../src/dlc/dlc-zip.mjs';
 import { PERIODIC_3D_TRUSTED_FILES, isTrustedFileDigest } from '../src/config/dlc-trust-roots.cjs';
 import { execFileSync } from 'node:child_process';
 import {
@@ -204,7 +205,7 @@ test('DLC_MANIFEST_URL constant & getThemeManifest builtin classic + installed t
     const loaded = getThemeManifest('aurora-glass', { baseDir: tmpBase });
     assert.equal(loaded.id, 'aurora-glass');
     assert.equal(loaded.builtin, false);
-    assert.deepEqual(loaded.capabilities, themeManifest.capabilities);
+    assert.deepEqual(loaded.capabilities, { ...themeManifest.capabilities, supportsWallpaper: false, supportsMascot: false });
   } finally {
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
@@ -1081,7 +1082,16 @@ test('periodic-keyboard-3d manifest embeds GPL-3.0 + RMvdesi/prism-periodic-cons
     releaseYml.indexOf('Build unsigned obsidian-prism-wgc-bridge.exe')
   );
   assert.equal(/if:\s*\$\{\{\s*vars\.SIGNPATH_ENABLED\s*==\s*'true'\s*\}\}/.test(preflightBlock), false, 'SignPath Preflight must not be gated off when SIGNPATH_ENABLED is unset');
-  assert.ok(preflightBlock.includes("$enabled -ne 'true'") && preflightBlock.includes('if ($isStable)'), 'SignPath Preflight must enforce SIGNPATH_ENABLED == true on stable tags');
+  assert.ok(
+    preflightBlock.includes("$enabled -ne 'true'") &&
+      preflightBlock.includes("$enabled -eq 'false'") &&
+      preflightBlock.includes('if ($isStable)') &&
+      preflightBlock.includes("eq 'test-signing'"),
+    'SignPath Preflight must fail closed on unset/invalid SIGNPATH_ENABLED or test-signing while permitting explicit SIGNPATH_ENABLED=false'
+  );
+  const wgcTrustIdx = releaseYml.indexOf('id: wgc-trust');
+  const wgcTrustBlock = releaseYml.slice(wgcTrustIdx - 80, wgcTrustIdx + 120);
+  assert.equal(/if:\s*\$\{\{\s*vars\.SIGNPATH_ENABLED\s*==\s*'true'\s*\}\}/.test(wgcTrustBlock), false, 'wgc-trust registration must run for both signed and explicit-unsigned release builds');
 });
 
 test('PERIODIC_3D_TRUSTED_FILES supports multi-version SHA-256 whitelist and rejects tampered digests', () => {
@@ -1102,4 +1112,142 @@ test('PERIODIC_3D_TRUSTED_FILES supports multi-version SHA-256 whitelist and rej
   assert.equal(isTrustedFileDigest({ 'single.js': V110_HASH }, 'single.js', V110_HASH), true);
   assert.equal(isTrustedFileDigest({ 'single.js': V110_HASH }, 'single.js', TAMPERED_HASH), false);
   assert.equal(isTrustedFileDigest(PERIODIC_3D_TRUSTED_FILES, 'unknown.js', V110_HASH), false);
+});
+
+test('WGC_TRUSTED_EXE_SHA256 includes v1.0.9 & v1.1.0-beta.1 hashes and Ed25519-signed engine ZIP imports offline cleanly', () => {
+  const roots = require(path.join(ROOT_DIR, 'src', 'config', 'dlc-trust-roots.cjs'));
+  assert.ok(roots.WGC_TRUSTED_EXE_SHA256.includes('ba0478d57f006d7b952922b9a8028631559fe77f0d2964351c320a611484f4f1'));
+  assert.ok(roots.WGC_TRUSTED_EXE_SHA256.includes('c8a521524ca133e594a8a18229afb2fb0ad3b86ad54fc16ecace802b9bc5ab65'));
+  assert.deepEqual([...roots.DLC_OFFICIAL_ED25519_PUBKEYS], ['x2uDORYuzN7hb7bS//VtS+WtpKSlcTgEPGPeaOZAojE=']);
+
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const spki = publicKey.export({ format: 'der', type: 'spki' });
+  const pubB64 = spki.subarray(spki.length - 32).toString('base64');
+  const privPem = privateKey.export({ format: 'pem', type: 'pkcs8' });
+
+  const root = makeTempDir('prism-dlc-ed25519-svc-');
+  try {
+    const exePath = path.join(root, 'obsidian-prism-wgc-bridge.exe');
+    const exeBytes = Buffer.from('MZ-SERVICE-ED25519-OFFLINE-TEST');
+    fs.writeFileSync(exePath, exeBytes);
+
+    const built = buildWallpaperSceneEngineZip({
+      exePath,
+      rootDir: ROOT_DIR,
+      outDir: path.join(root, 'out'),
+      ed25519PrivateKey: privPem,
+      ed25519PublicKeys: [pubB64],
+    });
+    assert.equal(built.ok, true);
+
+    const dlcDir = path.join(root, 'dlc');
+    const svc = createDlcManagerService({ dlcDir, platform: 'win32', arch: 'x64', trustedEd25519Pubkeys: [pubB64] });
+    const imp = svc.importOfflineZip(built.zipPath);
+    assert.equal(imp.ok, true, imp.error);
+    const verified = svc.verifyDlcPackage('wallpaper-scene-engine');
+    assert.equal(verified.ok, true, verified.error);
+    assert.equal(verified.manifest.integrity.sigAlg, 'ed25519');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Stable signed builds validate each native binary before use and share one signing decision', () => {
+  const workflow = fs.readFileSync(path.join(ROOT_DIR, '.github/workflows/release.yml'), 'utf8');
+  const steps = workflow.split(/^      - /m);
+  const preflight = steps.find(step => step.includes('[SignPath Preflight]'));
+  assert.match(preflight, /id: signing/);
+  assert.ok(preflight.includes('enabled=$decision'));
+  assert.doesNotMatch(workflow, /if: .*vars\.SIGNPATH_ENABLED/);
+  for (const step of steps.filter(s => s.includes('signpath/github-action-submit-signing-request'))) {
+    assert.ok(step.includes("steps.signing.outputs.enabled == 'true'"));
+  }
+  for (const [file, consumer] of [
+    ['signed-wgc-bridge/obsidian-prism-wgc-bridge.exe', 'id: wgc-trust'],
+    ['signed-watcher/obsidian-prism-watcher.exe', '--prebuilt-watcher'],
+    ['obsidian-prism-installer.exe', 'name: windows-installer'],
+  ]) {
+    const check = steps.findIndex(s => s.includes("Get-AuthenticodeSignature -LiteralPath 'dist/" + file + "'"));
+    assert.ok(check > 0 && check < steps.findIndex(s => s.includes(consumer)), file);
+    assert.ok(steps[check].includes("steps.signing.outputs.enabled == 'true' && !contains(github.ref_name, '-')"));
+    assert.ok(steps[check].includes("$signature.Status -ne 'Valid'") && steps[check].includes('throw '));
+  }
+});
+
+test('DLC timeouts & in-flight deduplication: 6s catalog fallback, 90s ZIP default, combined AbortSignal, and shared theme-borealis download', async () => {
+  assert.equal(DEFAULT_DLC_MANIFEST_TIMEOUT_MS, 6_000);
+  assert.equal(DEFAULT_DLC_ZIP_TIMEOUT_MS, 90_000);
+  const br = BUILTIN_DLC_CATALOG.find((p) => p.id === 'theme-borealis');
+  assert.ok(br && br.version === '0.1.0-beta.1', 'BUILTIN_DLC_CATALOG must include theme-borealis 0.1.0-beta.1');
+
+  // Node 22's AbortSignal.timeout() is unref'd; keep the loop alive until abort fires in mock fetches.
+  const hangUntilAbort = (_url, init) => new Promise((_, reject) => {
+    const keepAlive = setTimeout(() => reject(new Error('timeout_did_not_abort')), 5_000);
+    init.signal?.addEventListener('abort', () => {
+      clearTimeout(keepAlive);
+      reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+    }, { once: true });
+  });
+
+  // safeTrustedFetch must honor timeoutMs even when caller supplies a non-aborting AbortSignal
+  const callerAc = new AbortController();
+  await assert.rejects(
+    () => safeTrustedFetch('https://rmvdesi.github.io/obsidian-prism/dlc/manifest.json', {
+      signal: callerAc.signal,
+      timeoutMs: 500,
+      skipDnsLookup: true,
+      fetchFn: hangUntilAbort,
+    }),
+    /aborted/i
+  );
+
+  // getDlcState falls back cleanly to offline BUILTIN_DLC_CATALOG including theme-borealis when catalog stalls
+  const root = makeTempDir('prism-dlc-timeout-');
+  try {
+    const dlcDir = path.join(root, 'dlc');
+    const st = await getDlcState({
+      dlcDir,
+      showDownloadableContent: true,
+      manifestTimeoutMs: 500,
+      skipDnsLookup: true,
+      fetchFn: hangUntilAbort,
+    });
+    assert.equal(st.ok, true);
+    assert.equal(st.offline, true);
+    assert.equal(st.remoteFetched, false);
+    assert.ok(st.packs.some((p) => p.id === 'theme-borealis'));
+
+    // Concurrent installRemotePack('theme-borealis') calls share a single in-flight fetch
+    let fetchCalls = 0;
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const fakeMeta = {
+      id: 'theme-borealis',
+      kind: 'theme',
+      version: '0.1.0-beta.1',
+      url: 'https://github.com/RMvdesi/prism-borealis-console/releases/download/v0.1.0-beta.1/theme-borealis-v0.1.0-beta.1.zip',
+      sha256: 'a'.repeat(64),
+      sizeBytes: 4,
+    };
+    const opts = {
+      dlcDir,
+      packMeta: fakeMeta,
+      skipDnsLookup: true,
+      fetchFn: async () => {
+        fetchCalls += 1;
+        await gate;
+        return new Response(Buffer.from('fail'), { status: 200, headers: { 'Content-Length': '4' } });
+      },
+    };
+    const p1 = installRemotePack('theme-borealis', opts);
+    const p2 = installRemotePack('theme-borealis', opts);
+    await new Promise((r) => setTimeout(r, 20));
+    release();
+    const [r1, r2] = await Promise.all([p1, p2]);
+    assert.equal(fetchCalls, 1, 'concurrent installRemotePack must reuse one in-flight download');
+    assert.equal(r1.error, 'sha256_mismatch');
+    assert.equal(r2.error, 'sha256_mismatch');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

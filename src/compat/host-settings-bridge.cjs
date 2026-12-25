@@ -13,7 +13,7 @@
       (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`
     );
 
-  const CANONICAL_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']);
+  const CANONICAL_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
   const IGNORED_ANCESTOR_SELECTORS = Object.freeze([
     '#ag-cs-settings-sec', '#ag-prism-periodic-picker-root', '.ag-cs-home-panel',
     '.ag-prism-thought-overlay', '[data-ag-prism-ui]', '[data-testid="step-plan"]',
@@ -29,6 +29,8 @@
     fr: Object.freeze(['afficher la réflexion', 'mode réflexion', 'processus de réflexion']),
     de: Object.freeze(['denken anzeigen', 'denkmodus', 'denkprozess']),
     tr: Object.freeze(['düşünmeyi göster', 'düşünme modunu etkinleştir', 'düşünme modu', 'düşünme süreci']),
+    vi: Object.freeze(['hiện suy luận', 'hiển thị suy luận', 'bật chế độ suy luận', 'chế độ suy luận', 'quá trình suy luận']),
+    'pt-BR': Object.freeze(['mostrar pensamento', 'ativar modo de pensamento', 'modo de pensamento', 'processo de pensamento']),
   });
 
   const OPEN_SETTINGS_KEYWORDS = Object.freeze({
@@ -41,8 +43,15 @@
     fr: Object.freeze(['ouvrir les paramètres', 'paramètres']),
     de: Object.freeze(['einstellungen öffnen', 'einstellungen']),
     tr: Object.freeze(['ayarları aç', 'ayarlar menüsünü aç', 'ayarlar']),
+    vi: Object.freeze(['mở cài đặt', 'mở menu cài đặt', 'cài đặt']),
+    'pt-BR': Object.freeze(['abrir configurações', 'abrir menu de configurações', 'configurações']),
   });
 
+  const APPEARANCE_NAV_KEYWORDS = Object.freeze({
+    'zh-CN': Object.freeze(['外观']), 'zh-TW': Object.freeze(['外觀']), en: Object.freeze(['appearance']), ja: Object.freeze(['外観']),
+    ko: Object.freeze(['외관', '모양']), es: Object.freeze(['apariencia']), fr: Object.freeze(['apparence']),
+    de: Object.freeze(['darstellung', 'erscheinungsbild']), tr: Object.freeze(['görünüm']), vi: Object.freeze(['giao diện']), 'pt-BR': Object.freeze(['aparência']),
+  });
   const HOST_SETTINGS_BRIDGE_SPEC = Object.freeze({
     version: 1,
     locales: CANONICAL_LOCALES,
@@ -73,16 +82,15 @@
     appearanceNav: Object.freeze({
       id: 'appearanceNav', tier: 'advisory', scope: 'settings-dialog',
       selectors: Object.freeze([
-        '[data-testid="settings-nav-item-Appearance"]',
-        '[role="dialog"] [data-testid*="appearance" i]',
-        '[role="dialog"] button[aria-label*="appearance" i]',
+        '[data-testid="settings-nav-item-Appearance"]', '[role="dialog"] [data-testid*="appearance" i]', '[role="dialog"] button[aria-label*="appearance" i]',
       ]),
       dialogSelector: '[role="dialog"]',
+      labelKeywords: APPEARANCE_NAV_KEYWORDS,
     }),
   });
-
   const ALL_THINKING_TERMS = Object.freeze(Object.values(SHOW_THINKING_KEYWORDS).flat().map((s) => s.toLowerCase()));
   const ALL_SETTINGS_TERMS = new Set(Object.values(OPEN_SETTINGS_KEYWORDS).flat().map((s) => s.toLowerCase()));
+  const ALL_APPEARANCE_TERMS = new Set(Object.values(APPEARANCE_NAV_KEYWORDS).flat().map((s) => s.toLowerCase()));
 
   function safeAttr(el, name) {
     if (!el) return null;
@@ -296,15 +304,12 @@
 
   function buildOpenAppearanceSettingsExpression() {
     const specJson = serializeJsonForEval({
-      ignored: IGNORED_ANCESTOR_SELECTORS,
-      settingsSelectors: HOST_SETTINGS_BRIDGE_SPEC.openNativeSettings.selectors,
-      iconSelectors: HOST_SETTINGS_BRIDGE_SPEC.openNativeSettings.iconSelectors,
-      triggerSelector: HOST_SETTINGS_BRIDGE_SPEC.openNativeSettings.triggerSelector,
-      settingsTerms: [...ALL_SETTINGS_TERMS],
-      dialogSelector: HOST_SETTINGS_BRIDGE_SPEC.appearanceNav.dialogSelector,
-      appearanceSelectors: HOST_SETTINGS_BRIDGE_SPEC.appearanceNav.selectors,
+      ignored: IGNORED_ANCESTOR_SELECTORS, settingsSelectors: HOST_SETTINGS_BRIDGE_SPEC.openNativeSettings.selectors,
+      iconSelectors: HOST_SETTINGS_BRIDGE_SPEC.openNativeSettings.iconSelectors, triggerSelector: HOST_SETTINGS_BRIDGE_SPEC.openNativeSettings.triggerSelector,
+      settingsTerms: [...ALL_SETTINGS_TERMS], dialogSelector: HOST_SETTINGS_BRIDGE_SPEC.appearanceNav.dialogSelector,
+      appearanceSelectors: HOST_SETTINGS_BRIDGE_SPEC.appearanceNav.selectors, appearanceTerms: [...ALL_APPEARANCE_TERMS],
     });
-    return `(async () => { const c = ${specJson}, qsa = (s, r = document) => { try { return Array.from(r.querySelectorAll(s)); } catch { return []; } }, ign = (e) => c.ignored.some((s) => { try { return Boolean(e.closest?.(s)); } catch { return false; } }), vis = (e) => !(!e || e.hidden || e.disabled || e.getAttribute?.('aria-hidden') === 'true' || e.getAttribute?.('aria-disabled') === 'true'); const findApp = () => { if (!qsa(c.dialogSelector).some((d) => !ign(d) && vis(d))) return null; for (const s of c.appearanceSelectors) { const h = qsa(s).find((n) => !ign(n) && vis(n) && typeof n.click === 'function'); if (h) return { el: h, selector: s }; } return null; }; const openNative = () => { const b = window.__agPrismHostSettingsBridge || globalThis.__agPrismHostSettingsBridge; if (b && typeof b.openNativeSettings === 'function') return b.openNativeSettings(document); for (const s of c.settingsSelectors) { const h = qsa(s).find((n) => !ign(n) && vis(n) && typeof n.click === 'function'); if (h) { h.click(); return { ok: true, method: 'selector', selector: s }; } } const ts = new Set(c.settingsTerms); for (const e of qsa(c.triggerSelector)) { if (ign(e) || !vis(e) || typeof e.click !== 'function') continue; const ic = c.iconSelectors.find((s) => { try { return Boolean(e.querySelector?.(s)); } catch { return false; } }); if (ic) { e.click(); return { ok: true, method: 'icon', selector: ic }; } if ([e.getAttribute?.('aria-label'), e.getAttribute?.('title'), e.textContent].some((x) => ts.has(String(x || '').replace(/\\s+/g, ' ').trim().toLowerCase()))) { e.click(); return { ok: true, method: 'semantic-label', selector: 'semantic:openNativeSettings' }; } } return { ok: false, reason: 'trigger_missing' }; }; const existing = findApp(); if (existing) { existing.el.click(); return { ok: true, navigated: true, tab: 'Appearance', selector: existing.selector }; } const opened = openNative(); if (!opened || !opened.ok) { const r = opened?.reason || 'trigger_missing'; return { ok: false, navigated: false, openedSettings: false, status: r, reason: r, fallbackToNative: true }; } const deadline = Date.now() + 1200; while (Date.now() <= deadline) { const hit = findApp(); if (hit) { hit.el.click(); return { ok: true, navigated: true, tab: 'Appearance', selector: hit.selector }; } await new Promise((r) => setTimeout(r, 40)); } return { ok: false, navigated: false, openedSettings: true, status: 'appearance_nav_missing', reason: 'appearance_nav_missing', fallbackToNative: true }; })()`;
+    return `(async () => { const c = ${specJson}, qsa = (s, r = document) => { try { return Array.from(r.querySelectorAll(s)); } catch { return []; } }, ign = (e) => c.ignored.some((s) => { try { return Boolean(e.closest?.(s)); } catch { return false; } }), vis = (e) => !(!e || e.hidden || e.disabled || e.getAttribute?.('aria-hidden') === 'true' || e.getAttribute?.('aria-disabled') === 'true'), inEl = (n, r) => { for (let p = n; p; p = p.parentElement || p.parent) if (p === r) return true; return false; }; const findApp = () => { const dlgs = qsa(c.dialogSelector).filter((d) => !ign(d) && vis(d)); if (!dlgs.length) return null; for (const s of c.appearanceSelectors) { const h = qsa(s).find((n) => !ign(n) && vis(n) && typeof n.click === 'function'); if (h) return { el: h, selector: s }; } const ats = new Set(c.appearanceTerms || []); for (const d of dlgs) { const btns = typeof d.querySelectorAll === 'function' ? qsa('button,[role="tab"],[role="menuitem"]', d) : qsa('button,[role="tab"],[role="menuitem"]').filter((n) => inEl(n, d)); for (const b of btns) { if (ign(b) || !vis(b) || typeof b.click !== 'function') continue; if ([b.getAttribute?.('aria-label'), b.getAttribute?.('title'), b.textContent].some((x) => { const t = String(x || '').replace(/\\s+/g, ' ').trim().toLowerCase(); return t && t.length <= 40 && ats.has(t); })) return { el: b, selector: 'semantic:appearanceNav' }; } } return null; }; const openNative = () => { const b = window.__agPrismHostSettingsBridge || globalThis.__agPrismHostSettingsBridge; if (b && typeof b.openNativeSettings === 'function') return b.openNativeSettings(document); for (const s of c.settingsSelectors) { const h = qsa(s).find((n) => !ign(n) && vis(n) && typeof n.click === 'function'); if (h) { h.click(); return { ok: true, method: 'selector', selector: s }; } } const ts = new Set(c.settingsTerms); for (const e of qsa(c.triggerSelector)) { if (ign(e) || !vis(e) || typeof e.click !== 'function') continue; const ic = c.iconSelectors.find((s) => { try { return Boolean(e.querySelector?.(s)); } catch { return false; } }); if (ic) { e.click(); return { ok: true, method: 'icon', selector: ic }; } if ([e.getAttribute?.('aria-label'), e.getAttribute?.('title'), e.textContent].some((x) => ts.has(String(x || '').replace(/\\s+/g, ' ').trim().toLowerCase()))) { e.click(); return { ok: true, method: 'semantic-label', selector: 'semantic:openNativeSettings' }; } } return { ok: false, reason: 'trigger_missing' }; }; const existing = findApp(); if (existing) { existing.el.click(); return { ok: true, navigated: true, tab: 'Appearance', selector: existing.selector }; } const opened = openNative(); if (!opened || !opened.ok) { const r = opened?.reason || 'trigger_missing'; return { ok: false, navigated: false, openedSettings: false, status: r, reason: r, fallbackToNative: true }; } const deadline = Date.now() + 1200; while (Date.now() <= deadline) { const hit = findApp(); if (hit) { hit.el.click(); return { ok: true, navigated: true, tab: 'Appearance', selector: hit.selector }; } await new Promise((r) => setTimeout(r, 40)); } return { ok: false, navigated: false, openedSettings: true, status: 'appearance_nav_missing', reason: 'appearance_nav_missing', fallbackToNative: true }; })()`;
   }
 
   return Object.freeze({ HOST_SETTINGS_BRIDGE_SPEC, detectShowThinking, toggleShowThinking, openNativeSettings, evaluateSettingsBridgeInDoc, buildLiveBridgeProbeExpression, buildOpenAppearanceSettingsExpression });

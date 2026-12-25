@@ -4,12 +4,13 @@
 const CONTRACT_TIERS = Object.freeze({ CRITICAL: 'critical', MAJOR: 'major', OPTIONAL: 'optional' });
 const PROBE_STATUSES = Object.freeze({ OK: 'OK', FALLBACK_ONLY: 'FALLBACK_ONLY', BROKEN_CRITICAL: 'BROKEN_CRITICAL' });
 
-const mkContract = (id, tier, scope, sinceHostVersion, affectedModules, primary, fallback, structural) =>
+const mkContract = (id, tier, scope, sinceHostVersion, affectedModules, primary, fallback, structural, deferOn) =>
   Object.freeze({
     id,
     tier,
     scope,
     sinceHostVersion,
+    ...(deferOn && { deferOn }),
     affectedModules: Object.freeze(affectedModules),
     primary: Object.freeze({ selector: primary[0], description: primary[1] }),
     fallback: Object.freeze({ selector: fallback[0], description: fallback[1] }),
@@ -49,8 +50,8 @@ const HOST_SELECTOR_CONTRACTS = Object.freeze([
   mkContract(
     'composerFooter', 'major', 'conversation', '2.33.0',
     ['style.css', 'ui-runtime.js', 'vendor/effort-slider/slider-coexist.js'],
-    ['.agy-composer-footer, [data-testid="composer-footer"], [data-testid="agent-input-footer"]', '输入编排器底部操作栏稳定锚点（2.37.0 改用语义类 .agy-composer-footer，保留 2.35/2.36 testid 兼容）'],
-    ['[data-testid="input-box-bottom-toolbar"], [data-testid="agent-input-box"] footer', '输入底栏工具条或 footer 子节点语义兜底'],
+    ['.agy-composer-footer', '输入编排器底部操作栏稳定锚点（2.37.0 起采用语义类 .agy-composer-footer）'],
+    ['[data-testid="input-box-bottom-toolbar"], [data-testid="agent-input-box"] footer, [data-testid="composer-footer"], [data-testid="agent-input-footer"]', '输入底栏工具条、footer 子节点及已降级的 2.35/2.36 testid 语义兜底'],
     ['[data-testid="agent-input-box"] > div:last-child', '输入框末位子容器结构兜底']
   ),
   mkContract(
@@ -75,11 +76,12 @@ const HOST_SELECTOR_CONTRACTS = Object.freeze([
     ['[data-testid="conversation-view"] .overflow-y-auto', 'Tailwind 纵滚类结构兜底']
   ),
   mkContract(
-    'overviewPanelHost', 'major', 'shell', '2.34.0',
+    'overviewPanelHost', 'major', 'conversation', '2.34.0',
     ['style.css', 'ui-runtime.js', 'vendor/omni-viewer/omni-client.js'],
     ['[data-testid="overview-panel-host"], [data-testid="overview-panel"]', '右侧概览/辅助宿主面板锚点'],
     ['[data-testid="aux-pane-split"], [data-testid="overview-panel-host-sibling"]', '辅助分屏或兄弟容器锚点'],
-    ['.agy-shell aside:last-of-type', '外壳尾部侧栏结构兜底']
+    ['.agy-shell aside:last-of-type', '外壳尾部侧栏结构兜底'],
+    '.agy-home' // 2.43 keeps aux-pane-split mounted on home without an overview panel.
   ),
   mkContract(
     'chatBackdropChain', 'critical', 'shell', '2.33.0',
@@ -91,15 +93,15 @@ const HOST_SELECTOR_CONTRACTS = Object.freeze([
   mkContract(
     'stepPlan', 'optional', 'overlay', '2.34.0',
     ['style.css', 'ui-runtime.js', 'vendor/thought-translator/thought-client.js'],
-    ['[data-testid="step-plan-chip"], [data-testid="thinking-collapsible-trigger"], [data-testid="tool-group-collapsible"], [data-testid="worked-for-collapsible"], [data-testid="step-plan"], [data-testid="agent-plan-card"]', '任务计划/思维步骤与折叠工具卡片稳定锚点（含 2.37.0 主干与 2.35/2.36 兼容）'],
-    ['[data-testid*="thought"], [data-testid*="plan-step"]', '思考/步骤属性模糊语义兜底'],
+    ['[data-testid="step-plan-chip"], [data-testid="thinking-collapsible-trigger"], [data-testid="tool-group-collapsible"], [data-testid="worked-for-collapsible"]', '任务计划/思维步骤与折叠工具卡片稳定锚点（2.37.0+ 主干）'],
+    ['[data-testid="step-plan"], [data-testid="agent-plan-card"], [data-testid*="thought"], [data-testid*="plan-step"]', '已降级的 2.35/2.36 testid 与思考/步骤属性模糊语义兜底'],
     ['[data-testid="conversation-view"] details', '折叠详情结构标签兜底']
   ),
   mkContract(
     'sideQuestionButton', 'optional', 'overlay', '2.35.0',
     ['context-menu-btw.js', 'ui-runtime.js'],
-    ['[data-testid="side-question-toolbar-button"], [data-testid="side-question-button"], [data-testid="btw-button"]', '侧边追问 (/btw) 原生触发按钮锚点（2.38.0 空闲态按需隐藏，仅运行态/侧边追问态挂出，保留 2.35~2.37 兼容）'],
-    ['button[aria-label*="side question" i], button[aria-label*="/btw" i]', '侧边追问 ARIA 标签语义兜底'],
+    ['[data-testid="side-question-toolbar-button"]', '侧边追问 (/btw) 原生触发按钮锚点（2.38.0 空闲态按需隐藏，仅运行态/侧边追问态挂出）'],
+    ['[data-testid="side-question-button"], [data-testid="btw-button"], button[aria-label*="side question" i]:not([data-testid="model-selector-trigger"]), button[aria-label*="/btw" i]:not([data-testid="model-selector-trigger"])', '已降级的 2.35/2.36 testid 与侧边追问 ARIA 标签语义兜底（排除 2.41+ 模型选择器 aria-label 中提及 /btw 的误匹配）'],
     ['.agy-composer-footer button[title*="btw" i], [data-testid="composer-footer"] button[title*="btw" i]', '底栏 title 模糊结构兜底']
   ),
   mkContract(
@@ -149,8 +151,9 @@ function evaluateSelectorsInDoc(doc, opts = {}) {
   for (let i = 0; i < contracts.length; i++) {
     const c = contracts[i];
     const pNodes = safeQueryAll(doc, c.primary?.selector);
-    const fNodes = pNodes.length ? [] : safeQueryAll(doc, c.fallback?.selector);
-    const sNodes = pNodes.length || fNodes.length ? [] : safeQueryAll(doc, c.structural?.selector);
+    const defer = !pNodes.length && c.deferOn && safeQueryAll(doc, c.deferOn).length;
+    const fNodes = pNodes.length || defer ? [] : safeQueryAll(doc, c.fallback?.selector);
+    const sNodes = pNodes.length || defer || fNodes.length ? [] : safeQueryAll(doc, c.structural?.selector);
 
     let matchedLayer = 'none', matchedNodes = [], status = 'MISSING', fragile = false, matchedSelector = '';
     if (pNodes.length > 0) {
@@ -162,7 +165,7 @@ function evaluateSelectorsInDoc(doc, opts = {}) {
       matchedLayer = 'structural'; matchedNodes = sNodes; status = 'FALLBACK_ONLY'; fragile = c.structural?.fragile !== false;
       matchedSelector = c.structural.selector; structural += 1;
       if (c.tier === 'critical' || c.tier === 'major') degradedCore += 1;
-    } else if (snapshotShellOnly && c.scope !== 'shell') {
+    } else if (defer || (snapshotShellOnly && c.scope !== 'shell')) {
       status = 'DEFERRED_DYNAMIC'; deferred += 1;
     } else {
       status = c.tier === 'critical' ? 'BROKEN_CRITICAL' : 'MISSING'; missing += 1;
@@ -197,7 +200,7 @@ function buildLiveProbeExpression(contracts = HOST_SELECTOR_CONTRACTS, opts = {}
     contracts.map((c) => ({
       id: c.id, tier: c.tier, scope: c.scope || 'shell', sinceHostVersion: c.sinceHostVersion,
       affectedModules: c.affectedModules, primary: c.primary.selector, fallback: c.fallback.selector,
-      structural: c.structural.selector, structuralFragile: c.structural.fragile !== false,
+      deferOn: c.deferOn, structural: c.structural.selector, structuralFragile: c.structural.fragile !== false,
     }))
   );
   const shellOnlyFlag = opts.snapshotShellOnly === true ? 'true' : 'false';
@@ -219,12 +222,13 @@ function buildLiveProbeExpression(contracts = HOST_SELECTOR_CONTRACTS, opts = {}
   };
   let primary = 0, fallback = 0, structural = 0, missing = 0, deferred = 0, brokenCritical = 0, degradedCore = 0;
   const results = contracts.map((c) => {
-    const p = qsa(c.primary), f = p.length ? [] : qsa(c.fallback), s = p.length || f.length ? [] : qsa(c.structural);
+    const p = qsa(c.primary), defer = !p.length && c.deferOn && qsa(c.deferOn).length;
+    const f = p.length || defer ? [] : qsa(c.fallback), s = p.length || defer || f.length ? [] : qsa(c.structural);
     let matchedLayer = 'none', nodes = [], status = 'MISSING', fragile = false, matchedSelector = '';
     if (p.length) { matchedLayer = 'primary'; nodes = p; status = 'OK'; matchedSelector = c.primary; primary += 1; }
     else if (f.length) { matchedLayer = 'fallback'; nodes = f; status = 'FALLBACK_ONLY'; matchedSelector = c.fallback; fallback += 1; if (c.tier === 'critical' || c.tier === 'major') degradedCore += 1; }
     else if (s.length) { matchedLayer = 'structural'; nodes = s; status = 'FALLBACK_ONLY'; fragile = c.structuralFragile; matchedSelector = c.structural; structural += 1; if (c.tier === 'critical' || c.tier === 'major') degradedCore += 1; }
-    else if (shellOnly && c.scope !== 'shell') { status = 'DEFERRED_DYNAMIC'; deferred += 1; }
+    else if (defer || (shellOnly && c.scope !== 'shell')) { status = 'DEFERRED_DYNAMIC'; deferred += 1; }
     else { status = c.tier === 'critical' ? 'BROKEN_CRITICAL' : 'MISSING'; missing += 1; if (c.tier === 'critical') brokenCritical += 1; }
     const g = geom(nodes);
     return { id: c.id, tier: c.tier, scope: c.scope, status, matchedLayer, fragile, count: nodes.length, visibleCount: g.visibleCount, sampleRect: g.sampleRect, sinceHostVersion: c.sinceHostVersion, affectedModules: c.affectedModules, matchedSelector };
@@ -291,7 +295,7 @@ const HOST_INTERACTION_SELECTORS = Object.freeze({
   permissionsSelectorTrigger: '[data-testid="permissions-selector-trigger"]',
   permissionsMenu: '[data-testid="permissions-menu"]',
   permissionsPresetOption: '[data-testid^="permissions-preset-option-"]',
-  permissionsGlobalSettingsOption: '[data-testid="permissions-global-settings-option"]',
+  permissionsGlobalSettingsOption: '[data-testid="permissions-use-global-settings"], [data-testid="permissions-global-settings-option"]',
   agySheet: '.agy-sheet',
   browserHoleActive: '[data-browser-hole]:not([data-browser-hole="false"])',
   // Ch18 (sidePanelVtabs) 宿主结构与状态指示器选择器收口（@host-compat）
@@ -302,7 +306,7 @@ const HOST_INTERACTION_SELECTORS = Object.freeze({
   splitSized: '[data-split-sized]',
   browserHoleContainer: '[data-has-browser-hole="true"]',
   sidePanelTopClusterButtons: '[data-testid="toggle-aux-sidebar"], [data-testid="toggle-maximize-pane"]',
-  rightClusterFade: '[data-testid="right-cluster-fade"]',
+  rightClusterFade: '[data-testid="pane-titlebar-toolbar"] > div[aria-hidden="true"].right-full, [data-testid="right-cluster-fade"]',
   sidePanelNativeTabs: '.agy-aux-tab, [role="tab"]',
   sidePanelTabTrigger: '[role="tab"], [data-tab-id]',
   auxTabHoverActions: '.agy-hover-actions',
@@ -310,7 +314,7 @@ const HOST_INTERACTION_SELECTORS = Object.freeze({
   sidePanelMobileLayout: '[data-testid="mobile-layout"]',
   auxDrawerPopup: '.aux-drawer-popup',
   auxDrawerBackdrop: '.aux-drawer-backdrop',
-  sideQuestionConversation: '[data-testid="side-question-conversation"]',
+  sideQuestionConversation: '[data-testid="side-question-tab-conversation"], [data-testid="side-question-conversation"]',
   statusLoadingSpinner: '[data-testid="status-loading-spinner"], [data-testid="status-task-running"]',
   inputCancelButton: '[data-testid="input-cancel-button"]',
   tilingFocusedCascade: '[data-tiling-pane][data-focused="true"] [data-cascade-id]',
@@ -329,6 +333,12 @@ const HOST_INTERACTION_SELECTORS = Object.freeze({
   composerContainer: '[data-testid="agent-input-box"], [data-testid="composer-editor"], [data-testid="subagent-tab-composer"], .surface-composer-card, .agy-composer, .surface-composer, #antigravity\\.agentSidePanelInputBox',
   composerInputTargets: '[data-testid="composer-editor"] [contenteditable="true"], [data-testid="composer-editor"] textarea, [data-testid="composer-editor"] input, [data-testid="agent-input-box"] [contenteditable="true"], [data-testid="agent-input-box"] textarea, [data-testid="agent-input-box"] input, [data-testid="subagent-tab-composer"] [contenteditable="true"], [data-testid="subagent-tab-composer"] textarea, [data-testid="subagent-tab-composer"] input, .surface-composer-card [contenteditable="true"], .surface-composer-card textarea, .surface-composer-card input, .agy-composer [contenteditable="true"], .agy-composer textarea, .agy-composer input, .surface-composer [contenteditable="true"], .surface-composer textarea, .surface-composer input, .ProseMirror[contenteditable="true"], #antigravity\\.agentSidePanelInputBox',
   composerSendButtons: '[data-testid="input-send-button"], [data-testid="send-button"], [data-testid="agent-input-box"] button[type="submit"], [data-testid="composer-editor"] button[type="submit"], [data-testid="subagent-tab-composer"] button[type="submit"], .surface-composer-card button[type="submit"], .agy-composer button[type="submit"], .surface-composer button[type="submit"]',
+  // third-party-guard 宿主交互与消息子树隔离契约（@host-compat）
+  nativeFooterRightButtons: '[data-testid="send-button"],[data-testid="input-send-button"],[data-testid="voice-live-pill"],[data-testid="voice-start-button"],[data-tooltip-id="input-send-button-record-tooltip"],[data-testid="input-cancel-button"],[data-testid="stop-button"]',
+  thirdPartyMainAnchors: '.agy-composer-footer,[data-testid="agent-input-box"],[data-testid="home-greeting"],[data-testid="conversation-view"]',
+  externalPluginSubtreeMirrors: '[role="menu"],div[role="dialog"],.ces-ag-effort-row,.agy-overlay,.surface-glass,[data-testid="context-menu-popup"],[data-testid="context-menu-submenu-popup"]',
+  conversationMessageSubtrees: '[data-testid="agent-response"],[data-testid="planner-response-text"],[data-testid="user-message"]',
+  changedFilesCard: '[data-testid="changed-files-card"]',
 });
 
 module.exports = {

@@ -7,6 +7,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createConnection } from 'node:net';
 import { performance } from 'node:perf_hooks';
+import { readDaemonJsonRecords, matchLiveDaemonRecords, isRemoteSshProcess } from './daemon-records.mjs';
 
 const exec = promisify(execFile);
 const languageServer = command => /(?:^|[\/\\])language_server(?:_(?:windows|linux|macos|darwin)(?:_(?:x64|arm|arm64))?)?(?:\.exe)?(?:\s|$)/i.test(command);
@@ -205,7 +206,15 @@ export async function discoverWindowsPorts(pids, { run = exec, expectedPorts = n
       ? preloadedNetstatStdout
       : (await run('netstat.exe', ['-ano', '-p', 'tcp'], { windowsHide: true, timeout: 4000, maxBuffer: 4194304 }).catch(() => ({ stdout: '' }))).stdout;
   const snapshot = netstatSnapshot(stdout);
+  const portOwners = new Map();
+  for (const [ownerPid, ownerPorts] of snapshot.ports) {
+    for (const p of ownerPorts) {
+      if (!portOwners.has(p)) portOwners.set(p, new Set());
+      portOwners.get(p).add(ownerPid);
+    }
+  }
   const ports = new Map([...snapshot.ports].filter(([pid]) => wanted.has(pid)));
+  const probedPorts = new Map();
   const missing = [...wanted].filter(pid => {
     const found = ports.get(pid) || [], expected = preferred.get(pid);
     if (expected !== undefined) return !found.includes(expected);
@@ -219,15 +228,19 @@ export async function discoverWindowsPorts(pids, { run = exec, expectedPorts = n
   for (const pid of missing) {
     if (probed >= 4) break;
     const expected = preferred.get(pid);
-    if (!validPort(expected) || ports.get(pid)?.includes(expected)) continue;
+    const owners = validPort(expected) ? portOwners.get(expected) : null;
+    if (!validPort(expected) || ports.get(pid)?.includes(expected) || (owners && !owners.has(pid))) continue;
     const timeoutMs = Math.min(400, Math.floor(deadline - performance.now()));
     if (timeoutMs <= 0) break;
     probed += 1;
     if (await boundedProbe(probe, expected, timeoutMs)) {
       if (!ports.has(pid)) ports.set(pid, []);
       if (!ports.get(pid).includes(expected)) ports.get(pid).push(expected);
+      if (!probedPorts.has(pid)) probedPorts.set(pid, []);
+      if (!probedPorts.get(pid).includes(expected)) probedPorts.get(pid).push(expected);
     }
   }
+  if (probedPorts.size) ports.probedPorts = probedPorts;
   return ports;
 }
 
@@ -326,7 +339,15 @@ export async function discoverProcesses({ platform = process.platform, run = exe
       candidates.map((row) => row.ProcessId),
       { run, expectedPorts: expMap, probe, preloadedNetstatStdout: netOut || null }
     );
-    return candidates.map((row) => ({ ...row, Ports: ports.get(row.ProcessId) || [], HubPort: extractHubPort(row.CommandLine) }));
+    return candidates.map((row) => {
+      const probed = ports.probedPorts?.get(row.ProcessId) || [];
+      return {
+        ...row,
+        Ports: ports.get(row.ProcessId) || [],
+        ...(probed.length ? { ProbedPorts: probed } : {}),
+        HubPort: extractHubPort(row.CommandLine),
+      };
+    });
   }
 
   if (platform === 'darwin') {
@@ -387,4 +408,57 @@ export async function discoverProcesses({ platform = process.platform, run = exe
   }
 
   return [];
+}
+
+/** Combine local daemon/*.json discovery with live process/port verification cleanly. */
+export async function discoverServers({
+  expectedPorts = [],
+  cdpPort = null,
+  daemonDir = '',
+  homeDir,
+  platform = process.platform,
+  readDaemonRecords = readDaemonJsonRecords,
+  processesFn = discoverProcesses,
+  ...rest
+} = {}) {
+  const daemonRecords = await readDaemonRecords({ daemonDir, ...(homeDir !== undefined ? { homeDir } : {}), platform }).catch(() => []);
+  const daemonPorts = daemonRecords.flatMap(r => [r.httpPort, r.httpsPort]).filter(validPort);
+  const mergedExpected = [...new Set([...expectedPorts, ...daemonPorts].map(Number).filter(validPort))];
+  const processes = await processesFn({ expectedPorts: mergedExpected, cdpPort, platform, ...rest });
+  const localProcs = Array.isArray(processes) ? processes.filter(p => !isRemoteSshProcess(p)) : [];
+  const matched = matchLiveDaemonRecords(daemonRecords, localProcs, { expectedPorts: mergedExpected });
+  return { processes: localProcs, daemonRecords, matched };
+}
+
+export function serverFromEnv(env = process.env, failedEndpoint = '') {
+  if (!env || typeof env !== 'object') return null;
+  const rawAddr = typeof env.ANTIGRAVITY_LS_ADDRESS === 'string' ? env.ANTIGRAVITY_LS_ADDRESS.trim() : '';
+  const csrf = typeof env.ANTIGRAVITY_CSRF_TOKEN === 'string' ? env.ANTIGRAVITY_CSRF_TOKEN.trim() : '';
+  if (!rawAddr || !csrf || csrf.length > 512 || /[\r\n\0]/.test(csrf)) return null;
+  const normalized = /^[a-z][a-z0-9+.-]*:\/\//i.test(rawAddr) ? rawAddr : `http://${rawAddr}`;
+  let parsed;
+  try {
+    parsed = new URL(normalized);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:') return null;
+  if (parsed.username || parsed.password || (parsed.pathname && parsed.pathname !== '/') || parsed.search || parsed.hash) return null;
+  const host = parsed.hostname.toLowerCase();
+  if (host !== 'localhost' && host !== '127.0.0.1' && host !== '::1' && host !== '[::1]') return null;
+  const port = Number(parsed.port);
+  if (!validPort(port)) return null;
+  if (failedEndpoint && `${port}:${csrf}` === failedEndpoint) return null;
+  return { port, csrf, pid: process.pid, mode: 'env' };
+}
+
+export function resolveEnvServer(env, slot, prevServer, force, nowTs) {
+  if (force && prevServer?.mode === 'env') {
+    slot._envFailedEndpoint = `${prevServer.port}:${prevServer.csrf}`;
+  }
+  const envServer = serverFromEnv(env, slot?._envFailedEndpoint || '');
+  if (!envServer) return null;
+  slot.server = envServer;
+  slot.discoveredAt = nowTs;
+  return envServer;
 }

@@ -257,7 +257,7 @@ export class SessionRegistry {
 
   async _attachTargetInner(target, wsUrl) {
     const cdp = this._deps.getCdp();
-    const session = await cdp.CdpSession.connect(wsUrl, 3500);
+    const session = await cdp.CdpSession.connect(wsUrl, 5000);
     const entry = ensureEntryFsm(
       initRegistryChannelEntryFields(
         {
@@ -361,12 +361,12 @@ export class SessionRegistry {
         if (isMainIsolated) {
           const liveCdp = this._deps.getCdp();
           const cfgOnCtx = typeof liveCdp?.readConfig === 'function' ? liveCdp.readConfig() : null;
-          if (cfgOnCtx?.hostLocalization === 'off' && this._deps.isRunning() && !entry.session.closed) {
+          if (cfgOnCtx?.hostLocalization === 'off' && cfgOnCtx?.compatSeeded !== true && this._deps.isRunning() && !entry.session.closed) {
             const targetCtxId = ctx.id;
             const pauseIsoCtx = () => {
               if (!this._deps.isRunning() || entry.session.closed || !entry.contextFrames.has(targetCtxId)) return;
               const liveCfgNow = typeof this._deps.getCdp()?.readConfig === 'function' ? this._deps.getCdp().readConfig() : null;
-              if (liveCfgNow?.hostLocalization !== 'off') return;
+              if (liveCfgNow?.hostLocalization !== 'off' || liveCfgNow?.compatSeeded === true) return;
               void this._deps
                 .onSyncIsolatedHostI18n(entry, true, { contextIds: [targetCtxId] })
                 .then((r) => {
@@ -562,27 +562,48 @@ export class SessionRegistry {
   }
 
   async detachAll(cleanPageDom = false) {
-    await this._deps.onDetachAllSwarmSessions?.(cleanPageDom)?.catch?.(() => {});
+    const raceCap = (promise, ms) => {
+      if (!promise || typeof promise.then !== 'function') return Promise.resolve();
+      let tid = null;
+      return Promise.race([
+        Promise.resolve(promise).catch(() => {}),
+        new Promise((resolve) => {
+          tid = setTimeout(resolve, ms);
+          tid.unref?.();
+        }),
+      ]).finally(() => {
+        if (tid) clearTimeout(tid);
+      });
+    };
+    const cleanupCapMs = cleanPageDom ? 1500 : 0;
+    const swarmP = this._deps.onDetachAllSwarmSessions?.(cleanPageDom)?.catch?.(() => {});
+    if (cleanupCapMs > 0) await raceCap(swarmP, cleanupCapMs);
+    else await swarmP;
     this.closeBrowserDiscovery();
     const entries = [...this.sessions.values()];
     const removeExpr = this._deps.getCdp()?.REMOVE_EXPRESSION;
     await Promise.allSettled(
       entries.map(async (entry) => {
-        try {
-          await this._deps.onTeardownEntry(entry, entry.session, { removeBindings: true });
-          await this._deps.onCleanupSwarmSubFrames?.(entry, cleanPageDom)?.catch?.(() => {});
-          entry.swarmSubFrames?.clear?.();
-          if (cleanPageDom && !entry.session.closed && removeExpr) {
-            await entry.session.evaluate(removeExpr).catch(() => {});
-          }
-          if (entry._isoPauseTimers) {
-            for (const tid of entry._isoPauseTimers) clearTimeout(tid);
-            entry._isoPauseTimers.clear();
-          }
-          if (entry.isolatedHostI18nPaused && !entry.session.closed) {
-            await this._deps.onSyncIsolatedHostI18n(entry, false).catch(() => {});
-          }
-        } catch {}
+        const cleanOne = async () => {
+          try {
+            // Run REMOVE_EXPRESSION immediately & concurrently when cleaning page DOM so ThemePack/Borealis are never blocked behind slow per-channel binding calls.
+            if (cleanPageDom && !entry.session.closed && removeExpr) {
+              await raceCap(entry.session.evaluate(removeExpr, false, 1500), 1500);
+            }
+            await this._deps.onTeardownEntry(entry, entry.session, { removeBindings: true });
+            await this._deps.onCleanupSwarmSubFrames?.(entry, cleanPageDom)?.catch?.(() => {});
+            entry.swarmSubFrames?.clear?.();
+            if (entry._isoPauseTimers) {
+              for (const tid of entry._isoPauseTimers) clearTimeout(tid);
+              entry._isoPauseTimers.clear();
+            }
+            if (entry.isolatedHostI18nPaused && !entry.session.closed) {
+              await this._deps.onSyncIsolatedHostI18n(entry, false).catch(() => {});
+            }
+          } catch {}
+        };
+        if (cleanupCapMs > 0) await raceCap(cleanOne(), cleanupCapMs);
+        else await cleanOne();
         transitionEntryState(entry, ENTRY_FSM_STATES.DETACHED, 'detachAll');
         entry.session.close();
       })

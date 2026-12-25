@@ -1022,42 +1022,44 @@ test('Telemetry { unchanged: true } broadcasts shared __agPrismMetricsLast snaps
   }
 });
 
-test('PR #217 store TTL guard: 0 GetUserStatus RPCs inside 60s TTL; quotaRefresh replaces quota on account switch and keeps replay timestamps', async (t) => {
-  let email = 'first@example.test', remaining = 0.2, userStatusCalls = 0, reads = 0;
-  const fetchedAt = Date.now() - 10_000;
+test('PR #217 store TTL guard & #402: 0 GetUserStatus/RetrieveUserQuotaSummary RPCs inside 60s TTL; quotaRefresh replaces quota on account switch', async (t) => {
+  const futureReset = new Date(Date.now() + 5 * 86400_000).toISOString();
+  let email = 'first@example.test', remaining = 0.2, userStatusCalls = 0, quotaSummaryCalls = 0;
   const store = new MetricsStore({
-    async discover() { return { pid: 1 }; },
+    async discover() { return { pid: 1, mode: 'renderer-proxy' }; },
     async call(method) {
       if (method === 'GetUserStatus') {
         userStatusCalls++;
-        return { userStatus: { email } };
+        return {
+          userStatus: {
+            email,
+            cascadeModelConfigData: {
+              clientModelConfigs: [{ label: 'Gemini 4 Neon', modelOrAlias: { model: 'MODEL_GEMINI_4_NEON' }, quotaInfo: { remainingFraction: remaining, resetTime: futureReset } }],
+            },
+          },
+        };
       }
-      assert.equal(method, 'RetrieveUserQuotaSummary');
-      reads++;
-      return { fetchedAt, response: { groups: [{ displayName: 'Gemini', buckets: [
-        { bucketId: 'weekly', window: 'weekly', remainingFraction: remaining },
-      ] }] } };
+      if (method === 'RetrieveUserQuotaSummary') quotaSummaryCalls++;
+      return {};
     },
   }, { background: null, transcripts: null });
   t.after(() => store.dispose());
   const snapshot = (opts = {}) => store.snapshot({ selectLatest: false, ...opts });
   const a = await snapshot();
   assert.equal(userStatusCalls, 1);
-  assert.equal(reads, 1);
+  assert.equal(quotaSummaryCalls, 0);
   // Routine snapshot inside 60s TTL must hit TTL guard before GetUserStatus (0 RPCs)
   assert.equal((await snapshot()).quotaContext, a.quotaContext);
   assert.equal(userStatusCalls, 1, 'Routine snapshot inside 60s TTL must NOT call GetUserStatus');
-  assert.equal(reads, 1);
-  // Account switch with explicit quotaRefresh replaces quota & updates quotaContext while preserving fetchedAt
+  // Account switch with explicit quotaRefresh replaces quota & updates quotaContext
   email = 'second@example.test';
   remaining = 0.8;
   const b = await snapshot({ quotaRefresh: true });
   assert.equal(userStatusCalls, 2);
-  assert.equal(reads, 2);
+  assert.equal(quotaSummaryCalls, 0);
   assert.equal(b.groups[0].windows.weekly.remaining, 0.8);
   assert.notEqual(a.quotaContext, b.quotaContext);
   assert.match(b.quotaContext, /^[a-f0-9]{64}$/);
-  assert.equal(b.quotaUpdatedAt, new Date(fetchedAt).toISOString());
 });
 
 test('Issue #221: multimodal PDF 512K context calibrates non-compacted usage while preserving post-compaction drop and checkpoint isolation', () => {
@@ -1942,5 +1944,99 @@ test('Ch13 telemetry reuse checks __agPrismCapsuleSkin (GK[2]), builder requires
     assert.equal(st.mountedCount, 0);
     assert.equal(d.querySelectorAll('[data-ag-prism-fallback="1"]').length, 0, 'Must never mount empty #ag-prism-pulse-bar shell');
     ctl.destroy();
+  }
+});
+
+test('#352: telemetry-speed-card, inline-fallback, and pulse-vial-bridge never drop sampledAt=null snapshots against finite prevTs while still rejecting finite out-of-order regressions', async () => {
+  const speedCardMod = require(path.join(ROOT, 'vendor', 'pulse-dashboard', 'telemetry-speed-card.js'));
+  const bridgeMod = require(path.join(ROOT, 'pulse-vial-bridge.js'));
+  const tOld = '2026-12-08T10:00:00.000Z';
+  const tNew = '2026-12-08T10:02:00.000Z';
+  const prevFinite = makeSnap(460800, { compacted: true, sampledAt: tNew });
+  const nextNullTs = makeSnap(30720, { compacted: false, sampledAt: null });
+  const olderFinite = makeSnap(409600, { compacted: false, sampledAt: tOld });
+
+  // 1) Unit contract for telemetry-speed-card.isValidSnap
+  assert.equal(speedCardMod.isValidSnap(CID_1, nextNullTs, prevFinite), true, 'sampledAt:null must NOT be coerced to 0 and dropped against finite prevTs');
+  assert.equal(speedCardMod.isValidSnap(CID_1, prevFinite, nextNullTs), true);
+  assert.equal(speedCardMod.isValidSnap(CID_1, olderFinite, prevFinite), false, 'Finite older timestamp must still be rejected against finite newer timestamp');
+
+  // 2) End-to-end inline-fallback controller (both without speedCard loaded & with speedCard loaded)
+  for (const withSpeedCard of [false, true]) {
+    const env = createCompactMockEnv({ cid: CID_1 });
+    if (!withSpeedCard) env.window.__agCsTelemetrySpeedCard = null;
+    let currentSnap = prevFinite;
+    env.window.__agPrismMetricsCall = (raw) => {
+      const { id } = JSON.parse(raw);
+      queueMicrotask(() => env.window.__agPrismMetricsResolve(id, currentSnap));
+    };
+    const ctl = inlineMod.createTelemetryController({ window: env.window, document: env.document });
+    try {
+      ctl.sync({ telemetryModule: 'on', language: 'zh-CN' });
+      await sleep(25);
+      const bar = ctl.getPrimaryBar();
+      assert.equal(bar.shadowRoot.getElementById('context-percent').textContent, '90%');
+
+      // Upstream snapshot arrives with sampledAt: null -> must update UI immediately to 6%
+      currentSnap = nextNullTs;
+      await ctl.refresh({ immediate: true, force: true });
+      await sleep(20);
+      assert.equal(bar.shadowRoot.getElementById('context-percent').textContent, '6%');
+
+      // Restore finite newer snapshot (50%), then push stale finite older snapshot (80%) -> regression must be rejected
+      currentSnap = makeSnap(256000, { compacted: false, sampledAt: tNew });
+      await ctl.refresh({ immediate: true, force: true });
+      await sleep(20);
+      assert.equal(bar.shadowRoot.getElementById('context-percent').textContent, '50%');
+
+      currentSnap = olderFinite;
+      await ctl.refresh({ immediate: true, force: true });
+      await sleep(20);
+      assert.equal(bar.shadowRoot.getElementById('context-percent').textContent, '50%', 'Finite out-of-order regression must still be rejected');
+    } finally {
+      ctl.destroy();
+    }
+  }
+
+  // 3) pulse-vial-bridge also accepts sampledAt: null and still rejects finite older timestamps
+  const envB = createCompactMockEnv({ cid: CID_1 });
+  const extBar = envB.mkEl('div');
+  extBar.id = 'ag-prism-pulse-bar';
+  extBar.setAttribute('data-ag-prism-fallback', '1');
+  const extSr = extBar.attachShadow({ mode: 'open' });
+  extSr.getElementById = (id) => extSr.querySelector(`#${id}`);
+  const extPct = envB.mkEl('strong');
+  extPct.id = 'context-percent';
+  extPct.textContent = '90%';
+  extSr.appendChild(extPct);
+  const extCard = envB.mkEl('section');
+  extCard.id = 'context-card';
+  extCard.className = 'card';
+  const extHeading = envB.mkEl('div');
+  extHeading.className = 'heading';
+  extCard.appendChild(extHeading);
+  extSr.appendChild(extCard);
+  envB.footer.appendChild(extBar);
+  envB.window.innerWidth = 1280;
+  let nextBridgeSnap = { ...prevFinite, quotaContext: 'acct-1' };
+  envB.window.agPulseHost = {
+    __prismFallback: true,
+    getMetrics: async () => nextBridgeSnap,
+  };
+  const bridge = bridgeMod.mountPulseVialBridge({ win: envB.window, doc: envB.document, autoPoll: false, allowMultiple: true });
+  try {
+    await bridge.sync();
+    assert.equal(bridge.getDebugState().usedTokens, 460800);
+    nextBridgeSnap = { ...nextNullTs, quotaContext: 'acct-1' };
+    await bridge.sync();
+    assert.equal(bridge.getDebugState().usedTokens, 30720, 'pulse-vial-bridge must accept sampledAt: null snapshot');
+    nextBridgeSnap = { ...makeSnap(256000, { compacted: false, sampledAt: tNew }), quotaContext: 'acct-1' };
+    await bridge.sync();
+    assert.equal(bridge.getDebugState().usedTokens, 256000);
+    nextBridgeSnap = { ...olderFinite, quotaContext: 'acct-1' };
+    await bridge.sync();
+    assert.equal(bridge.getDebugState().usedTokens, 256000, 'pulse-vial-bridge must still reject finite older timestamp');
+  } finally {
+    bridge.destroy();
   }
 });

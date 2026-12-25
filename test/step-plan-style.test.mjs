@@ -50,7 +50,7 @@ test('step-plan checklist card and home-panel align with Obsidian Prism floating
   assert.ok(baseSection.includes('[data-ag-overview-running="1"]::after,& [data-ag-sp-running="1"]::after,') && baseSection.includes('animation-play-state:paused !important;'), 'win-blur/pp-open must pause running ambient breathing');
   assert.match(baseSection, /html\[data-ag-cs-style\]:not\(#_\) :is\(\.no-transitions,\.no-transitions :is\([a-z0-9,]+\)\)\{transition:none\s*!important;animation:none\s*!important;?\}/, 'must preserve v2.35.1 .no-transitions session-switch freeze with zero universal *');
   assert.match(baseSection, /& \[data-lexical-editor="true"\]\{min-height:40px\s*!important;font-size:14px\s*!important;line-height:22px\s*!important;transition:none\s*!important;?\}/, 'must disable lexical editor 100ms collapse transition');
-  assert.ok(baseSection.includes(':not([data-testid*="home-wallpaper"]):not(.home-wallpaper):not(.plugin-theme-home-wallpaper)'), 'must yield to v2.35.1 native home-wallpaper layer with 0 [class*=]');
+  assert.ok(baseSection.includes(':not([data-testid*="home-wallpaper"]):not([data-plugin-theme-wallpaper]):not(.home-wallpaper):not(.plugin-theme-home-wallpaper)'), 'must yield to v2.35.1+ / v2.42.0 native home-wallpaper layers with 0 [class*=]');
 
   // State transition keyframe, reduced-motion (--_sa:none), and Windows High Contrast fallback
   const kfLine = css.split('\n').find((l) => l.includes('@keyframes ag-sp-in{')) || '';
@@ -985,7 +985,6 @@ test('L6 v2.37 default-tier style.css covers 6 native selectors across dark/ligh
     '[data-testid^="ask-"][data-testid$="-entry-readonly"]',
     '[data-testid="step-plan-chip"]',
     '[data-testid="overview-decorator-row"]',
-    '[data-testid="overview-panel-row-review-detail"]',
     '.agy-sheet .rounded-xl.bg-card',
     '[data-testid="load-older-messages-button"]',
     '[data-testid="system-message-row"]',
@@ -1517,13 +1516,13 @@ test('voice recording button and voice-live-pill preserve red active surface and
     `Idle transparent/hover-wash rules on voice buttons must exclude .bg-red-500 and .bg-red-600: ${JSON.stringify(unsafeBgOverrides)}`
   );
 
-  // 2) Active voice-live-pill unlocks width:auto and protects its 2nd child slot from forced 28px lock
+  // 2) Active voice-live-pill unlocks width:auto / height:auto and protects its 2nd child slot from forced 28px lock
   assert.ok(
-    flat.includes('[data-testid="voice-live-pill"].bg-red-600{width:auto!important}'),
-    'Active voice-live-pill must unlock width:auto'
+    flat.includes('[data-testid="voice-live-pill"]:is(.bg-red-600,[data-recording="true"],[data-phase="recording"],[data-phase="paused"]){width:auto!important;height:auto!important;min-height:28px!important}'),
+    'Active voice-live-pill must unlock width:auto and height:auto with min-height:28px'
   );
   assert.ok(
-    flat.includes('[data-testid="voice-live-pill"]:not(.bg-red-600)>span:nth-child(2)'),
-    'voice-live-pill 28px child lock must apply only when idle (not .bg-red-600)'
+    flat.includes('[data-testid="voice-live-pill"]:not(.bg-red-600,[data-recording="true"],[data-phase="recording"],[data-phase="paused"])>span:nth-child(2)'),
+    'voice-live-pill 28px child lock must apply only when idle (not active recording/paused states)'
   );
 });

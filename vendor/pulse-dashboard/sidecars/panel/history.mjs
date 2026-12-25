@@ -92,6 +92,15 @@ export function safeMetrics(value, conversationId) {
     result.latestRateStatus = 'legacy';
     result.latestShortSample = false;
   }
+  result.routedModel = typeof value.routedModel === 'string' && value.routedModel ? value.routedModel.slice(0, 256) : null;
+  result.selectedModel = typeof value.selectedModel === 'string' && value.selectedModel ? value.selectedModel.slice(0, 256) : null;
+  result.modelEnum = typeof value.modelEnum === 'string' && value.modelEnum ? value.modelEnum.slice(0, 256) : null;
+  result.routeMismatch = value.routeMismatch === true;
+  const nLcr = number(value.latestCacheRate) && value.latestCacheRate >= 0 && value.latestCacheRate <= 1 ? value.latestCacheRate : null;
+  const nAcr = number(value.avgCacheRate) && value.avgCacheRate >= 0 && value.avgCacheRate <= 1 ? value.avgCacheRate : null;
+  result.latestCacheRate = nLcr ?? result.cache?.latestHitRate ?? null;
+  result.avgCacheRate = nAcr ?? result.cache?.hitRate ?? null;
+  if (value.forkSliced === true) result.forkSliced = true;
   return result;
 }
 
@@ -101,6 +110,7 @@ export function usableMetrics(metrics) {
 }
 
 export function shouldKeepSaved(saved, fresh) {
+  if (fresh?.forkSliced === true && saved?.forkSliced !== true && usableMetrics(fresh)) return false;
   return usableMetrics(saved) && (!usableMetrics(fresh) || fresh.complete === false ||
     fresh.requests < saved.requests || fresh.counts?.output < saved.counts?.output);
 }
@@ -112,8 +122,10 @@ export function reconcileMetrics(saved, fresh, savedAt = null) {
     speedRestoredFromHistory:fresh.speedRestoredFromHistory===true,
     cacheRestoredFromHistory:fresh.cacheRestoredFromHistory===true};
   if (!usableMetrics(saved)) return result;
-  if ((fresh.cache?.measuredRequests||0) < (saved.cache?.measuredRequests||0)) {
+  if (!(fresh?.forkSliced === true && saved?.forkSliced !== true) && (fresh.cache?.measuredRequests||0) < (saved.cache?.measuredRequests||0)) {
     result.cache = saved.cache;
+    result.latestCacheRate = saved.cache?.latestHitRate ?? result.latestCacheRate ?? null;
+    result.avgCacheRate = saved.cache?.hitRate ?? result.avgCacheRate ?? null;
     result.cacheRestoredFromHistory = true;
     result.cacheSavedAt = saved.cacheSavedAt || savedAt;
   }

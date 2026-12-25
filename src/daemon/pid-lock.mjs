@@ -131,9 +131,9 @@ export function isObsidianPrismDaemonCommandLine(commandLine) {
   if (!cmd) return false;
   if (/--type=/.test(cmd)) return false;
   const hasPrismBrand = /(?:obsidian-prism|antigravity-prism|agy-claude-style)/.test(cmd);
-  const hasDaemonScript = /(?:sidecars\/daemon\/main\.mjs|\/daemon\/main\.mjs|\/watch\.js)\b/.test(cmd);
+  const hasDaemonScript = /(?:sidecars\/daemon\/(?:main|boot)\.mjs|\/daemon\/(?:main|boot)\.mjs|\/watch\.js)\b/.test(cmd);
   if (hasPrismBrand && hasDaemonScript) return true;
-  const hasRelativeMain = /(?:^|[\s"'=])main\.mjs(?:$|[\s"'])/.test(cmd);
+  const hasRelativeMain = /(?:^|[\s"'=])(?:\.\.?\/daemon\/|daemon\/)?(?:main|boot)\.mjs(?:$|[\s"'])/.test(cmd);
   if (
     hasRelativeMain &&
     /(?:^|\s|\/)(?:node|nodejs)(?:\.exe)?(?:\s|"|'|$)|sidecar_sdk\/register_loader\.js\b/.test(cmd)
@@ -201,7 +201,18 @@ export function registerDaemonShutdownSignals(daemon, opts = {}) {
     if (shuttingDown) return shutdownPromise;
     shuttingDown = true;
     shutdownPromise = Promise.resolve()
-      .then(() => daemon.stop(false))
+      .then(() => {
+        let timer = null;
+        return Promise.race([
+          Promise.resolve(daemon.stop(true)),
+          new Promise((resolve) => {
+            timer = setTimeout(resolve, 1800);
+            timer.unref?.();
+          }),
+        ]).finally(() => {
+          if (timer) clearTimeout(timer);
+        });
+      })
       .catch(() => {})
       .finally(() => {
         exitFn(0);

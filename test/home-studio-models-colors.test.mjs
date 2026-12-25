@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+const ROOT = path.resolve(import.meta.dirname, '..');
 
 function makeRichDomNode(tagName, attrs = {}) {
   const attrMap = new Map(Object.entries(attrs).map(([k, v]) => [k, String(v)]));
@@ -213,6 +213,7 @@ test('Issue #82: resolveHomeModelColours assigns 100% distinct, family-intuitive
 });
 
 test('Issue #82: Models tab renders matching unique segment & legend swatch colors for 12+ models with light/dark CSS support', () => {
+  const chartSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'home-studio-models-chart.js'), 'utf8');
   const src = fs.readFileSync(path.join(ROOT, 'home-studio-panel.js'), 'utf8');
   const usageCore = require(path.join(ROOT, 'usage-core.js'));
 
@@ -269,7 +270,7 @@ test('Issue #82: Models tab renders matching unique segment & legend swatch colo
   };
   sb.window = sb;
   sb.globalThis = sb;
-  vm.runInNewContext(src, sb);
+  vm.runInNewContext(chartSrc + '\n' + src, sb);
 
   const modelList = [
     'Gemini 4 Carbon',
@@ -372,6 +373,7 @@ test('Issue #143: Home Studio decouples non-scrolling .ag-cs-home-panel shell fr
   assert.ok(scrollbarLine.includes('.ag-cs-home-panel-body,'), 'custom scrollbar selector must target .ag-cs-home-panel-body');
   assert.equal(scrollbarLine.includes('.ag-cs-home-panel,'), false, 'custom scrollbar selector must not target outer .ag-cs-home-panel shell');
 
+  const chartSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'home-studio-models-chart.js'), 'utf8');
   const src = fs.readFileSync(path.join(ROOT, 'home-studio-panel.js'), 'utf8');
   const usageCore = require(path.join(ROOT, 'usage-core.js'));
   const html = makeRichDomNode('html');
@@ -418,7 +420,7 @@ test('Issue #143: Home Studio decouples non-scrolling .ag-cs-home-panel shell fr
   };
   sb.window = sb;
   sb.globalThis = sb;
-  vm.runInNewContext(src, sb);
+  vm.runInNewContext(chartSrc + '\n' + src, sb);
 
   const ctl = sb.__agPrismHomeStudioPanel.createHomeStudioPanelController({
     usageCore,
@@ -466,4 +468,17 @@ test('Issue #143: Home Studio decouples non-scrolling .ag-cs-home-panel shell fr
 
   ctl.unmountPanelSeat();
   assert.equal(home.querySelector('.ag-cs-home-panel'), null);
+});
+
+test('Gemini Helium maps to gemini camp with 501.6nm emerald teal swatch (#2DD4BF / #0D9488) deterministically', () => {
+  const panelMod = require(path.join(ROOT, 'home-studio-panel.js'));
+  const models = ['Gemini 4 Carbon', 'Gemini 4 Neon', 'Gemini Helium', 'Gemini 4 Hydrogen', 'Gemini 3.1 Pro'];
+  const mapA = panelMod.resolveHomeModelColours(models);
+  const mapB = panelMod.resolveHomeModelColours([...models].reverse());
+  assert.deepEqual(mapA, mapB);
+  assert.equal(mapA['Gemini Helium'].camp, 'gemini');
+  assert.equal(mapA['Gemini Helium'].dark, '#2DD4BF');
+  assert.equal(mapA['Gemini Helium'].light, '#0D9488');
+  assert.equal(new Set(models.map((id) => mapA[id].dark)).size, models.length);
+  assert.equal(new Set(models.map((id) => mapA[id].light)).size, models.length);
 });

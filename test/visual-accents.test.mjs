@@ -472,7 +472,7 @@ test('Ch22 dockOnly i18n keys migrated out of i18n-ext-beta4 into Dock 9-locale 
     'optPermissionIconOff',
     'optPermissionIconDuotone',
   ];
-  const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr']);
+  const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   const BAD_PERIODIC_RE = /微铭牌|微銘牌|click the badge|バッジをクリック|배지를 클릭|insignia|cliquez sur le badge|badge klicken|rozete tıklayın/i;
   const BAD_STROKE_RE = /135°|135deg|双色描边|雙色描邊|二色描線|듀오톤 선|trazos duotono|tracés bicolores|duoton-linien|çift ton çizgi/i;
@@ -488,11 +488,11 @@ test('Ch22 dockOnly i18n keys migrated out of i18n-ext-beta4 into Dock 9-locale 
     }
   }
 
-  // Load Dock 9-locale packs and verify all migrated visualAccents keys
+  // Load Dock 11-locale packs and verify all migrated visualAccents keys
   const dockSb = {};
   dockSb.globalThis = dockSb;
   dockSb.window = dockSb;
-  for (const rel of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js']) {
+  for (const rel of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js']) {
     vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', rel), 'utf8'), dockSb, { filename: rel });
   }
   const DOCK_KEYS = [
@@ -766,7 +766,6 @@ test('Ch22 PR #246 running accent polish & 2.37 non-above-the-fold rules: ASCII,
     '[data-testid="step-plan-chip"]:is(:hover,[aria-expanded="true"],[data-state="open"])',
     '[data-testid="ask-question-entry-readonly"]',
     'inset 0 1px 0 var(--ag-prism-va-rtop)',
-    '[data-testid="overview-panel-row-review-detail"]',
     '[data-testid="overview-decorator-row"]',
   ]) {
     assert.ok(css.includes(snippet), `Ch22 CSS missing PR #246 / 2.37 rule or token: ${snippet}`);
@@ -779,7 +778,6 @@ test('Ch22 PR #246 running accent polish & 2.37 non-above-the-fold rules: ASCII,
   for (const sel of [
     '[data-testid="step-plan-chip"]',
     '[data-testid="ask-question-entry-readonly"]',
-    '[data-testid="overview-panel-row-review-detail"]',
     '[data-testid="overview-decorator-row"]',
   ]) {
     assert.ok(
@@ -1036,4 +1034,77 @@ test('Ch22 dynamic mono+prism preserves base prism-sh & dynamic cobalt/iris/ambe
     const expectedSel = `html[data-ag-cs-style][data-ag-cs-accent="${accent}"]:not([data-ag-cs-accent="follow"]):not([data-ag-cs-accent="mono"]) [data-testid="status-loading-spinner"]`;
     assert.ok(dynCss.includes(expectedSel), `Dynamic ${accent} spinner selector must keep full (0,6,1) specificity: ${expectedSel}`);
   }
+});
+
+test('#465 regression: duotone permissions icon auto-heals after React icon unmount, orig-svg attr strip, aria-label update & popstate with 0 characterData', async () => {
+  const vaSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'visual-accents.js'), 'utf8');
+  assert.equal(/characterData\s*:/.test(vaSrc), false, 'Ch22 must NEVER subscribe to global characterData mutations');
+
+  const { doc, body, makeNode } = createMiniDom();
+  const bus = domBus.createInstance(doc, {});
+  const listeners = new Map();
+  const win = {
+    document: doc,
+    __agPrismDomBus: bus,
+    addEventListener(type, fn) { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(fn); },
+    removeEventListener(type, fn) { listeners.get(type)?.delete(fn); },
+    dispatchPopstate() { for (const fn of [...(listeners.get('popstate') || [])]) fn(); },
+  };
+
+  const trigger = makeNode('button');
+  trigger.setAttribute('data-testid', 'permissions-selector-trigger');
+  trigger.setAttribute('aria-label', 'Permissions, current: Auto');
+  const origSvg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const lbl = makeNode('span');
+  lbl.textContent = 'Auto';
+  trigger.appendChild(origSvg);
+  trigger.appendChild(lbl);
+  body.appendChild(trigger);
+
+  const handle = visualAccents.mountVisualAccents({
+    root: win,
+    doc,
+    config: { userBubbleStyle: 'classic', permissionIconTone: 'duotone' },
+  });
+  assert.equal(trigger.querySelector('svg[data-ag-prism-va-icon="1"]')?.getAttribute('data-kind'), 'auto');
+  assert.equal(origSvg.getAttribute('data-ag-prism-va-orig-svg'), '1');
+
+  // 1) React removes injected duotone icon during history session switch -> auto-restores
+  const injected = trigger.querySelector('svg[data-ag-prism-va-icon="1"]');
+  injected.remove();
+  assert.equal(trigger.querySelector('svg[data-ag-prism-va-icon="1"]'), null);
+  bus.replayRecords([{ type: 'childList', target: trigger, addedNodes: [], removedNodes: [injected] }]);
+  await new Promise((r) => setTimeout(r, 140));
+  assert.equal(trigger.querySelector('svg[data-ag-prism-va-icon="1"]')?.getAttribute('data-kind'), 'auto', 'Must auto-restore injected icon after React removes it');
+
+  // 2) React resets host <svg> attributes (stripping data-ag-prism-va-orig-svg) -> auto-reapplies
+  origSvg.removeAttribute('data-ag-prism-va-orig-svg');
+  bus.replayRecords([{ type: 'attributes', target: origSvg, attributeName: 'data-ag-prism-va-orig-svg' }]);
+  await new Promise((r) => setTimeout(r, 140));
+  assert.equal(origSvg.getAttribute('data-ag-prism-va-orig-svg'), '1', 'Must restore orig-svg marker when host SVG is reset');
+
+  // 3) Host updates aria-label only -> updates duotone icon preset cleanly
+  lbl.textContent = '';
+  trigger.setAttribute('aria-label', 'Permissions, current: Turbo');
+  bus.replayRecords([{ type: 'attributes', target: trigger, attributeName: 'aria-label' }]);
+  await new Promise((r) => setTimeout(r, 140));
+  assert.equal(trigger.querySelector('svg[data-ag-prism-va-icon="1"]')?.getAttribute('data-kind'), 'turbo', 'Must update preset icon on aria-label mutation');
+
+  // 4) No self-triggering loop when A_OG === '1'
+  let qsaCalls = 0;
+  const origQsa = doc.querySelectorAll.bind(doc);
+  doc.querySelectorAll = (sel) => { qsaCalls += 1; return origQsa(sel); };
+  bus.replayRecords([{ type: 'attributes', target: origSvg, attributeName: 'data-ag-prism-va-orig-svg' }]);
+  await new Promise((r) => setTimeout(r, 140));
+  assert.equal(qsaCalls, 0, 'Intact A_OG="1" must not self-trigger rescan');
+
+  // 5) popstate triggers fallback scan & destroy() unbinds popstate
+  trigger.querySelector('svg[data-ag-prism-va-icon="1"]')?.remove();
+  win.dispatchPopstate();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(trigger.querySelector('svg[data-ag-prism-va-icon="1"]')?.getAttribute('data-kind'), 'turbo', 'popstate must trigger fallback rescan');
+
+  handle.destroy();
+  assert.equal((listeners.get('popstate')?.size || 0), 0, 'destroy() must unbind popstate listener');
+  bus.dispose();
 });

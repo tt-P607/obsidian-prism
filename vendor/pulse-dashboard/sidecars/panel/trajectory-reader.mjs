@@ -114,16 +114,23 @@ export class TrajectoryReader {
    if(failure&&now<(failure.mark===null&&!force?failure.retryAt:failure.at+10000))throw failure.error;
    attempted=true;
    const knownSub=includeSubtrajectories===undefined&&!this.includeSubtrajectories&&this.subOnlyIds?.has(id);
-   let summary;
+   let summary, summaryMissing = false;
    try {
     summary=await this.summary(id,provided,force,freshContext,knownSub?true:includeSubtrajectories);
    } catch (err) {
-    if(!provided&&includeSubtrajectories===undefined&&!this.includeSubtrajectories&&!knownSub&&err?.message==='会话暂时没有可用统计'&&current()){
-     const nosubB=this.summaryBuckets.get(this._summaryBucketKey(false));
-     if(nosubB?.rawKeys?.has(id))throw err;
-     summary=await this.summary(id,null,force,freshContext,true);
-     if(!this.subOnlyIds)this.subOnlyIds=new Set();
-     if(!nosubB?.rawKeys?.has(id))this.subOnlyIds.add(id);
+    if(!provided&&err?.message==='会话暂时没有可用统计'&&current()){
+     if(includeSubtrajectories===undefined&&!this.includeSubtrajectories&&!knownSub){
+      const nosubB=this.summaryBuckets.get(this._summaryBucketKey(false));
+      if(nosubB?.rawKeys?.has(id))throw err;
+      try {
+       summary=await this.summary(id,null,force,freshContext,true);
+       if(!this.subOnlyIds)this.subOnlyIds=new Set();
+       if(!nosubB?.rawKeys?.has(id))this.subOnlyIds.add(id);
+      } catch (retryErr) {
+       if(retryErr?.message==='会话暂时没有可用统计'&&current()){summary={};summaryMissing=true;}
+       else throw retryErr;
+      }
+     } else {summary={};summaryMissing=true;}
     } else throw err;
    }
    assertCurrent();
@@ -199,18 +206,25 @@ export class TrajectoryReader {
    }
    // Full step semantics retain the tool-only timing markers. Their text and
    // large tool payloads are discarded by the streaming projector.
+   let gmOffset=0;
    for(;;){
     check();if(++pageCount>this.maxPages)throw new Error('会话统计分页数量超过上限');
-    const offset=generators.length;if(metadataPages.has(offset))throw new Error('会话统计分页没有推进');metadataPages.add(offset);
-    const page=await this.client.call('GetCascadeTrajectoryGeneratorMetadata',{cascadeId:id,generatorMetadataOffset:offset,includeMessages:false});check();
+    if(metadataPages.has(gmOffset))throw new Error('会话统计分页没有推进');metadataPages.add(gmOffset);
+    const page=await this.client.call('GetCascadeTrajectoryGeneratorMetadata',{cascadeId:id,generatorMetadataOffset:gmOffset,includeMessages:false});check();
     const items=page.generatorMetadata||page.generatorMetadatas||[];if(!Array.isArray(items))throw new Error('会话统计分页格式无效');
-    if(!items.length)break;append(generators,items,nextGenSizes);
-    const ids=items.map(item=>item?.id??item?.generatorId??item?.responseId??item?.chatModel?.responseId).filter(Boolean);
-    if(ids.length===items.length){const fingerprint='page:'+JSON.stringify(ids);if(metadataPages.has(fingerprint))throw new Error('会话统计分页重复返回');metadataPages.add(fingerprint);}
+    const rawStep=page?.rawCount!==undefined&&page?.rawCount!==null?Number(page.rawCount):items.length;
+    if(!Number.isFinite(rawStep)||rawStep<=0)break;
+    if(items.length){
+     append(generators,items,nextGenSizes);
+     const ids=items.map(item=>item?.id??item?.generatorId??item?.responseId??item?.chatModel?.responseId).filter(Boolean);
+     if(ids.length===items.length){const fingerprint='page:'+JSON.stringify(ids);if(metadataPages.has(fingerprint))throw new Error('会话统计分页重复返回');metadataPages.add(fingerprint);}
+    }
+    gmOffset+=rawStep;
    }
    // A growing host may return newer metadata than the step-count snapshot.
    // Do not cache or persist a mixed/incomplete revision.
    if(generators.some(g=>(g.stepIndices||[]).some(i=>Number.isInteger(i)&&i>=steps.length)))throw new Error('会话仍在更新，请等待下一次刷新');
+   if(summaryMissing&&!steps.length&&!generators.length)throw new Error('会话暂时没有可用统计');
    const value={trajectory:{cascadeId:id,steps,generatorMetadata:generators},numTotalSteps:steps.length,numTotalGeneratorMetadata:generators.length,status:summary.status};
    assertCurrent();this.cachedBytes-=entry.bytes;entry.bytes=bytes;this.cachedBytes+=bytes;
    entry.data=value;entry.summary=summary;entry.mark=mark;entry.stepSizes=nextStepSizes;entry.genSizes=nextGenSizes;entry.verifiedAt=this.client.now();this.entries.delete(id);this.entries.set(id,entry);

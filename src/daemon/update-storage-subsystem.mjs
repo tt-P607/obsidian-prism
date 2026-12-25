@@ -11,6 +11,7 @@ import { PKG_VERSION, resolveStorageGuardStatePath } from './constants.mjs';
 import {
   resolveGitRepoDir,
   getAutoUpdateSetting,
+  getThemeAutoUpdateSetting,
   inspectGitRepoState,
   executeGitPullHotReload,
   getUpdateChannelSetting,
@@ -18,6 +19,7 @@ import {
   extractExplicitUpdateChannel,
   buildCombinedUpdateStatus,
   runUpdateCheck,
+  runThemeAutoUpdateCheck,
   executeRepoAction,
 } from './repo-update-coordinator.mjs';
 import {
@@ -229,6 +231,7 @@ export class UpdateStorageSubsystem {
       new UpdateService({
         currentVersion: cdp?.PLUGIN_VERSION || PKG_VERSION,
         channel: initialUpdateChannel,
+        targetDir: this.rootDir,
       });
     if (_testUpdateService && typeof _testUpdateService.setChannel === 'function') {
       try {
@@ -269,7 +272,11 @@ export class UpdateStorageSubsystem {
   }
 
   updateConfigSetting(key, value) {
-    return this.channelOrchestrator.updateConfigSetting(key, value);
+    const res = this.channelOrchestrator.updateConfigSetting(key, value);
+    if ((key === 'autoUpdate' || key === 'themeAutoUpdate') && this.isRunning()) {
+      this.syncUpdateTimers();
+    }
+    return res;
   }
 
   invokeRebuildBundle(opts) {
@@ -414,7 +421,10 @@ export class UpdateStorageSubsystem {
     const execPath = hooks?.execPath || process.execPath;
     const execArgv = Array.isArray(hooks?.execArgv) ? [...hooks.execArgv] : [...process.execArgv];
     const hasEntryArg = typeof rawArgv[1] === 'string' && rawArgv[1].trim().length > 0;
-    const fallbackScript = path.join(this.rootDir || '.', 'sidecars', 'daemon', 'main.mjs');
+    const bootCandidate = path.join(this.rootDir || '.', 'sidecars', 'daemon', 'boot.mjs');
+    const fallbackScript = fs.existsSync(bootCandidate)
+      ? bootCandidate
+      : path.join(this.rootDir || '.', 'sidecars', 'daemon', 'main.mjs');
     const scriptAndArgs = hasEntryArg
       ? rawArgv.slice(1)
       : [
@@ -493,6 +503,8 @@ export class UpdateStorageSubsystem {
 
   resolveGitRepoDir() { return resolveGitRepoDir(this); }
   getAutoUpdateSetting() { return getAutoUpdateSetting(this); }
+  getThemeAutoUpdateSetting() { return getThemeAutoUpdateSetting(this); }
+  runThemeAutoUpdateCheck(opts = {}) { return runThemeAutoUpdateCheck(this, opts); }
   async inspectGitRepoState(opts = {}) {
     if (typeof this._getInspectGitRepoHook === 'function') {
       const hook = this._getInspectGitRepoHook();
@@ -596,23 +608,52 @@ export class UpdateStorageSubsystem {
     }
   }
 
-  startTimers() {
-    if (this._enableAutoUpdateTimer) {
+  _shouldRunScheduledUpdateTimer() {
+    return this.getAutoUpdateSetting() === 'on' || this.getThemeAutoUpdateSetting() !== false;
+  }
+
+  _clearUpdateTimers() {
+    if (this._updateInitialTimer) {
+      clearTimeout(this._updateInitialTimer);
+      this._updateInitialTimer = null;
+    }
+    if (this._updateIntervalTimer) {
+      clearInterval(this._updateIntervalTimer);
+      this._updateIntervalTimer = null;
+    }
+  }
+
+  _runScheduledUpdateTick() {
+    if (!this.isRunning()) return;
+    if (this.getAutoUpdateSetting() === 'on') {
+      void this.runUpdateCheck({ force: false, manual: false, allowAutoApply: true }).catch((err) => { this.log(`[!] Scheduled auto-update check failed: ${err?.message || err}`); });
+    } else if (this.getThemeAutoUpdateSetting() !== false) {
+      void this.runThemeAutoUpdateCheck().catch((err) => { this.log(`[!] Scheduled theme auto-update check failed: ${err?.message || err}`); });
+    }
+  }
+
+  syncUpdateTimers() {
+    if (!this._enableAutoUpdateTimer || !this._shouldRunScheduledUpdateTimer()) {
+      this._clearUpdateTimers();
+      return false;
+    }
+    if (!this._updateIntervalTimer) {
       this._updateInitialTimer = setTimeout(() => {
         this._updateInitialTimer = null;
-        if (this.isRunning() && this.getAutoUpdateSetting() === 'on') {
-          void this.runUpdateCheck({ force: false, manual: false, allowAutoApply: true }).catch(() => {});
-        }
+        this._runScheduledUpdateTick();
       }, this._updateCheckInitialDelayMs);
       this._updateInitialTimer?.unref?.();
 
       this._updateIntervalTimer = setInterval(() => {
-        if (this.isRunning() && this.getAutoUpdateSetting() === 'on') {
-          void this.runUpdateCheck({ force: false, manual: false, allowAutoApply: true }).catch(() => {});
-        }
+        this._runScheduledUpdateTick();
       }, this._updateCheckIntervalMs);
       this._updateIntervalTimer?.unref?.();
     }
+    return true;
+  }
+
+  startTimers() {
+    this.syncUpdateTimers();
 
     if (this._enableStorageGuardTimer) {
       this._storageGuardInitialTimer = setTimeout(() => {
@@ -641,14 +682,7 @@ export class UpdateStorageSubsystem {
       clearInterval(this._storageGuardIntervalTimer);
       this._storageGuardIntervalTimer = null;
     }
-    if (this._updateInitialTimer) {
-      clearTimeout(this._updateInitialTimer);
-      this._updateInitialTimer = null;
-    }
-    if (this._updateIntervalTimer) {
-      clearInterval(this._updateIntervalTimer);
-      this._updateIntervalTimer = null;
-    }
+    this._clearUpdateTimers();
     if (this._restartTimer) {
       clearTimeout(this._restartTimer);
       this._restartTimer = null;

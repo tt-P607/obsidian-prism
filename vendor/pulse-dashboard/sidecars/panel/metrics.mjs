@@ -2,7 +2,8 @@
 // Integrated & adapted for Obsidian Prism under GPL-3.0-only compatibility terms.
 // Pure transforms. No credentials, prompts, or message text enter the public result.
 import { classifyRates, RATE_VERSION, RATE_REASONS } from './rate-quality.mjs';
-import { firstValidIso, resolveContextMetrics, safeNonNegInt } from './context-resolver.mjs';
+import { firstValidIso, resolveContextMetrics, safeNonNegInt, isStepFailedOrCanceled, chatPromptTokens } from './context-resolver.mjs';
+import { formatModelName, modelContextCapacity } from './context.mjs';
 export function seconds(value) {
   if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : null;
   if (typeof value === 'string' && /^\d+(?:\.\d+)?s$/.test(value)) {
@@ -36,13 +37,190 @@ export function canonicalModelBase(raw) {
     const idx = s.indexOf('--');
     if (idx > 0) s = s.slice(idx + 2);
   }
-  const suffixRe = /(?:\s*\[\s*\d+(?:\.\d+)?\s*[km](?:-context)?\s*\]|\s*\((?:extra[\s_-]*high|x?high|medium|med|low|minimal|max)\)|[-_\s]+(?:extra[\s_-]*high|x?high|medium|med|low|minimal|max))$/i;
+  const suffixRe = /(?:\s*\[\s*\d+(?:\.\d+)?\s*[km](?:-context)?\s*\]|\s*\((?:extra[\s_-]*high|x?high|medium|med|low|minimal|max|default|thinking)\)|[-_\s]+(?:extra[\s_-]*high|x?high|medium|med|low|minimal|max|default|thinking))$/i;
   let prev;
   do {
     prev = s;
     s = s.replace(suffixRe, '').trim();
   } while (s !== prev);
   return s.replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+const cleanStr = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 256) : '');
+const QUOTA_KNOWN_RE = /gemini|claude|anthropic|sonnet|opus|haiku|gpt|openai|\bo[134]\b|codex|argon|neon|carbon|hydrogen|helium|orchestrator|deepseek|minimax/i;
+
+function modelFamilyOf(raw) {
+  const s = (formatModelName(raw) || String(raw || '')).toLowerCase();
+  if (!s) return '';
+  if (/claude|anthropic|sonnet|opus|haiku/.test(s)) return 'claude';
+  if (/gemini|orchestrator|neon|carbon|argon|hydrogen|helium/.test(s)) return 'gemini';
+  if (/gpt|openai|\bo[134]\b|codex/.test(s)) return 'openai';
+  if (/deepseek/.test(s)) return 'deepseek';
+  if (/minimax/.test(s)) return 'minimax';
+  return '';
+}
+
+const GEMINI_CORE_ELEMENTS = new Set(['neon', 'carbon', 'argon', 'hydrogen', 'helium', 'pro', 'flash', 'flash-lite', 'ultra', 'lite', 'orchestrator']);
+const CORE_MOD_RE = /^(?:extra|high|xhigh|medium|med|low|minimal|max|default|thinking|tiered|[a-z])$/;
+// Strictly flag explicit experiment/internal words only (never single-letter suffixes like -s/-b/-n/-r or -tiered/-ab).
+const EXPLICIT_GRAY_RE = /(?:^|[-_.])(?:canary|exp|experimental|preview|internal)(?:[-_.\d]|$)|^rev\d+[-_].*internal/i;
+const GENERIC_SEL_RE = /^(?:auto|default|router|recommended|unknown|model #?\d+|\d+)$/i;
+
+/** Generation-agnostic core model identity fingerprint (e.g. "gemini:neon", "claude:opus"). */
+export function extractCoreModelKey(raw) {
+  const src = cleanStr(raw);
+  if (!src) return '';
+  let s = (formatModelName(src) || src).toLowerCase();
+  if (s.startsWith('ccs-')) {
+    const idx = s.indexOf('--');
+    if (idx > 0) s = s.slice(idx + 2);
+  }
+  s = s
+    .replace(/\s*\[\s*\d+(?:\.\d+)?\s*[km](?:-context)?\s*\]/ig, '')
+    .replace(/(?:^|[\s_-])\d+(?:\.\d+)?\s*[km]-context(?=$|[\s_(-])/ig, ' ')
+    .replace(/-\d{8}(?=$|\s|\[)/g, '')
+    .replace(/^model[-_]+(?!placeholder(?:[-_\s]|$))/i, '')
+    .replace(/(\d)[._-](\d)/g, '$1.$2')
+    .replace(/[^a-z0-9.]+/g, ' ')
+    .trim();
+  if (!s) return '';
+  if (/^placeholder\s+m\d+$/.test(s) || /^model\s+placeholder\s+m\d+$/.test(s)) return '';
+  if (/\borchestrator\b/.test(s)) return 'gemini:orchestrator';
+  const tokens = s.split(/\s+/).filter(Boolean);
+  while (tokens.length > 1) {
+    const last = tokens[tokens.length - 1];
+    if (last === 'high' && tokens.length >= 2 && tokens[tokens.length - 2] === 'extra') {
+      tokens.splice(tokens.length - 2, 2);
+      continue;
+    }
+    if (CORE_MOD_RE.test(last)) {
+      if (last === 'pro' && tokens[0] === 'gemini' && tokens.slice(1, -1).every((t) => /^\d+(?:\.\d+)?$/.test(t))) break;
+      if (last.length === 1 && tokens.length === 2 && /^(?:gemini|claude|gpt|codex|deepseek|minimax)$/.test(tokens[0])) break;
+      tokens.pop();
+      continue;
+    }
+    break;
+  }
+  if (tokens.length === 1 && GEMINI_CORE_ELEMENTS.has(tokens[0])) return `gemini:${tokens[0]}`;
+  if (tokens[0] === 'gemini') {
+    const rest = tokens.slice(1).filter((t) => !/^\d+(?:\.\d+)?$/.test(t));
+    if (!rest.length) return 'gemini';
+    if (rest[0] === 'flash' && rest[1] === 'lite') return 'gemini:flash-lite';
+    return `gemini:${rest[0]}`;
+  }
+  if (tokens[0] === 'claude') {
+    const tier = tokens.find((t) => t === 'sonnet' || t === 'opus' || t === 'haiku');
+    return tier ? `claude:${tier}` : 'claude';
+  }
+  if (tokens[0] === 'sonnet' || tokens[0] === 'opus' || tokens[0] === 'haiku') return `claude:${tokens[0]}`;
+  if (/^(?:gpt|openai|codex|o[134])$/.test(tokens[0])) return `openai:${tokens.join('-')}`;
+  if (tokens[0] === 'deepseek') return `deepseek:${tokens.slice(1).join('-') || 'default'}`;
+  if (tokens[0] === 'minimax') return `minimax:${tokens.slice(1).join('-') || 'default'}`;
+  return '';
+}
+
+const mapLookup = (m, k) => {
+  if (!m || !k) return '';
+  if (typeof m.get === 'function') return cleanStr(m.get(k));
+  if (typeof m === 'object' && !Array.isArray(m) && Object.hasOwn(m, k)) return cleanStr(m[k]);
+  return '';
+};
+
+const resolveAuthoritativeModelId = (knownModelEnums, key) => {
+  const id = mapLookup(knownModelEnums, key);
+  if (!id || /^MODEL_PLACEHOLDER_M\d+$/i.test(id) || /^\d+$/.test(id)) return '';
+  return id;
+};
+
+/**
+ * 3-layer zero-false-positive mismatch detector:
+ * 1) Anchor selected model via host clientModelConfigs value -> modelId when available.
+ * 2) Compare generation-agnostic core identity keys (ignoring generation digits, effort words, -tiered, single-char suffixes, and Orchestrator -> gemini:*).
+ * 3) Flag routeMismatch=true strictly on 3 ironclad proofs: cross-vendor swap, cross-core downgrade/swap, or explicit experiment words (canary/exp/experimental/preview/internal).
+ */
+export function detectRouteMismatch({ selectedModel = null, routedModel = null, modelEnum = null, knownModelEnums = null, customMetadata = null, apiProvider = null, requestedEnum = null } = {}) {
+  const selRaw = cleanStr(selectedModel);
+  const routed = cleanStr(routedModel);
+  const enumStr = cleanStr(modelEnum);
+  const reqEnum = cleanStr(requestedEnum);
+  // Layer 1: prefer authoritative modelId mapped from requestedEnum (or modelEnum when selected label is absent/unparsed).
+  const reqAuthId = resolveAuthoritativeModelId(knownModelEnums, reqEnum);
+  const selRawCore = extractCoreModelKey(selRaw);
+  const selAuthId = reqAuthId || (!selRawCore ? resolveAuthoritativeModelId(knownModelEnums, enumStr) : '');
+  const sel = selAuthId || selRaw;
+  const selCore = selAuthId ? extractCoreModelKey(selAuthId) : selRawCore;
+  const selFam = selCore ? selCore.split(':')[0] : modelFamilyOf(sel);
+  const routedAuthId = resolveAuthoritativeModelId(knownModelEnums, routed);
+  const routedEff = routedAuthId || routed;
+  const routedCore = extractCoreModelKey(routedEff);
+  const routedFam = routedCore ? routedCore.split(':')[0] : modelFamilyOf(routedEff);
+  const isStepGemini = routedFam === 'gemini' || (!routedFam && /GOOGLE_GEMINI/i.test(String(apiProvider || '')));
+  // Ironclad proof 1a: explicit cross-vendor fallback flags when current step is not Gemini.
+  if (
+    selFam === 'gemini' &&
+    !isStepGemini &&
+    (customMetadata?.used_claude === 'true' || customMetadata?.used_claude === true || customMetadata?.used_non_gemini_model === 'true' || customMetadata?.used_non_gemini_model === true)
+  ) {
+    return true;
+  }
+  // Ironclad proof 3: explicit experiment/internal tokens on a recognized routed model, rev*-internal, or modelEnum.
+  const isInternalRev = (v) => /^rev\d+[-_].*internal/i.test(v);
+  const hasKnownModel = Boolean(routedFam || modelContextCapacity(routedEff));
+  if (
+    (routed && !(selRaw && EXPLICIT_GRAY_RE.test(selRaw)) && (isInternalRev(routed) || (hasKnownModel && EXPLICIT_GRAY_RE.test(routed)))) ||
+    (enumStr && EXPLICIT_GRAY_RE.test(enumStr) && !(selRaw && EXPLICIT_GRAY_RE.test(selRaw)))
+  ) {
+    return true;
+  }
+  if (!sel || !routed) return false;
+  if (GENERIC_SEL_RE.test(selRaw || sel) || GENERIC_SEL_RE.test(routed)) return false;
+  if (!hasKnownModel) return false;
+  // Ironclad proof 1b: cross-vendor swap.
+  if (selFam && routedFam && selFam !== routedFam) return true;
+  if (!selCore || !routedCore) return false;
+  // Generic "Gemini 4" or "Orchestrator" legitimately dispatches any non-gray gemini:* model.
+  if ((selCore === 'gemini' || selCore === 'gemini:orchestrator') && routedCore.startsWith('gemini:')) return false;
+  // Ironclad proof 2: cross-core swap/downgrade (including specific element -> bare "gemini").
+  if (selCore !== routedCore) return true;
+  return false;
+}
+
+function resolveChatRouting(chat, usage, knownModelEnums, knownModelLabels) {
+  const isPlaceholderStr = (v) => /^model_placeholder_/i.test(String(v || '').trim());
+  const rawKey = chat?.model ?? usage?.model;
+  const keyStr = rawKey != null && String(rawKey) !== '0' ? String(rawKey) : '';
+  const baseEnum = cleanStr(chat?.customMetadata?.model_enum) || cleanStr(chat?.modelEnum) || mapLookup(knownModelEnums, keyStr) || (keyStr && !/^\d+$/.test(keyStr) ? keyStr : '') || null;
+  const selectedModel = cleanStr(chat?.selectedModel) || cleanStr(chat?.modelDisplayName) || mapLookup(knownModelLabels, keyStr) || null;
+  const rawRouted = cleanStr(chat?.responseModelFull) || cleanStr(chat?.responseModel) || baseEnum || null;
+  const modelEnum = baseEnum || (rawRouted && isPlaceholderStr(rawRouted) ? rawRouted : null);
+  let routedModel = rawRouted;
+  if (rawRouted && isPlaceholderStr(rawRouted)) {
+    const resolved = formatModelName(rawRouted);
+    if (resolved && !isPlaceholderStr(resolved)) {
+      routedModel = resolved;
+    } else {
+      const friendlyFb = cleanStr(chat?.modelDisplayName) || selectedModel;
+      routedModel = friendlyFb && !isPlaceholderStr(friendlyFb) ? friendlyFb : null;
+    }
+  }
+  const rawReqModel = cleanStr(typeof chat?.model === 'string' ? chat.model : '');
+  const requestedEnum = (rawReqModel && !/^\d+$/.test(rawReqModel) ? rawReqModel : '') || (resolveAuthoritativeModelId(knownModelEnums, keyStr) ? keyStr : '') || null;
+  const routeMismatch = detectRouteMismatch({
+    selectedModel,
+    routedModel,
+    modelEnum,
+    knownModelEnums,
+    customMetadata: chat?.customMetadata,
+    apiProvider: chat?.usage?.apiProvider ?? usage?.apiProvider ?? null,
+    requestedEnum,
+  });
+  const routedRecognized = routedModel && (QUOTA_KNOWN_RE.test(formatModelName(routedModel) || routedModel) || modelContextCapacity(routedModel));
+  const routedDisplay = routedRecognized ? (formatModelName(routedModel) || routedModel) : '';
+  const safeDisp = cleanStr(chat?.modelDisplayName);
+  const effectiveModel = (routeMismatch && routedDisplay)
+    ? routedDisplay
+    : (safeDisp && !isPlaceholderStr(safeDisp) ? safeDisp : '') || (selectedModel && !isPlaceholderStr(selectedModel) ? selectedModel : '') || routedDisplay || routedModel || (keyStr && !isPlaceholderStr(keyStr) ? keyStr : '') || '';
+  return { effectiveModel, routedModel, selectedModel, modelEnum, routeMismatch };
 }
 
 // Single source of truth for proto3 JSON zero-input omission: when cacheRead/cacheWrite
@@ -92,10 +270,13 @@ function unionSeconds(intervals) {
   return total / 1000;
 }
 
-export function trajectoryMetrics(response, storage = null) {
+export function trajectoryMetrics(response, storage = null, options = null) {
   const trajectory = response.trajectory || {};
   const generators = trajectory.generatorMetadata || [];
+  const hasRealStorage = Boolean(storage && typeof storage.toolSeconds === 'function');
   const samples = storage?.samples || [], ids = storage?.ids || new Map();
+  const knownModelEnums = options?.knownModelEnums || (!hasRealStorage && storage?.knownModelEnums) || null;
+  const knownModelLabels = options?.knownModelLabels || (!hasRealStorage && storage?.knownModelLabels) || null;
   const steps = trajectory.steps || [];
   const counts = { input: 0, output: 0, responseOutput: 0, thinkingOutput: 0, cacheRead: 0, cacheWrite: 0 };
   let modelSeconds = 0, ttftSeconds = 0, ttftSamples = 0, missingTiming = 0;
@@ -105,8 +286,9 @@ export function trajectoryMetrics(response, storage = null) {
   const tokens = { inputTokens:0, cachedTokens:0, cacheWriteTokens:0, uncachedTokens:0, outputTokens:0,
     measuredRequests:0, inputRequests:0, outputRequests:0, missingInputRequests:0, missingOutputRequests:0,
     uncachedRequests:0, cachedRequests:0, cacheWriteRequests:0 };
-  let lastChatInfo = null, lastChatWithCw = null;
-  let activeModel = null, latestTtftSeconds = null, prevCache = null, latestCache = null, cacheBreakCount = 0;
+  let lastChatInfo = null, lastChatWithCw = null, lastValidPromptInfo = null;
+  let activeModel = null, activeRouting = { effectiveModel: '', routedModel: null, selectedModel: null, modelEnum: null, routeMismatch: false };
+  let latestTtftSeconds = null, prevCache = null, latestCache = null, cacheBreakCount = 0;
   for (const [index, generator] of generators.entries()) {
     const chat = generator?.chatModel;
     let isCheckpointOnly = false;
@@ -121,10 +303,14 @@ export function trajectoryMetrics(response, storage = null) {
         genStepObjs.every(
           s =>
             /CHECKPOINT|COMPACT/i.test(String(s.type || '')) ||
+            String(s.type || '') === 'CORTEX_STEP_TYPE_23' ||
+            Number(s.type) === 23 ||
             s.stepCase === 'checkpoint' ||
             Boolean(s.checkpoint && typeof s.checkpoint === 'object')
         );
       const hasPlanner = genStepObjs.some(s => /PLANNER_RESPONSE/.test(String(s.type || '')));
+      const hasFailedStep = genStepObjs.length > 0 && genStepObjs.every(s => isStepFailedOrCanceled(s.status));
+      const hasValidPrompt = chatPromptTokens(chat, tokenCount) !== null;
       const rawCw = chat.chatStartMetadata?.contextWindowMetadata;
       const hasCw = Boolean(
         rawCw &&
@@ -136,7 +322,7 @@ export function trajectoryMetrics(response, storage = null) {
         const checkpointIndex = safeNonNegInt(chat.chatStartMetadata?.checkpointIndex);
         const createdAt = firstValidIso(chat.chatStartMetadata?.createdAt);
         const createdMs = createdAt ? Date.parse(createdAt) : NaN;
-        lastChatInfo = {
+        const info = {
           index,
           chat,
           maxStepIndex,
@@ -148,10 +334,16 @@ export function trajectoryMetrics(response, storage = null) {
           createdMs,
           isCheckpointOnly,
           hasPlanner,
+          hasFailedStep,
+          hasValidPrompt,
           hasCw,
         };
-        if (hasCw) {
-          lastChatWithCw = lastChatInfo;
+        lastChatInfo = info;
+        if (!hasFailedStep && hasValidPrompt) {
+          lastValidPromptInfo = info;
+        }
+        if (hasCw && !hasFailedStep && (hasValidPrompt || !lastValidPromptInfo)) {
+          lastChatWithCw = info;
         }
       }
     }
@@ -247,8 +439,12 @@ export function trajectoryMetrics(response, storage = null) {
     const toolOnly = planners.length > 0 && planners.every(step=>step.plannerResponse?.toolCalls?.length > 0 &&
       !String(step.plannerResponse?.response || '').trim());
     const basis = output !== null ? 'total-output' : (visible !== null || thinking !== null ? 'response' : 'all-output');
-    const sampleModel = chat.modelDisplayName || chat.responseModel || String(chat.model || usage.model || '');
-    if (!isCheckpointOnly && sampleModel) activeModel = sampleModel;
+    const chatRouting = resolveChatRouting(chat, usage, knownModelEnums, knownModelLabels);
+    const sampleModel = chatRouting.effectiveModel;
+    if (!isCheckpointOnly && sampleModel) {
+      activeModel = sampleModel;
+      activeRouting = chatRouting;
+    }
     const sample = { outputTokens: output, thinkingTokens: thinking, responseTokens, decodeTokens, duration, ttft, reasons, toolOnly,
       isCompaction: isCheckpointOnly,
       tps: decodeTokens !== null && duration > 0 ? decodeTokens / duration : null,
@@ -258,10 +454,10 @@ export function trajectoryMetrics(response, storage = null) {
     samples.push(sample);
     ids.set(id,{signature,sample});
   }
-  (storage?.classify || classifyRates)(samples);
+  (hasRealStorage ? storage.classify : classifyRates)(samples);
   const timingReasons = Object.fromEntries(RATE_REASONS.map(reason=>[reason,0]));
   const pushRing = (ring, item) => { if (ring.length === 5) ring.shift(); ring.push(item); };
-  const activeBase = canonicalModelBase(activeModel || lastChatInfo?.chat?.modelDisplayName || lastChatInfo?.chat?.responseModel || '');
+  const activeBase = canonicalModelBase(activeModel || lastChatInfo?.chat?.modelDisplayName || lastChatInfo?.chat?.selectedModel || lastChatInfo?.chat?.responseModel || '');
   const winModelRep = [], winModelAll = [], winAnyRep = [], winAnyAll = [];
   let acceptedCount = 0, excludedTiming = 0, rateWarnings = 0, streamingSeconds = 0, sampledTokens = 0;
   let responseStreamingSeconds = 0, sampledResponseTokens = 0, peakTps = null;
@@ -312,8 +508,8 @@ export function trajectoryMetrics(response, storage = null) {
   const responseTps = responseStreamingSeconds > 0 ? sampledResponseTokens / responseStreamingSeconds : null;
   const latestSample = latestNonComp || latest;
   const tools = steps.filter(s => /SEARCH_WEB|BROWSE|RUN_COMMAND|COMMAND|READ|WRITE|EDIT|CODE_ACTION|TOOL|MCP|LIST|GREP|VIEW|FIND|TERMINAL/i.test(String(s.type || '')) || s.metadata?.toolCall);
-  const toolSeconds = storage ? storage.toolSeconds() : unionSeconds(tools.map(s => [Date.parse(s.metadata?.startedAt || s.metadata?.createdAt), Date.parse(s.metadata?.completedAt)]));
-  const lastChat = lastChatInfo?.chat || (storage ? storage.lastChat() : null);
+  const toolSeconds = hasRealStorage ? storage.toolSeconds() : unionSeconds(tools.map(s => [Date.parse(s.metadata?.startedAt || s.metadata?.createdAt), Date.parse(s.metadata?.completedAt)]));
+  const lastChat = lastChatInfo?.chat || (hasRealStorage && storage.lastChat ? storage.lastChat() : null);
   if (!lastChatInfo && lastChat && typeof lastChat === 'object') {
     const startStepIndex = safeNonNegInt(lastChat.chatStartMetadata?.startStepIndex);
     const checkpointIndex = safeNonNegInt(lastChat.chatStartMetadata?.checkpointIndex);
@@ -329,6 +525,11 @@ export function trajectoryMetrics(response, storage = null) {
       createdMs: createdAt ? Date.parse(createdAt) : NaN,
     };
   }
+  if (!activeRouting.effectiveModel && lastChat) {
+    activeRouting = resolveChatRouting(lastChat, lastChat.usage, knownModelEnums, knownModelLabels);
+    if (!activeModel && activeRouting.effectiveModel) activeModel = activeRouting.effectiveModel;
+  }
+  const ctxChatInfo = lastChatInfo ? { ...lastChatInfo, ...(lastValidPromptInfo ? { lastValidPromptInfo } : {}) } : null;
   let lastActiveMs = NaN;
   const considerTime = value => {
     if (typeof value !== 'string') return;
@@ -346,6 +547,8 @@ export function trajectoryMetrics(response, storage = null) {
   const inputParts=[tokens.uncachedTokens,tokens.cachedTokens,tokens.cacheWriteTokens];
   tokens.inputTokens = tokenCount(inputParts.reduce((sum,value)=>sum+(value??0),0));
   const totalTokens=tokenCount((tokens.inputTokens??0)+(tokens.outputTokens??0));
+  const avgCacheRate = cache.inputTokens > 0 ? cache.cachedTokens / cache.inputTokens : null;
+  const latestCacheRate = latestCache ? latestCache.hitRate : null;
   return {
     source: 'Antigravity request metadata', status: response.status || null,
     conversationId: trajectory.cascadeId || null,
@@ -353,10 +556,11 @@ export function trajectoryMetrics(response, storage = null) {
     requests: ids.size, measuredRequests: acceptedCount, missingTiming, excludedTiming, rateWarnings, timingReasons, rateVersion: RATE_VERSION, counts,
     tokens:{...tokens,totalTokens,
       complete:tokens.missingInputRequests===0&&tokens.missingOutputRequests===0&&inputParts.every(value=>value!==null)&&tokens.outputTokens!==null&&totalTokens!==null},
-    cache:{...cache,totalTokens:cache.inputTokens+cache.outputTokens,hitRate:cache.inputTokens>0?cache.cachedTokens/cache.inputTokens:null,
-      latestHitRate:latestCache?latestCache.hitRate:null,latestInputTokens:latestCache?latestCache.inputTokens:null,
+    cache:{...cache,totalTokens:cache.inputTokens+cache.outputTokens,hitRate:avgCacheRate,
+      latestHitRate:latestCacheRate,latestInputTokens:latestCache?latestCache.inputTokens:null,
       latestCachedTokens:latestCache?latestCache.cachedTokens:null,latestCacheWriteTokens:latestCache?latestCache.cacheWriteTokens:null,
       breakCount:cacheBreakCount,latestBreak:latestCache?latestCache.isBreak:false,complete:cache.missingRequests===0},
+    avgCacheRate, latestCacheRate,
     tps: windowTps ?? sessionTps, sessionTps, windowTps, responseTps, latestTps: latestSample?.status === 'ok' ? latestSample.tps : null,
     peakTps, recentTps, lastActiveAt,
     latestRateStatus: latestSample?.status ?? 'missing',
@@ -365,9 +569,15 @@ export function trajectoryMetrics(response, storage = null) {
     streamingSeconds, modelSeconds, toolSeconds,
     ttftSeconds: latestTtftSeconds ?? (ttftSamples ? ttftSeconds / ttftSamples : null),
     sessionTtftSeconds: ttftSamples ? ttftSeconds / ttftSamples : null, latestTtftSeconds,
-    latestShortSample: latestSample?.status === 'ok' && latestSample.duration < 1, model: activeModel || latestSample?.model || null,
-    context: resolveContextMetrics(response, trajectory, steps, lastChatInfo, lastChatWithCw, lastActiveAt, tokenCount),
+    latestShortSample: latestSample?.status === 'ok' && latestSample.duration < 1,
+    model: activeModel || latestSample?.model || null,
+    routedModel: activeRouting.routedModel,
+    selectedModel: activeRouting.selectedModel,
+    modelEnum: activeRouting.modelEnum,
+    routeMismatch: activeRouting.routeMismatch === true,
+    context: resolveContextMetrics(response, trajectory, steps, ctxChatInfo, lastChatWithCw, lastActiveAt, tokenCount, activeRouting),
     complete: Number(response.numTotalGeneratorMetadata ?? generators.length) === generators.length,
+    ...(trajectory._forkSliced === true ? { forkSliced: true } : {}),
   };
 }
 

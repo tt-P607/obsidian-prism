@@ -14,14 +14,18 @@ import {
   probeWindowsStorageBusyAsync,
   sampleStorageSettleSnapshot,
   probeStorageBaselineDriftSync,
+  checkDesktopHostAbsentAfterFailure,
 } from '../sidecars/daemon/archive-storage-probe.mjs';
 import {
+  WIN_ANTIGRAVITY_EXE_RE,
   decodeWindowsConsoleOutput,
   evaluateWindowsHostExitGateAsync,
   evaluateWindowsHostExitGateSync,
   evaluateWindowsFastLoopGuardSync,
   createLoopRunningChecker,
+  isPidAliveSync,
   probeWindowsLockfileReleasedSync,
+  resolveWindowsAntigravityLockfilePath,
   parseCsvFields,
   isWindowlessTasklistTitle,
 } from '../sidecars/daemon/archive-process-gate.mjs';
@@ -32,8 +36,11 @@ import {
   safeMoveBrainDirSync,
   computeMemoryPressureReport,
   parseDarwinVmStatAvailableMb,
+  parseDarwinMemoryPressureFreePct,
+  parseDarwinPressureLevel,
   parseLinuxMeminfoAvailableMb,
   getAvailableOsMemoryMbAsync,
+  probeOsMemoryStatusAsync,
   collectStorageHealthExtrasAsync,
 } from '../sidecars/daemon/brain-archive.mjs';
 import { DaemonLoop } from '../src/daemon/daemon-loop.mjs';
@@ -41,7 +48,7 @@ import { PrismDaemon } from '../sidecars/daemon/main.mjs';
 import { handleDockActions } from '../src/daemon/prism-dock-actions.mjs';
 
 const require = createRequire(import.meta.url);
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+const ROOT = path.resolve(import.meta.dirname, '..');
 const makeGuid = (n) => `10900000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 function mkTmp(prefix) {
@@ -506,8 +513,10 @@ test('C# CdpClient.cs & Watcher Program.cs anti-dual-boot, <8s .daemon.pid grace
             `/out:${tmpOut}`,
             path.join(ROOT, 'installer/common/MiniJson.cs'),
             path.join(ROOT, 'installer/common/CdpClient.cs'),
+            path.join(ROOT, 'installer/common/WindowsShortcut.cs'),
             path.join(ROOT, 'installer/common/RuntimeChannels.cs'),
             path.join(ROOT, 'installer/watcher/Program.cs'),
+            path.join(ROOT, 'installer/watcher/OneShotRelaunch.cs'),
             path.join(ROOT, 'installer/watcher/FilePicker.cs'),
           ],
           { windowsHide: true, stdio: 'pipe' }
@@ -2000,6 +2009,150 @@ test('PR #333: getAvailableOsMemoryMbAsync & collectStorageHealthExtrasAsync pro
   assert.ok(criticalMac.pressureReasons.includes('os-free-critical'));
 });
 
+test('macOS memory_pressure + kernel pressure level and idle-guard suppression prevent false-positive Level 1 banners', async () => {
+  const mib = 1048576;
+
+  // 1) Pure parsers for Darwin memory_pressure, sysctl pressure level, and vm_stat purgeable pages
+  assert.equal(
+    parseDarwinMemoryPressureFreePct('The system has 17179869184 (1048576 pages with a page size of 16384).\nSystem-wide memory free percentage: 49%\n'),
+    49,
+  );
+  assert.equal(parseDarwinMemoryPressureFreePct('malformed'), null);
+  assert.equal(parseDarwinPressureLevel('1\n'), 1);
+  assert.equal(parseDarwinPressureLevel('2\n'), 2);
+  assert.equal(parseDarwinPressureLevel('4\n'), 4);
+  assert.equal(parseDarwinPressureLevel('99\n'), null);
+  assert.equal(
+    parseDarwinVmStatAvailableMb('page size of 16384 bytes\nPages free: 4096.\nPages inactive: 4096.\nPages purgeable: 4096.\n'),
+    192,
+  );
+
+  // 2) probeOsMemoryStatusAsync uses memory_pressure -Q + sysctl on Darwin and falls back cleanly to vm_stat
+  const liveLikeMac = await probeOsMemoryStatusAsync({
+    platform: 'darwin',
+    totalmemFn: () => 16384 * mib,
+    freememFn: () => 100 * mib,
+    execFileAsync: async (file) => {
+      if (file === 'memory_pressure') return 'System-wide memory free percentage: 50%\n';
+      if (file === 'sysctl') return '1\n';
+      throw new Error(`unexpected cmd: ${file}`);
+    },
+  });
+  assert.equal(liveLikeMac.availableMb, 8192);
+  assert.equal(liveLikeMac.osPressureLevel, 1);
+
+  const fallbackMac = await probeOsMemoryStatusAsync({
+    platform: 'darwin',
+    totalmemFn: () => 16384 * mib,
+    freememFn: () => 100 * mib,
+    execFileAsync: async (file) => {
+      if (file === 'memory_pressure') throw new Error('ENOENT');
+      if (file === 'sysctl') return '1\n';
+      if (file === 'vm_stat') return 'page size of 16384 bytes\nPages free: 65536.\nPages inactive: 131072.\nPages purgeable: 65536.\n';
+      throw new Error(`unexpected cmd: ${file}`);
+    },
+  });
+  assert.equal(fallbackMac.availableMb, 4096);
+  assert.equal(fallbackMac.osPressureLevel, 1);
+
+  // 3) computeMemoryPressureReport honors Darwin kernel pressure level and proportional 8GB thresholds
+  assert.equal(
+    computeMemoryPressureReport({ totalMb: 413, brainMb: 349, lsMemoryMb: 100, osFreeMb: 3700, osTotalMb: 16384, osPressureLevel: 1 }).memoryPressureLevel,
+    0,
+  );
+  assert.equal(
+    computeMemoryPressureReport({ totalMb: 413, brainMb: 349, lsMemoryMb: 100, osFreeMb: 3700, osTotalMb: 16384, osPressureLevel: 2 }).memoryPressureLevel,
+    2,
+  );
+  assert.equal(
+    computeMemoryPressureReport({ totalMb: 413, brainMb: 349, lsMemoryMb: 100, osFreeMb: 3700, osTotalMb: 16384, osPressureLevel: 4 }).memoryPressureLevel,
+    3,
+  );
+  assert.equal(
+    computeMemoryPressureReport({ totalMb: 413, brainMb: 349, lsMemoryMb: 100, osFreeMb: 3500, osTotalMb: 8192 }).memoryPressureLevel,
+    0,
+  );
+
+  // 4) checkStorageGuardAndNotify suppresses archive banner when DB/brain/LS are healthy, 0 subagents archivable, and only os-free-low fires
+  const tmpRoot = mkTmp('prism-sg-mild-os-low-');
+  try {
+    const convDir = path.join(tmpRoot, 'conversations');
+    const archiveDir = path.join(tmpRoot, 'archive');
+    fs.mkdirSync(convDir, { recursive: true });
+    fs.mkdirSync(archiveDir, { recursive: true });
+    const mainId = makeGuid(912);
+    fs.writeFileSync(path.join(convDir, `${mainId}.db`), 'main-ok');
+    const daemon = new PrismDaemon({
+      rootDir: ROOT,
+      storageGuardStatePath: path.join(tmpRoot, 'sg-state.json'),
+      enableStorageGuardTimer: false,
+      enableAutoUpdateTimer: false,
+      silent: true,
+    });
+    daemon.sessions.set('ws://local-mild', {
+      scopeKey: 'local',
+      session: {
+        closed: false,
+        send: async () => ({ result: { value: { mounted: true } } }),
+        evaluate: async () => ({ dismissed: true }),
+      },
+    });
+    const mildRes = await daemon._checkStorageGuardAndNotify({
+      convDir,
+      archiveDir,
+      brainMb: 349,
+      brainCount: 12,
+      osFreeMb: 3700,
+      osTotalMb: 16384,
+      agyFamilyMb: 1200,
+      lsMemoryMb: 100,
+      gomemlimitCurrent: '',
+      summaries: new Map([[mainId, { title: 'Main', status: 'IDLE', lastModifiedMs: Date.now() - 10000 }]]),
+      checkIdle: async () => ({ idle: true }),
+    });
+    assert.equal(mildRes.shown, false);
+    assert.equal(mildRes.reason, 'nothing-archivable');
+
+    // macOS kernel vm_pressure_level=2 with ample free RAM (>= 2560 MB) and healthy host metrics suppresses noise banner
+    const ampleOsWarnRes = await daemon._checkStorageGuardAndNotify({
+      convDir,
+      archiveDir,
+      brainMb: 236,
+      brainCount: 12,
+      osFreeMb: 6100,
+      osTotalMb: 16384,
+      osPressureLevel: 2,
+      agyFamilyMb: 1200,
+      lsMemoryMb: 280,
+      gomemlimitCurrent: '2GiB',
+      summaries: new Map([[mainId, { title: 'Main', status: 'IDLE', lastModifiedMs: Date.now() - 10000 }]]),
+      checkIdle: async () => ({ idle: true }),
+    });
+    assert.equal(ampleOsWarnRes.shown, false);
+    assert.equal(ampleOsWarnRes.reason, 'nothing-archivable');
+
+    // Level 2 real pressure still notifies
+    const warnRes = await daemon._checkStorageGuardAndNotify({
+      convDir,
+      archiveDir,
+      brainMb: 349,
+      brainCount: 12,
+      osFreeMb: 2000,
+      osTotalMb: 16384,
+      osPressureLevel: 2,
+      agyFamilyMb: 1200,
+      lsMemoryMb: 100,
+      gomemlimitCurrent: '',
+      summaries: new Map([[mainId, { title: 'Main', status: 'IDLE', lastModifiedMs: Date.now() - 10000 }]]),
+      checkIdle: async () => ({ idle: true }),
+    });
+    assert.equal(warnRes.shown, true);
+    assert.equal(warnRes.health.memoryPressureLevel, 2);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
 test('evaluateWindowsFastLoopGuardSync omits /V, tolerates localized no-task lines, fails closed & supports 2000ms loop throttle', () => {
   const tmpRoot = mkTmp('prism-fast-loop-guard-');
   try {
@@ -2967,4 +3120,154 @@ test('Windows exit gate avoids unfiltered tasklist /V, runs targeted /FI /V only
   });
   assert.equal(timeoutRes.running, true);
   assert.equal(timeoutRes.blockers[0].imageName, '<probe-error:ETIMEDOUT>');
+});
+
+test('Issue #453: Windows rescue relaunch avoids unfiltered /V, base tasklist timeout falls back to targeted /FI queries, and loop throttle timestamps post-probe', async () => {
+  const missingLock = path.join(os.tmpdir(), `nonexistent-lock-453-${process.pid}`);
+  const deadKill = () => { const e = new Error('ESRCH'); e.code = 'ESRCH'; throw e; };
+  const timeoutErr = Object.assign(new Error('Command failed'), { code: null, killed: true, signal: 'SIGTERM' });
+  const zhGbkNoMatch = Buffer.from([
+    0xd0, 0xc5, 0xcf, 0xa2, 0x3a, 0x20, 0xc3, 0xbb, 0xd3, 0xd0, 0xd4, 0xcb,
+    0xd0, 0xd0, 0xb5, 0xc4, 0xc8, 0xce, 0xce, 0xf1, 0xc6, 0xa5, 0xc5, 0xe4,
+    0xd6, 0xb8, 0xb6, 0xa8, 0xb1, 0xea, 0xd7, 0xbc, 0xa1, 0xa3, 0x0d, 0x0a,
+  ]);
+  const absentDeps = {
+    isPidAliveSync,
+    winAntigravityExeRe: WIN_ANTIGRAVITY_EXE_RE,
+    isWindowlessTasklistTitle,
+    probeWindowsLockfileReleasedSync,
+    resolveWindowsAntigravityLockfilePath,
+    decodeWindowsConsoleOutput,
+    parseCsvFields,
+  };
+
+  // 1) checkDesktopHostAbsentAfterFailure never runs unfiltered tasklist /V; returns true when no Antigravity.exe, false when windowed
+  const rescueCalls = [];
+  const absentClean = await checkDesktopHostAbsentAfterFailure({
+    targetPlatform: 'win32',
+    hostPid: 999999,
+    lastInspect: {},
+    hooks: {
+      execAsync: async (_bin, args) => {
+        rescueCalls.push([...args]);
+        assert.equal(args.includes('/V') && !args.includes('/FI'), false, 'Rescue check must NEVER run unfiltered /V');
+        return Buffer.from('"System","4","Services","0","240 K"\r\n', 'utf8');
+      },
+    },
+    killFn: deadKill,
+    lockfilePath: missingLock,
+    probeLockfileFn: () => ({ released: true, existed: false, status: 'absent' }),
+    deps: absentDeps,
+  });
+  assert.equal(absentClean, true);
+  assert.equal(rescueCalls.length, 1);
+
+  const absentWindowed = await checkDesktopHostAbsentAfterFailure({
+    targetPlatform: 'win32',
+    hostPid: 999999,
+    lastInspect: {},
+    hooks: {
+      execAsync: async (_bin, args) => {
+        assert.equal(args.includes('/V') && !args.includes('/FI'), false, 'Rescue check must NEVER run unfiltered /V');
+        if (!args.includes('/V')) {
+          return Buffer.from('"System","4","Services","0","240 K"\r\n"Antigravity.exe","53100","Console","1","110,000 K"\r\n', 'utf8');
+        }
+        assert.deepEqual(args, ['/FI', 'IMAGENAME eq Antigravity.exe', '/NH', '/FO', 'CSV', '/V']);
+        return Buffer.from('"Antigravity.exe","53100","Console","1","110,000 K","Running","HOST\\User","0:00:05","Antigravity"\r\n', 'utf8');
+      },
+    },
+    killFn: deadKill,
+    lockfilePath: missingLock,
+    probeLockfileFn: () => ({ released: true, existed: false, status: 'absent' }),
+    deps: absentDeps,
+  });
+  assert.equal(absentWindowed, false);
+
+  // 2) When unfiltered base tasklist times out, gate falls back to targeted /FI queries (pass on no-match, block on LS, fail-closed on garbage)
+  const gateOpts = {
+    hostPid: 999999,
+    cdpPort: 59999,
+    cdpAlreadyRefused: true,
+    lockfilePath: missingLock,
+    killFn: deadKill,
+    probeCdpPortFn: async () => ({ status: 'refused' }),
+    probeLockfileFn: () => ({ released: true, existed: false, status: 'absent' }),
+  };
+
+  const fallbackCalls = [];
+  const fallbackClear = await evaluateWindowsHostExitGateAsync({
+    ...gateOpts,
+    execAsync: async (_bin, args) => {
+      fallbackCalls.push([...args]);
+      if (!args.includes('/FI')) throw timeoutErr;
+      return zhGbkNoMatch;
+    },
+  });
+  assert.equal(fallbackClear.running, false, 'Targeted /FI fallback with localized no-match must pass');
+  assert.equal(fallbackCalls.length, 4, 'Expected 1 timed-out base call + 3 targeted /FI calls');
+
+  const fallbackLsBlock = evaluateWindowsHostExitGateSync({
+    ...gateOpts,
+    exec: (_bin, args) => {
+      if (!args.includes('/FI')) throw timeoutErr;
+      if (args[1] === 'IMAGENAME eq language_server*') {
+        return Buffer.from('"language_server.exe","61234","Console","1","90,000 K"\r\n', 'utf8');
+      }
+      return zhGbkNoMatch;
+    },
+  });
+  assert.equal(fallbackLsBlock.running, true);
+  assert.equal(fallbackLsBlock.blockers[0].imageName, 'language_server.exe');
+
+  const fallbackCorrupt = evaluateWindowsHostExitGateSync({
+    ...gateOpts,
+    exec: (_bin, args) => {
+      if (!args.includes('/FI')) throw timeoutErr;
+      return Buffer.from('corrupted-non-csv-output\r\n', 'utf8');
+    },
+  });
+  assert.equal(fallbackCorrupt.running, true, 'Malformed targeted fallback output must fail closed');
+
+  // 3) evaluateWindowsFastLoopGuardSync timestamps after tasklist returns so a slow (>500ms) probe still throttles rapid moves
+  let fastNow = 80_000;
+  let fastExecCalls = 0;
+  const fastState = { lastCheckedAt: 0 };
+  for (let i = 0; i < 20; i += 1) {
+    fastNow += 5;
+    const r = evaluateWindowsFastLoopGuardSync({
+      lockfilePath: missingLock,
+      probeLockfileFn: () => ({ released: true, existed: false, status: 'absent' }),
+      lsCheckState: fastState,
+      lsCheckIntervalMs: 500,
+      nowFn: () => fastNow,
+      exec: () => {
+        fastExecCalls += 1;
+        fastNow += 1500; // tasklist itself takes 1500ms (> 500ms interval)
+        return zhGbkNoMatch;
+      },
+    });
+    assert.equal(r.running, false);
+  }
+  assert.equal(fastExecCalls, 1, 'evaluateWindowsFastLoopGuardSync must throttle after a slow tasklist probe');
+
+  // 4) evaluateWindowsFastLoopGuardSync reports ETIMEDOUT when tasklist is killed on timeout with err.code === null
+  const fastTimeout = evaluateWindowsFastLoopGuardSync({
+    lockfilePath: missingLock,
+    probeLockfileFn: () => ({ released: true, existed: false, status: 'absent' }),
+    exec: () => { throw timeoutErr; },
+  });
+  assert.equal(fastTimeout.running, true);
+  assert.equal(fastTimeout.blockers[0].imageName, '<probe-error:ETIMEDOUT>');
+});
+
+test('#453 a malformed or blocked probe cannot grant a cached clear interval', () => {
+  const state = { lastCheckedAt: 0 };
+  for (const output of ['', 'truncated', '"unexpected","0"', '"language_server.exe","42"']) {
+    const result = evaluateWindowsFastLoopGuardSync({
+      probeLockfileFn: () => ({ released: true }), lsCheckState: state,
+      lsCheckIntervalMs: 500, nowFn: () => 1234, exec: () => output,
+    });
+    assert.equal(result.running, true);
+    assert.equal(state.lastCheckedAt, 0);
+  }
 });

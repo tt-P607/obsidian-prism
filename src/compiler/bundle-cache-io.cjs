@@ -4,16 +4,8 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const {
-  IS_WIN,
-  isSymlinkPathSync,
-  getFileSig,
-} = require('../utils/fs-safe.cjs');
-const {
-  STYLE_ID,
-  LEGACY_STYLE_ID,
-  SETTING_BINDING,
-} = require('../config/schema.cjs');
+const { IS_WIN, isSymlinkPathSync } = require('../utils/fs-safe.cjs');
+const { STYLE_ID, LEGACY_STYLE_ID, SETTING_BINDING } = require('../config/schema.cjs');
 const { RUNTIME_PARTS } = require('./part-preprocess.cjs');
 const {
   BUNDLE_CACHE_SCHEMA_VERSION,
@@ -28,70 +20,15 @@ const {
   freezeBundleCacheRoot,
   isValidBundleBaseTemplate,
   isValidBundleCacheEntry,
+  validateAndAssembleBundleEntry,
   isValidChannelCacheEntry,
 } = require('./cache-validate.cjs');
 
-// 收集所有会影响打包/通道输出的自源模块（cdp.js + 工具/配置真相源 + src/compiler + src/channels）
-function listSelfFingerprintFiles(rootDir) {
-  const files = [{ rel: 'cdp.js', fullPath: path.join(rootDir, 'cdp.js'), optional: false }];
-  const fixedSrc = [
-    'src/utils/fs-safe.cjs',
-    'src/config/schema.cjs',
-  ];
-  for (const rel of fixedSrc) {
-    files.push({ rel, fullPath: path.join(rootDir, ...rel.split('/')), optional: true });
-  }
-  for (const subDir of ['src/compiler', 'src/channels']) {
-    const absDir = path.join(rootDir, ...subDir.split('/'));
-    try {
-      const names = fs.readdirSync(absDir).filter((n) => n.endsWith('.cjs') || n.endsWith('.mjs')).sort();
-      for (const name of names) {
-        files.push({ rel: `${subDir}/${name}`, fullPath: path.join(absDir, name), optional: true });
-      }
-    } catch {}
-  }
-  return files;
-}
-
-function collectFilesStatTuples(fileSpecs, statFn = fs.statSync) {
-  const out = [];
-  for (const item of fileSpecs) {
-    if (!item || !item.fullPath) return null;
-    try {
-      const st = statFn(item.fullPath);
-      out.push([item.rel, st.mtimeMs, st.size, st.ctimeMs]);
-    } catch {
-      if (item.optional) out.push([item.rel, -1, -1, -1]);
-      else return null;
-    }
-  }
-  return out;
-}
-
-function matchesCachedStatTuples(cachedStats, fileSpecs, statFn = fs.statSync) {
-  if (!isValidSourceStatsArray(cachedStats) || cachedStats.length !== fileSpecs.length) {
-    return { ok: false, statSig: '' };
-  }
-  const sigParts = [];
-  for (let i = 0; i < fileSpecs.length; i++) {
-    const item = fileSpecs[i];
-    const exp = cachedStats[i];
-    if (!item || !item.fullPath || exp[0] !== item.rel) return { ok: false, statSig: '' };
-    try {
-      const st = statFn(item.fullPath);
-      if (st.mtimeMs !== exp[1] || st.size !== exp[2] || st.ctimeMs !== exp[3]) return { ok: false, statSig: '' };
-      sigParts.push(`${item.rel}:${st.mtimeMs}:${st.size}`);
-    } catch {
-      if (!item.optional || exp[1] !== -1 || exp[2] !== -1 || exp[3] !== -1) return { ok: false, statSig: '' };
-      sigParts.push(`${item.rel}:MISSING`);
-    }
-  }
-  return { ok: true, statSig: sigParts.join(';') };
-}
+const { listSelfFingerprintFiles, collectFilesStatTuples, matchesCachedStatTuples } = require('./bundle-source-stats.cjs');
 
 function createBundleCacheIo({ rootDir, pluginVersion, templates }) {
   let _cdpSelfHashCache = { sig: '', hash: '' };
-  let _selfFilesDirCache = { compilerMtime: -1, channelsMtime: -1, files: null, pathSet: null };
+  let _selfFilesDirCache = { compilerMtime: -1, channelsMtime: -1, files: null, pathSet: null, bundleFiles: null };
   const _selfStatMemo = new Map();
   let _statEpochDepth = 0;
   let _bundleCacheRootCache = {
@@ -107,8 +44,8 @@ function createBundleCacheIo({ rootDir, pluginVersion, templates }) {
     const chanDir = path.join(rootDir, 'src', 'channels');
     let cMtime = -1;
     let chMtime = -1;
-    try { cMtime = fs.statSync(compDir).mtimeMs; } catch {}
-    try { chMtime = fs.statSync(chanDir).mtimeMs; } catch {}
+    try { cMtime = statFileWithSelfMemo(compDir).mtimeMs; } catch {}
+    try { chMtime = statFileWithSelfMemo(chanDir).mtimeMs; } catch {}
     if (
       _selfFilesDirCache.files &&
       _selfFilesDirCache.compilerMtime === cMtime &&
@@ -118,8 +55,8 @@ function createBundleCacheIo({ rootDir, pluginVersion, templates }) {
     }
     const files = listSelfFingerprintFiles(rootDir);
     const pathSet = new Set(files.map((f) => f.fullPath));
-    _selfStatMemo.clear();
-    _selfFilesDirCache = { compilerMtime: cMtime, channelsMtime: chMtime, files, pathSet };
+    if (!_statEpochDepth) _selfStatMemo.clear();
+    _selfFilesDirCache = { compilerMtime: cMtime, channelsMtime: chMtime, files, pathSet, bundleFiles: null };
     return files;
   }
 
@@ -157,7 +94,9 @@ function createBundleCacheIo({ rootDir, pluginVersion, templates }) {
   }
 
   function invalidateBundleCacheRootCache(targetPath = null) {
-    _selfStatMemo.clear();
+    // Invalidating one cache file must not discard the shared source snapshot
+    // for the other channels in the same synchronous verification pass.
+    if (!targetPath || !_statEpochDepth) _selfStatMemo.clear();
     if (!targetPath) {
       _bundleCacheRootCache = { resolved: '', sig: '', cachedAt: 0, parsed: null };
       _shardRootCache.clear();
@@ -175,11 +114,17 @@ function createBundleCacheIo({ rootDir, pluginVersion, templates }) {
   }
 
   function getBundleSourceFiles() {
+    const selfFiles = getCachedSelfFingerprintFiles();
+    if (_selfFilesDirCache.bundleFiles) return _selfFilesDirCache.bundleFiles;
     const files = [
-      ...getCachedSelfFingerprintFiles(),
+      ...selfFiles,
       { rel: 'style.css', fullPath: path.join(rootDir, 'style.css'), optional: false },
+      { rel: 'src/theme/prism-theme-tokens.css', fullPath: path.join(rootDir, 'src', 'theme', 'prism-theme-tokens.css'), optional: true },
       // i18n-locales.js 活跃语言迷你切片会打入 Channel 1 bootCfg.__uiSlice，纳入源哈希确保缓存强一致
       { rel: 'i18n-locales.js', fullPath: path.join(rootDir, 'i18n-locales.js'), optional: true },
+      { rel: 'src/runtime/i18n-tr-locale.js', fullPath: path.join(rootDir, 'src', 'runtime', 'i18n-tr-locale.js'), optional: true },
+      { rel: 'src/runtime/i18n-vi-locale.js', fullPath: path.join(rootDir, 'src', 'runtime', 'i18n-vi-locale.js'), optional: true },
+      { rel: 'src/runtime/i18n-pt-br-locale.js', fullPath: path.join(rootDir, 'src', 'runtime', 'i18n-pt-br-locale.js'), optional: true },
     ];
     for (const partName of RUNTIME_PARTS) {
       files.push({ rel: partName, fullPath: path.join(rootDir, partName), optional: false });
@@ -191,6 +136,7 @@ function createBundleCacheIo({ rootDir, pluginVersion, templates }) {
         });
       }
     }
+    _selfFilesDirCache.bundleFiles = files;
     return files;
   }
 
@@ -546,11 +492,12 @@ function createBundleCacheIo({ rootDir, pluginVersion, templates }) {
           );
         }
         if (matchedEnt) {
-          if (isValidBundleCacheEntry(matchedEnt, baseTemplate)) {
+          const assembled = validateAndAssembleBundleEntry(matchedEnt, baseTemplate);
+          if (assembled !== null) {
             return {
               hit: true,
               reason: 'hit',
-              expr: baseTemplate.basePrefix + matchedEnt.bootCfgJson + baseTemplate.baseSuffix,
+              expr: assembled,
               codeHash: matchedEnt.codeHash,
               existingEntries: [],
               baseTemplate,

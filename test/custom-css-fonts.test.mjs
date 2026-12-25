@@ -21,8 +21,8 @@ const customAssetsClient = require(path.join(ROOT, 'vendor', 'custom-assets', 'c
 const customAssetsI18n = require(path.join(ROOT, 'vendor', 'custom-assets', 'custom-assets-i18n.js'));
 const terminalFontSync = require(path.join(ROOT, 'vendor', 'custom-assets', 'terminal-font-sync.js'));
 
-const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-const NON_CJK_6_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const NON_CJK_6_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const FORBIDDEN_TERM_RE = /八方旅人|octopath/i;
 
@@ -188,10 +188,11 @@ test('Ch19 default off & triple-zero contract + zero :has() / zero innerHTML hyg
   assert.equal(shouldEnableCustomAssets({ terminalFont: 'nerd-mono' }), true);
 
   const payload = buildCustomAssetsChannel(
-    { customCss: 'on', uiFont: 'inter', terminalFont: 'nerd-mono' },
+    { customCss: 'on', uiFont: 'inter', terminalFont: 'nerd-mono', unrelated: 'omit-out-of-scope-field' },
     { noCache: true }
   );
   assert.ok(typeof payload === 'string' && payload.length > 500, 'active Ch19 payload must be non-empty');
+  assert.equal(payload.includes('omit-out-of-scope-field'), false, 'Ch19 must not serialize unrelated settings');
   assert.equal(payload.includes(':has('), false, 'Ch19 payload must contain 0 :has(');
   assert.equal(
     /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(payload),
@@ -1151,4 +1152,14 @@ test('handleCustomCssStatus, handleCustomCssOpen, handleCustomCssCreateTemplate 
     assert.equal(openLarge.status, 'rejected-too-large');
     assert.equal(openLarge.opened, false);
   });
+});
+
+test('Ch19 font payload excludes unrelated preferences and preserves font choices', () => {
+  const base = { uiFont: 'custom', uiFontCustom: 'PrismFixtureFont', language: 'en' };
+  const first = buildCustomAssetsChannel(base);
+  assert.ok(first.includes('PrismFixtureFont'));
+  const unrelated = buildCustomAssetsChannel({ ...base, mascot: 'off', extraPreference: 'unusedFixture' });
+  assert.equal(first, unrelated);
+  assert.ok(!first.includes('unusedFixture'));
+  assert.ok(first !== buildCustomAssetsChannel({ ...base, uiFontCustom: 'AnotherFixtureFont' }));
 });

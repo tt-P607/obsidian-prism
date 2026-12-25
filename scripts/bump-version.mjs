@@ -206,34 +206,6 @@ function buildAnchorSpecs(parsed) {
       replace: (_, pre, _cur, post) => `${pre}${windows4}${post}`,
     },
     {
-      rel: 'tools/wgc-scene-bridge/app.manifest',
-      label: 'wgc-scene-bridge app.manifest assemblyIdentity 4-part version',
-      pattern: /(<assemblyIdentity\s+version=")([^"]+)(")/,
-      expected: windows4,
-      replace: (_, pre, _cur, post) => `${pre}${windows4}${post}`,
-    },
-    {
-      rel: 'tools/wgc-scene-bridge/ObsidianPrismWgcBridge.csproj',
-      label: 'ObsidianPrismWgcBridge.csproj Version',
-      pattern: /(<Version>)([^<]+)(<\/Version>)/,
-      expected: version,
-      replace: (_, pre, _cur, post) => `${pre}${version}${post}`,
-    },
-    {
-      rel: 'tools/wgc-scene-bridge/ObsidianPrismWgcBridge.csproj',
-      label: 'ObsidianPrismWgcBridge.csproj FileVersion',
-      pattern: /(<FileVersion>)([^<]+)(<\/FileVersion>)/,
-      expected: windows4,
-      replace: (_, pre, _cur, post) => `${pre}${windows4}${post}`,
-    },
-    {
-      rel: 'tools/wgc-scene-bridge/ObsidianPrismWgcBridge.csproj',
-      label: 'ObsidianPrismWgcBridge.csproj AssemblyVersion',
-      pattern: /(<AssemblyVersion>)([^<]+)(<\/AssemblyVersion>)/,
-      expected: windows4,
-      replace: (_, pre, _cur, post) => `${pre}${windows4}${post}`,
-    },
-    {
       rel: 'installer/common/CdpClient.cs',
       label: 'CdpClient.cs PluginManifest fallback version',
       pattern: /(m\.Version\s*=\s*GetString\(raw,\s*"version",\s*")([^"]+)("\);)/,
@@ -307,6 +279,27 @@ function buildAnchorSpecs(parsed) {
       rel: 'vendor/omni-viewer/omni-client.js',
       label: 'omni-client.js VERSION constant',
       pattern: /(const VERSION = ')([^']+)(';)/,
+      expected: version,
+      replace: (_, pre, _cur, post) => `${pre}${version}${post}`,
+    },
+    {
+      rel: 'vendor/prism-dock/dock-tab-system-modules.js',
+      label: 'dock-tab-system-modules.js status header version fallback',
+      pattern: /(G\.__agPrismVersion\|\|b\?\.version\|\|')([^']+)(')/,
+      expected: version,
+      replace: (_, pre, _cur, post) => `${pre}${version}${post}`,
+    },
+    {
+      rel: 'vendor/prism-dock/dock-tab-system-modules.js',
+      label: 'dock-tab-system-modules.js status header meta fallback',
+      pattern: /(meta:`v\$\{ver\|\|')([^']+)('\}`)/,
+      expected: version,
+      replace: (_, pre, _cur, post) => `${pre}${version}${post}`,
+    },
+    {
+      rel: 'vendor/prism-dock/dock-tab-system-about.js',
+      label: 'dock-tab-system-about.js version fallback',
+      pattern: /(gR\('__agPrism'\)\?\.version\|\|')([^']+)(')/,
       expected: version,
       replace: (_, pre, _cur, post) => `${pre}${version}${post}`,
     },
@@ -554,12 +547,16 @@ export function bumpVersion(newVersionRaw, { rootDir = DEFAULT_ROOT, dryRun = fa
 function runCli(argv) {
   const args = argv.slice(2);
   if (args.length === 0 || args.includes('--help') || args.includes('-h')) {
-    console.log('Usage:\n  node scripts/bump-version.mjs --check\n  node scripts/bump-version.mjs <newVersion> [--dry-run]');
+    console.log('Usage:\n  node scripts/bump-version.mjs --check [--tag vX.Y.Z]\n  node scripts/bump-version.mjs <newVersion> [--dry-run]');
     process.exit(0);
   }
   if (args.includes('--check')) {
     const res = checkVersionSync(DEFAULT_ROOT);
-    if (!res.ok) {
+    const tagIndex = args.indexOf('--tag');
+    if (tagIndex >= 0 && args[tagIndex + 1] !== 'v' + res.version) {
+      res.errors.push('[tag] Release tag must match package.json version v' + res.version);
+    }
+    if (res.errors.length > 0) {
       console.error(`Version sync check FAILED (SSOT=${res.version}, win4=${res.windows4}):`);
       for (const err of res.errors) console.error(`  - ${err}`);
       process.exit(1);

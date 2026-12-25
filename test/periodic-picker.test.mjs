@@ -1437,7 +1437,7 @@ test('Security static audit (8 vendor files: 0 innerHTML, 0 setPrefValue, 0 loca
       const deskmatStage = env.document.querySelector('.ag-pp-deskmat-stage');
       assert.ok(deskmatStage, 'Topographic deskmat stage must mount on open');
       assert.equal(deskmatStage.getAttribute('data-has-topo'), '1');
-      const blindKey = env.document.querySelector('button[data-z="2"]');
+      const blindKey = env.document.querySelector('button[data-z="36"]');
       blindKey.dispatchEvent(env.createEventObj('click'));
       const modal = env.document.querySelector('.ag-pp-modal');
       modal.dispatchEvent(env.createEventObj('pointermove', { clientX: 150, clientY: 150 }));
@@ -2302,7 +2302,8 @@ test('V6 Dual-mode wallpapers (8 clean WebP data URIs) & oled-cyber-screen.js da
   painter.render(deckInfoC, { id: 'warm-dark', isLight: false, isMono: false, primaryHex: '#D97706' });
   assert.equal(painter.isAnimating(), false, 'Light->dark transition must return to 0fps idle after 200ms');
 
-  // Regression (#50/#55): hovering blind key 2 He · Helium (G18) must render HELIUM in kicker, never ARGON
+  // Regression (#50/#55): hovering blind key 36 Kr · Krypton (G18) must render KRYPTON in kicker, never ARGON;
+  // and active 2 He · Gemini Helium must render GEMINI · 02 HELIUM (never GEMINI 4 or ARGON).
   const drawnTexts = [];
   const origFillText = canvas._ctx2d.fillText;
   canvas._ctx2d.fillText = function (text, ...rest) {
@@ -2311,13 +2312,13 @@ test('V6 Dual-mode wallpapers (8 clean WebP data URIs) & oled-cyber-screen.js da
   };
   painter.render(
     {
-      z: 2,
-      numLabel: '2',
+      z: 36,
+      numLabel: '36',
       groupCode: 'G18',
-      symbol: 'He',
-      elementEn: 'Helium',
-      title: '2 He · Helium — Unreleased',
-      chemLabel: '氦',
+      symbol: 'Kr',
+      elementEn: 'Krypton',
+      title: '36 Kr · Krypton — Unreleased',
+      chemLabel: '氪',
       subtitle: '第 18 族 · 惰性气体 · 尚未开放的化学元素席位',
       isAvailable: false,
       unreleasedText: '未发布 · 锁定盲键',
@@ -2327,9 +2328,28 @@ test('V6 Dual-mode wallpapers (8 clean WebP data URIs) & oled-cyber-screen.js da
     { id: 'obsidian-dark', isLight: false, isMono: false, primaryHex: '#487396' },
     { reducedMotion: true }
   );
-  const heKicker = drawnTexts.join(' | ');
-  assert.ok(heKicker.includes('HELIUM'), `Expected HELIUM in 2 He OLED kicker, got: ${heKicker}`);
-  assert.equal(heKicker.includes('ARGON'), false, `2 He OLED kicker must never mislabel as ARGON: ${heKicker}`);
+  const krKicker = drawnTexts.join(' | ');
+  assert.ok(krKicker.includes('KRYPTON'), `Expected KRYPTON in 36 Kr OLED kicker, got: ${krKicker}`);
+  assert.equal(krKicker.includes('ARGON'), false, `36 Kr OLED kicker must never mislabel as ARGON: ${krKicker}`);
+
+  drawnTexts.length = 0;
+  painter.render(
+    {
+      z: 36,
+      numLabel: '36',
+      groupCode: 'G18',
+      symbol: 'Kr',
+      title: '36 Kr · Krypton — Unreleased',
+      chemLabel: '氪',
+      isAvailable: false,
+      levels: [],
+    },
+    { id: 'crystal-light', isLight: true, isMono: false, primaryHex: '#2563EB' },
+    { reducedMotion: true }
+  );
+  const krFallbackKicker = drawnTexts.join(' | ');
+  assert.ok(krFallbackKicker.includes('KRYPTON'), `Expected KRYPTON fallback from title for 36 Kr, got: ${krFallbackKicker}`);
+  assert.equal(krFallbackKicker.includes('ARGON'), false, `36 Kr fallback kicker must never say ARGON: ${krFallbackKicker}`);
 
   drawnTexts.length = 0;
   painter.render(
@@ -2338,17 +2358,25 @@ test('V6 Dual-mode wallpapers (8 clean WebP data URIs) & oled-cyber-screen.js da
       numLabel: '2',
       groupCode: 'G18',
       symbol: 'He',
-      title: '2 He · Helium — Unreleased',
+      elementEn: 'Helium',
+      title: 'Gemini Helium',
       chemLabel: '氦',
-      isAvailable: false,
-      levels: [],
+      isAvailable: true,
+      selectedEffort: 'high',
+      levels: [
+        { effort: 'low', label: 'Low' },
+        { effort: 'medium', label: 'Medium' },
+        { effort: 'high', label: 'High' },
+        { effort: 'xhigh', label: 'Extra High' },
+      ],
     },
-    { id: 'crystal-light', isLight: true, isMono: false, primaryHex: '#2563EB' },
+    { id: 'obsidian-dark', isLight: false, isMono: false, primaryHex: '#2DD4BF' },
     { reducedMotion: true }
   );
-  const heFallbackKicker = drawnTexts.join(' | ');
-  assert.ok(heFallbackKicker.includes('HELIUM'), `Expected HELIUM fallback from title for 2 He, got: ${heFallbackKicker}`);
-  assert.equal(heFallbackKicker.includes('ARGON'), false, `2 He fallback kicker must never say ARGON: ${heFallbackKicker}`);
+  const heActiveKicker = drawnTexts.join(' | ');
+  assert.ok(heActiveKicker.includes('GEMINI · 02 HELIUM'), `Expected GEMINI · 02 HELIUM in active 2He OLED kicker, got: ${heActiveKicker}`);
+  assert.equal(heActiveKicker.includes('GEMINI 4'), false, `Active 2He OLED kicker must NEVER say GEMINI 4: ${heActiveKicker}`);
+  assert.equal(heActiveKicker.includes('ARGON'), false, `Active 2He OLED kicker must never say ARGON: ${heActiveKicker}`);
 
   painter.dispose();
   assert.equal(painter.isAnimating(), false);
@@ -6047,7 +6075,7 @@ test('V14.1 Theme-Native Hairline Mini-Badge (.ag-pp-mini-keycap): Zero Fake 3D 
     }
   }
 
-  // 2) Verify Smart Non-Redundant Micro-Labels across Elements (1H/6C/10Ne/18Ar), Orchestrator (0·6C/0·Ne/0·Ar/0·Op), and Aux (OP/SN/FL/GP)
+  // 2) Verify Smart Non-Redundant Micro-Labels across Elements (1H/6C/10Ne/18Ar), Orchestrator (0·6C/0·10Ne/0·18Ar/0·Op), and Aux (OP/SN/FL/GP)
   env.html.setAttribute('data-ag-cs-accent', 'follow');
   for (const [opt, expText] of [
     [hHigh, '1H'],
@@ -6070,8 +6098,8 @@ test('V14.1 Theme-Native Hairline Mini-Badge (.ag-pp-mini-keycap): Zero Fake 3D 
 
   for (const [plannerOpt, expOrchCode] of [
     [cHigh, '0·6C'],
-    [neHigh, '0·Ne'],
-    [arHigh, '0·Ar'],
+    [neHigh, '0·10Ne'],
+    [arHigh, '0·18Ar'],
     [opus, '0·Op'],
   ]) {
     hostState.selectedModel = orch;
@@ -8237,7 +8265,7 @@ test('Orchestrator mini-keycap dynamically tracks live invoked telemetry model, 
 
   // 2) Mutating #context-model updates via scoped MutationObserver without body observer
   const transitions = [
-    ['Gemini 4 Neon (High)', '0·Ne'],
+    ['Gemini 4 Neon (High)', '0·10Ne'],
     ['Gemini 4 Carbon (High)', '0·6C'],
     ['Claude Opus 4.6 (Thinking)', '0·Op'],
   ];
@@ -8248,41 +8276,41 @@ test('Orchestrator mini-keycap dynamically tracks live invoked telemetry model, 
     badge = getBadge();
     assert.equal(badge.textContent, expectedBadge, `Expected ${expectedBadge} when live model is ${modelName}`);
     assert.equal(badge.getAttribute('data-live-model'), modelName);
-    if (expectedBadge === '0·Ne') {
+    if (expectedBadge === '0·10Ne') {
       assert.notEqual(badge.style.getPropertyValue('--mk-bg'), hydroBg, 'Hydrogen tint must differ from Orchestrator gold tint');
     }
   }
 
-  // 3) Same-symbol transition: live Gemini 4 Neon (0·Ne) -> placeholder '—' fallback (0·Ne) clears data-live-model & re-sets on live restore
+  // 3) Same-symbol transition: live Gemini 4 Neon (0·10Ne) -> placeholder '—' fallback (0·10Ne) clears data-live-model & re-sets on live restore
   ctxModel.textContent = 'Gemini 4 Neon (High)';
   env.triggerMutations(ctxModel, [{ type: 'characterData', target: ctxModel }]);
   env.advanceTime(50);
   badge = getBadge();
-  assert.equal(badge.textContent, '0·Ne');
+  assert.equal(badge.textContent, '0·10Ne');
   assert.equal(badge.getAttribute('data-live-model'), 'Gemini 4 Neon (High)');
 
   ctxModel.textContent = '—';
   env.triggerMutations(ctxModel, [{ type: 'characterData', target: ctxModel }]);
   env.advanceTime(50);
   badge = getBadge();
-  assert.equal(badge.textContent, '0·Ne');
+  assert.equal(badge.textContent, '0·10Ne');
   assert.equal(badge.getAttribute('data-live-model'), null, 'Fallback with same shortLabel must still clear data-live-model');
 
   ctxModel.textContent = 'Antigravity Model';
   env.triggerMutations(ctxModel, [{ type: 'characterData', target: ctxModel }]);
   env.advanceTime(50);
   badge = getBadge();
-  assert.equal(badge.textContent, '0·Ne');
+  assert.equal(badge.textContent, '0·10Ne');
   assert.equal(badge.getAttribute('data-live-model'), null, 'Placeholder Antigravity Model must fall back cleanly');
 
   ctxModel.textContent = 'Orchestrator';
   env.triggerMutations(ctxModel, [{ type: 'characterData', target: ctxModel }]);
   env.advanceTime(50);
   badge = getBadge();
-  assert.equal(badge.textContent, '0·Ne');
+  assert.equal(badge.textContent, '0·10Ne');
   assert.equal(badge.getAttribute('data-live-model'), null, 'Bare Orchestrator label must fall back cleanly');
 
-  // 4) Fallback bar with connection: local-estimate is ignored and falls back to planner (0·Ne)
+  // 4) Fallback bar with connection: local-estimate is ignored and falls back to planner (0·10Ne)
   pulseBar.setAttribute('data-ag-prism-fallback', '1');
   ctxModel.textContent = 'Gemini 4 Hydrogen (High)';
   env.window.__agPrismTelemetry = {
@@ -8293,7 +8321,7 @@ test('Orchestrator mini-keycap dynamically tracks live invoked telemetry model, 
   };
   inst.syncBadges();
   badge = getBadge();
-  assert.equal(badge.textContent, '0·Ne');
+  assert.equal(badge.textContent, '0·10Ne');
   assert.equal(badge.getAttribute('data-live-model'), null);
 
   // 5) Switching away from Orchestrator to a regular model immediately disconnects #context-model MO (zero idle observer overhead)
@@ -8603,79 +8631,73 @@ test('Phase 2 tri-state config compatibility, Ch8 conditional 2D/3D bundling, ho
   }
   const settingsPanelMod = require(path.join(ROOT_DIR, 'settings-panel.js'));
   const { createSettingsMiniDom } = await import('./helpers/mini-dom.mjs');
-  const { doc: sDoc } = createSettingsMiniDom({ headingText: 'General' });
+  const { doc: sDoc } = createSettingsMiniDom({ headingText: 'Appearance' });
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
   const dockOpenCalls = [];
   globalThis.document = sDoc;
   globalThis.window = {
     document: sDoc,
-    __agPrismI18nExtBeta4: i18nExt,
     __agPrismDock: {
       getState: () => ({}),
       open: (opts) => dockOpenCalls.push(opts),
     },
   };
-  globalThis.__agPrismI18nExtBeta4 = i18nExt;
-  const savedSettings = [];
-  let liveMode = 'standard';
   try {
     settingsPanelMod.mountOrSyncSettingsSection({
       version: cdp.PLUGIN_VERSION,
       getLang: () => 'zh-CN',
-      uiText: (l) => require(path.join(ROOT_DIR, 'i18n-locales.js')).getUiStrings(l),
-      isZh: () => true,
-      i18nCore: require(path.join(ROOT_DIR, 'i18n-core.js')),
-      formatSettingsSummary: () => 'summary',
-      resolveSettingRowActiveValue: (k) => (k === 'periodicModelPicker' ? liveMode : undefined),
-      isSettingButtonMatch: (k, valJson, cur) => JSON.stringify(cur) === valJson,
-      saveSetting: (k, v) => { savedSettings.push([k, v]); if (k === 'periodicModelPicker') liveMode = v; },
-      saveSettingsBatch: () => {},
-      getConfig: () => ({ ...cdp.DEFAULT_CONFIG, periodicModelPicker: liveMode }),
-      getThoughtTranslateMode: () => 'off',
+      document: sDoc,
       runGuardedMut: (fn) => fn(),
     });
     const sec = sDoc.getElementById('ag-cs-settings-sec');
-    assert.ok(sec, 'Settings section must mount in mini-dom');
-    const foldBtn = sec.querySelector('[data-ag-cs-fold-btn]');
-    if (foldBtn) foldBtn.click();
-    const ppRow = sec.querySelector('[data-ag-cs-row="periodicModelPicker"]');
-    assert.ok(ppRow, 'periodicModelPicker row must render in settings panel');
-    const ppBtns = Array.from(ppRow.querySelectorAll('button[data-ag-cs-key="periodicModelPicker"]'));
-    assert.deepEqual(
-      ppBtns.map((b) => JSON.parse(b.getAttribute('data-ag-cs-val'))),
-      ['off', 'standard', 'keyboard3d'],
-      'periodicModelPicker settings row must render 3-state segmented control: off | standard | keyboard3d'
-    );
-    assert.equal(ppBtns[1].getAttribute('aria-pressed'), 'true', 'standard must be pressed by default');
-    assert.ok(
-      ppBtns[1].textContent.includes('标准') &&
-        !ppBtns[1].textContent.includes('低功耗') &&
-        ppBtns[2].textContent.includes('3D') &&
-        ppBtns[2].textContent.includes('高占用'),
-      `periodicModelPicker labels must use clean standard default & high-load 3D wording (got: "${ppBtns[1].textContent}" / "${ppBtns[2].textContent}")`
-    );
-    ppBtns[2].click();
-    assert.equal(
-      savedSettings.some(([k, v]) => k === 'periodicModelPicker' && v === 'keyboard3d'),
-      false,
-      'clicking keyboard3d without 3D DLC must not save keyboard3d'
-    );
-    assert.equal(ppBtns[1].getAttribute('aria-pressed'), 'true', 'standard must remain aria-pressed="true" when 3D DLC is missing');
-    assert.deepEqual(
-      dockOpenCalls,
-      [{ tab: 'workspace', subtab: 'models', highlightSection: 'periodicModelPicker' }],
-      'clicking keyboard3d without 3D DLC must open Prism Dock workspace/models'
-    );
-
-    sDoc.documentElement.setAttribute('data-ag-pp-3d', '1');
-    ppBtns[2].click();
-    assert.deepEqual(savedSettings.at(-1), ['periodicModelPicker', 'keyboard3d']);
+    assert.ok(sec && sec.getAttribute('data-ag-prism-settings-bridge') === '1', 'Ch9 bridge must mount in mini-dom');
+    sec.querySelector('[data-ag-prism-open-dock-btn="1"]').click();
+    await new Promise((r) => setTimeout(r, 15));
+    settingsPanelMod.openSettings('workspace');
+    assert.deepEqual(dockOpenCalls, [{ tab: 'appearance' }, { tab: 'workspace' }]);
   } finally {
     if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
     if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
-    delete globalThis.__agPrismI18nExtBeta4;
   }
+
+  // Verify Ch20 Dock Workspace renders 3-state periodicModelPicker & gates keyboard3d without 3D DLC
+  const { doc: wDoc } = createSettingsMiniDom();
+  const dockDir = path.join(ROOT_DIR, 'vendor', 'prism-dock');
+  const wSb = { document: wDoc, console, setTimeout, clearTimeout };
+  wSb.window = wSb;
+  wSb.globalThis = wSb;
+  const wVm = vm.createContext(wSb);
+  for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-workspace.js']) {
+    vm.runInContext(fs.readFileSync(path.join(dockDir, f), 'utf8'), wVm);
+  }
+  const savedSettings = [];
+  const wsToastCalls = [];
+  const wsState = {
+    lang: 'zh-CN',
+    activeSubtab: 'models',
+    config: { ...cdp.DEFAULT_CONFIG, language: 'zh-CN', periodicModelPicker: 'standard', showDownloadableContent: true },
+    dlcState: { packs: [{ id: 'periodic-keyboard-3d', installed: false }], installed: [] },
+  };
+  const wsHost = wDoc.createElement('div');
+  const wsBridges = wSb.__agPrismDockBridges;
+  wSb.__agPrismDockModules.workspace.render(wsHost, {
+    doc: wDoc, win: wSb, lang: 'zh-CN', uiKit: wSb.__agPrismDockUiKit, bridges: wsBridges,
+    store: wSb.__agPrismDockStore, el: wsBridges.createEl(wDoc), t: wsBridges.createTranslator(wsState, { doc: wDoc, win: wSb }),
+    state: wsState,
+    toast: (m, kind) => wsToastCalls.push({ m, kind }),
+    showHumanError: () => {},
+    patchConfig: (p) => { Object.entries(p).forEach(([k, v]) => savedSettings.push([k, v])); Object.assign(wsState.config, p); return Promise.resolve({ ok: true }); },
+    callDock: async () => ({ ok: true, packs: wsState.dlcState.packs, installed: wsState.dlcState.installed }),
+  });
+  const ppSeg = wsHost.querySelector('[data-prism-key="periodicModelPicker"]');
+  assert.ok(ppSeg, 'Dock Workspace must render periodicModelPicker segmented control');
+  const ppBtns = Array.from(ppSeg.querySelectorAll('.prism-seg-btn'));
+  assert.deepEqual(ppBtns.map((b) => b.getAttribute('data-value')), ['standard', 'keyboard3d', 'off']);
+  assert.equal(ppBtns[0].getAttribute('aria-pressed'), 'true');
+  ppBtns[1].click();
+  assert.equal(savedSettings.some(([k, v]) => k === 'periodicModelPicker' && v === 'keyboard3d'), false);
+  assert.ok(wsToastCalls.length >= 1, 'Clicking locked 3D picker without DLC must notify user');
 });
 
 test('Wave F: 2D periodic-2d-style & 3D bento-ui wallpaper adaptive prism CSS (0 :has(, 100% ASCII, budget safe)', () => {
@@ -8823,4 +8845,120 @@ test('Issue #245 regression: lazy stub mini-keycap CSS aligns with full Ch8 layo
 
   vm.runInContext(cdp.PERIODIC_PICKER_REMOVE_EXPRESSION, env.sandbox);
   assert.deepEqual(env.getCounts(), { docListeners: 0, winListeners: 0, activeTimers: 0, activeRafs: 0, activeObservers: 0 }, 'Symmetric teardown must leave 0 listeners/timers/rafs/observers');
+});
+
+test('Gemini Helium (2He) 501.6nm emerald-cyan regression: catalog 4-tier Extra High, 3D OLED/WebGL/Bento, 11-locale 3D i18n, non-planner lock & 18Ar retirement compat', () => {
+  const catalog = require(MODEL_CATALOG_FILE);
+  const i18n9 = require(path.join(PERIODIC_PICKER_DIR, 'periodic-i18n-9loc.js'));
+  const bento = require(BENTO_UI_FILE);
+  const oledApi = require(OLED_SCREEN_FILE);
+  const kb3d = require(KEYBOARD_3D_FILE);
+
+  // 1) Catalog: CORE_FOUR_ELEMENTS = [1, 2, 6, 10], 4-tier Gemini Helium (Low/Medium/High/Extra High), NO "Gemini 4 Helium"
+  assert.deepEqual(catalog.CORE_FOUR_ELEMENTS.map((e) => e.slotZ), [1, 2, 6, 10]);
+  assert.equal(catalog.MINI_BADGE_SOUL_HEX[2].dark, '#2DD4BF');
+  assert.equal(catalog.MINI_BADGE_SOUL_HEX[2].light, '#0F766E');
+  assert.ok(catalog.HUD_GEM_STYLES[2] && catalog.BENCHMARK_2026Q4_DB[2] && catalog.ELEMENT_LORE[2]);
+  assert.ok(catalog.MINI_BADGE_SOUL_HEX[18] && catalog.BENCHMARK_2026Q4_DB[18] && catalog.ELEMENT_LORE[18], '18Ar historical compat must remain intact');
+
+  const heOpts = [
+    { label: 'Gemini Helium (Low)', modelId: 'gemini-helium-low' },
+    { label: 'Gemini Helium (Medium)', modelId: 'gemini-helium-medium' },
+    { label: 'Gemini Helium (High)', modelId: 'gemini-helium-high' },
+    { label: 'Gemini Helium (Extra High)', modelId: 'gemini-helium-xhigh' },
+    { label: 'Gemini 4 Carbon (High)', modelId: 'gemini-4-c-high' },
+    { label: 'Gemini 4 Neon (High)', modelId: 'gemini-4-ne-high' },
+    { label: 'Gemini 4 Hydrogen (High)', modelId: 'gemini-4-h-high' },
+  ];
+  for (const [label, expectedEffort] of [
+    ['Gemini Helium (Low)', 'low'],
+    ['Gemini Helium (Medium)', 'medium'],
+    ['Gemini Helium (High)', 'high'],
+    ['Gemini Helium (Extra High)', 'xhigh'],
+    ['gemini-helium-xhigh', 'xhigh'],
+  ]) {
+    const parsed = catalog.parseElementModelLabel(label);
+    assert.ok(parsed, `Must parse ${label}`);
+    assert.equal(parsed.slotZ, 2);
+    assert.equal(parsed.symbol, 'He');
+    assert.equal(parsed.effort, expectedEffort);
+  }
+  const grouped = catalog.matchGoogleElementModels(heOpts);
+  assert.ok(grouped.byZ.has(2), '2He must be grouped as active element');
+  assert.equal(grouped.byZ.has(18), false, 'Omitted 18Ar must gracefully retire to blind key');
+  const heEntry = grouped.byZ.get(2);
+  assert.equal(heEntry.baseName, 'Gemini Helium');
+  assert.equal(heEntry.baseName.includes('Gemini 4'), false, 'Must NEVER synthesize Gemini 4 Helium');
+  assert.deepEqual(heEntry.levels.map((l) => l.effort), ['low', 'medium', 'high', 'xhigh']);
+
+  // 2) 3D Bento / OLED / WebGL2 artwork & i18n packs
+  assert.deepEqual(bento.CORE_FOUR_ELEMENTS.map((e) => e.slotZ), [1, 2, 6, 10]);
+  assert.ok(bento.HUD_GEM_STYLES[2] && bento.HUD_GEM_STYLES[2].dot.includes('#2DD4BF'));
+  const heMiniDark = bento.miniKeycapColorsForZ(2, { id: 'obsidian-dark', isLight: false, isMono: false });
+  const heMiniLight = bento.miniKeycapColorsForZ(2, { id: 'crystal-light', isLight: true, isMono: false });
+  assert.ok(heMiniDark.bg && heMiniDark.fg && heMiniLight.bg && heMiniLight.fg);
+  assert.notEqual(heMiniDark.fg, bento.miniKeycapColorsForZ(10, { id: 'obsidian-dark', isLight: false, isMono: false }).fg, '2He emerald-cyan must differ from adjacent 10Ne coral');
+
+  const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+  for (const loc of ['zh-TW', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+    const pk = i18n9.getPack(loc);
+    assert.ok(pk && pk.elLore[2] && pk.elTag[2] && Array.isArray(pk.elScenes[2]) && pk.elScenes[2].length === 3, `Locale ${loc} missing 3D 2He i18n`);
+    if (loc !== 'zh-TW' && loc !== 'ja') {
+      assert.equal(CJK_RE.test(pk.elLore[2] + pk.elTag[2] + pk.elScenes[2].join('')), false, `Locale ${loc} 2He 3D i18n must contain 0 CJK`);
+    }
+  }
+  assert.ok(catalog.ELEMENT_LORE[2].en && catalog.ELEMENT_LORE[2].zh && catalog.ELEMENT_SPEC_PROFILES[2].scenesEn.length === 3);
+  assert.equal(CJK_RE.test(catalog.ELEMENT_LORE[2].en + catalog.ELEMENT_SPEC_PROFILES[2].taglineEn + catalog.ELEMENT_SPEC_PROFILES[2].scenesEn.join('')), false);
+  const slicedJa = i18n9.sliceRuntimeScript('ja');
+  assert.ok(slicedJa.includes('eK="1,2,6,10,18,fallback"'), 'Sliced 3D i18n script must include Z=2 in eK');
+
+  // 3) Live 3D picker sandbox: 2He active emerald keycap + #0 ORCH non-planner lock + OLED hue-shifted wallpaper + 0 Gemini 4 Helium
+  const env = createPeriodicSandbox({ mock2d: true, mockWebGL2: true });
+  loadGrainAssetsInSandbox(env);
+  loadOledScreenInSandbox(env);
+  loadKeyboard3DInSandbox(env);
+  const triggerBtn = env.makeElement('button', {
+    attrs: { 'data-testid': 'model-selector-trigger' },
+    text: 'Gemini Helium (Extra High)',
+  });
+  env.body.appendChild(triggerBtn);
+  env.window.__agPeriodicMockHost = {
+    modelOptions: [
+      ...heOpts,
+      { label: 'Orchestrator (Gemini 4 Carbon)', modelId: 'orchestrator' },
+    ],
+    orchestratorPlanners: [
+      { label: 'Gemini 4 Carbon (High)', modelId: 'gemini-4-c-high' },
+      { label: 'Gemini 4 Neon (High)', modelId: 'gemini-4-ne-high' },
+    ],
+    selectedModel: { label: 'Gemini Helium (Extra High)', modelId: 'gemini-helium-xhigh' },
+    setModelConfigByLabelForConversation: () => {},
+  };
+  const { mountPeriodicPicker } = require(PERIODIC_PICKER_FILE);
+  const inst = mountPeriodicPicker({ root: env.window, doc: env.document, mode: 'keyboard3d' });
+  try {
+    const mini = triggerBtn.querySelector('.ag-pp-mini-keycap');
+    assert.ok(mini, '3D picker must render mini-keycap for Gemini Helium');
+    assert.equal(mini.getAttribute('data-z'), '2');
+    assert.equal(mini.getAttribute('data-symbol'), 'He');
+
+    inst.open(triggerBtn);
+    const heBtn = env.document.querySelector('button[data-z="2"]');
+    const arBtn = env.document.querySelector('button[data-z="18"]');
+    assert.equal(heBtn.getAttribute('data-available'), '1', '2He must be lit in 3D picker when present');
+    assert.equal(arBtn.getAttribute('data-available'), '0', '18Ar must dim to blind key when omitted from host options');
+
+    const orchBtn = env.document.querySelector('button[data-aux-id="orchestrator"]');
+    assert.ok(orchBtn, 'Orchestrator aux key must exist');
+    orchBtn.dispatchEvent(env.createEventObj('click'));
+    assert.equal(inst.getStatus().orchLatched, true, 'Clicking #0 ORCH in 3D picker must latch orchLatched');
+    assert.equal(heBtn.getAttribute('data-available'), '0', '2He must dim as non-planner under #0 ORCH');
+    assert.equal(env.document.querySelector('button[data-z="6"]').getAttribute('data-available'), '1', '6C remains unlocked planner');
+    assert.notEqual(inst.getStatus().selectedZ, 2, '2He must yield selection to a supported planner when #0 ORCH latches');
+    heBtn.dispatchEvent(env.createEventObj('click'));
+    assert.notEqual(inst.getStatus().selectedZ, 2, 'Clicking locked 2He under #0 ORCH must not select 2He');
+  } finally {
+    inst.destroy();
+  }
+  assert.deepEqual(env.getCounts(), { docListeners: 0, winListeners: 0, activeTimers: 0, activeRafs: 0, activeObservers: 0 });
 });

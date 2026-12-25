@@ -20,8 +20,7 @@ import {
   resolveActiveConfigPayload,
   collectOptionalOmniTopEntries,
   collectNativePluginEntries,
-  createInstallManifestPayload,
-  INSTALL_MANIFEST_FILENAME,
+  assembleInstallerPayload,
   buildMultiResIco,
   buildZip,
 } from './build-common.mjs';
@@ -50,7 +49,7 @@ function resolveBuildVersion(overrideVersion = null) {
       }
     } catch {}
   }
-  const parsed = parseSemver(raw || cdp.PLUGIN_VERSION || '1.0.9-beta.10');
+  const parsed = parseSemver(raw || cdp.PLUGIN_VERSION || '1.1.3');
   if (!parsed) {
     throw new Error(`Invalid package version for PE metadata: "${raw}"`);
   }
@@ -101,8 +100,10 @@ function compileWatcherBinary({ csc, icoPath, stageDir, watcherOut, verInfo }) {
   }
   const commonMiniJson = path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs');
   const commonCdpClient = path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs');
+  const commonWindowsShortcut = path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs');
   const commonRuntimeChannels = path.join(ROOT_DIR, 'installer', 'common', 'RuntimeChannels.cs');
   const watcherMain = path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs');
+  const watcherOneShot = path.join(ROOT_DIR, 'installer', 'watcher', 'OneShotRelaunch.cs');
   const watcherPicker = path.join(ROOT_DIR, 'installer', 'watcher', 'FilePicker.cs');
 
   execFileSync(csc, [
@@ -123,8 +124,10 @@ function compileWatcherBinary({ csc, icoPath, stageDir, watcherOut, verInfo }) {
     watcherAsmInfoPath,
     commonMiniJson,
     commonCdpClient,
+    commonWindowsShortcut,
     commonRuntimeChannels,
     watcherMain,
+    watcherOneShot,
     watcherPicker,
   ], { stdio: 'inherit' });
 }
@@ -217,18 +220,7 @@ function buildInstaller({
       ...optionalOmniTopEntries,
     ];
     const nativeEntries = collectNativePluginEntries(activeConfigPayload);
-    const installManifestPayload = createInstallManifestPayload({
-      version: verInfo.version,
-      installEntries: topEntries,
-      pluginEntries: nativeEntries,
-    });
-
-    const payloadFiles = [
-      ...topEntries,
-      { name: INSTALL_MANIFEST_FILENAME, data: installManifestPayload.buffer },
-      ...nativeEntries,
-      { name: `native-plugin/${INSTALL_MANIFEST_FILENAME}`, data: installManifestPayload.buffer },
-    ];
+    const payloadFiles = assembleInstallerPayload(verInfo.version, topEntries, nativeEntries);
 
     const payloadZip = path.join(stageDir, 'payload.zip');
     fs.writeFileSync(payloadZip, buildZip(payloadFiles));
@@ -248,6 +240,7 @@ function buildInstaller({
     const setupManifest = path.join(ROOT_DIR, 'installer', 'setup', 'app.manifest');
     const commonMiniJson = path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs');
     const commonCdpClient = path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs');
+    const commonWindowsShortcut = path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs');
     const commonRuntimeChannels = path.join(ROOT_DIR, 'installer', 'common', 'RuntimeChannels.cs');
     const commonInstallManifest = path.join(ROOT_DIR, 'installer', 'common', 'InstallManifest.cs');
     const setupMain = path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs');
@@ -274,6 +267,7 @@ function buildInstaller({
       installerAsmInfoPath,
       commonMiniJson,
       commonCdpClient,
+      commonWindowsShortcut,
       commonRuntimeChannels,
       commonInstallManifest,
       setupMain,

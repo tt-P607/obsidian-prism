@@ -6,12 +6,36 @@ const aliases=new Map([
  ['model_placeholder_m318','Gemini 3.8 Flash (High)'],
  ['model_placeholder_m319','Gemini 3.8 Flash (Medium)'],
  ['model_placeholder_m320','Gemini 3.8 Flash (Low)'],
+ ['model_placeholder_m381','Gemini Flash Next'],
+ ['model_placeholder_m400','Claude Opus 5.5 (Low)'],
+ ['model_placeholder_m401','Claude Opus 5.5 (Medium)'],
+ ['model_placeholder_m402','Claude Opus 5.5 (High)'],
+ ['model_placeholder_m403','Claude Sonnet 5.5 (Low)'],
+ ['model_placeholder_m404','Claude Sonnet 5.5 (Medium)'],
+ ['model_placeholder_m405','Claude Sonnet 5.5 (High)'],
+ ['model_placeholder_m427','Gemini Carbon (High)'],
+ ['model_placeholder_m437','Gemini Carbon (Medium)'],
+ ['model_placeholder_m438','Gemini Carbon (Low)'],
+ ['model_placeholder_m525','Gemini Hydrogen (High)'],
+ ['model_placeholder_m526','Gemini Hydrogen (Medium)'],
+ ['model_placeholder_m527','Gemini Hydrogen (Low)'],
+ ['model_placeholder_m528','Gemini Hydrogen (XHigh)'],
+ ['model_placeholder_m532','Gemini Neon (High)'],
+ ['model_placeholder_m533','Gemini Neon (Medium)'],
+ ['model_placeholder_m534','Gemini Neon (Low)'],
+ ['model_placeholder_m535','Gemini Neon (XHigh)'],
+ ['model_placeholder_m537','Orchestrator (Neon)'],
+ ['model_placeholder_m556','Gemini Helium (High)'],
+ ['model_placeholder_m557','Gemini Helium (Medium)'],
+ ['model_placeholder_m558','Gemini Helium (Low)'],
+ ['model_placeholder_m559','Gemini Helium (XHigh)'],
+ ['model_placeholder_m667','Orchestrator (Carbon)'],
  ['model_placeholder_m35','Claude Sonnet 4.6 (Thinking)'],
  ['model_placeholder_m26','Claude Opus 4.6 (Thinking)'],
  ['model_openai_gpt_oss_120b_medium','GPT-OSS 120B (Medium)'],
 ]);
 function fmtEffort(raw){
- if(!raw||raw==='n')return '';
+ if(!raw||raw==='n'||raw==='default')return '';
  const clean=raw.toLowerCase();
  if(clean==='xhigh')return 'XHigh';
  if(clean==='extra-high')return 'Extra High';
@@ -40,16 +64,16 @@ function identify(model){
   .replace(/(?:^|[\s_-])\d+(?:\.\d+)?\s*[km]-context(?=$|[\s_(-])/ig,' ')
   .replace(/(?:^|[\s_-])(?:(?:100|128|200|256|400|512|1000|1024)k|[12]m)(?=$|[\s_(-])/ig,' ')
   .replace(/\s+/g,' ').trim();
- const normalized=cleaned.toLowerCase().replace(/(\d)[._-](\d)/g,'$1.$2').replace(/[\s()_]+/g,'-').replace(/-+$/,'');
- let match=normalized.match(/^gemini-(3(?:\.\d+)?)-(flash-lite|flash|pro|ultra|lite)(?:-(n|xhigh|extra-high|extra|high|medium|low))?$/);
+ const normalized=cleaned.toLowerCase().replace(/^model[-_]+(?!placeholder)/,'').replace(/(\d)[._-](\d)/g,'$1.$2').replace(/[\s()_]+/g,'-').replace(/(?:^|-)tiered(?=-|$)/g,'').replace(/-+/g,'-').replace(/^-|-$/g,'');
+ let match=normalized.match(/^gemini-(3(?:\.\d+)?)-(flash-lite|flash|pro|ultra|lite)(?:-(n|xhigh|extra-high|extra|high|medium|low|thinking|default))?(?:-([a-z]))?$/);
  if(match){const fam=match[2].split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join(' ');const eff=fmtEffort(match[3]);return {key:`gemini-${match[1]}-${match[2]}`,explicit,display:`Gemini ${match[1]} ${fam}`+(eff?` (${eff})`:'')};}
- match=normalized.match(/^gemini-(2\.5)-(flash-lite|flash|pro)(?:-(n|xhigh|extra-high|extra|high|medium|low))?$/);
+ match=normalized.match(/^gemini-(2\.5)-(flash-lite|flash|pro)(?:-(n|xhigh|extra-high|extra|high|medium|low|thinking|default))?(?:-([a-z]))?$/);
  if(match){const fam=match[2].split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join(' ');const eff=fmtEffort(match[3]);return {key:`gemini-2.5-${match[2]}`,explicit,display:`Gemini 2.5 ${fam}`+(eff?` (${eff})`:'')};}
- match=normalized.match(/^gemini-4-(neon|carbon|argon|hydrogen|pro|flash|ultra|lite)(?:-(n|xhigh|extra-high|extra|high|medium|low))?$/);
- if(match){const fam=match[1][0].toUpperCase()+match[1].slice(1);const eff=fmtEffort(match[2]);return {key:`gemini-4-${match[1]}`,explicit,display:`Gemini 4 ${fam}`+(eff?` (${eff})`:'')};}
- match=normalized.match(/^gemini-4(?:\.\d+)?(?:-(n|xhigh|extra-high|extra|high|medium|low))?$/);
+ match=normalized.match(/^gemini-(?:4-)?(neon|carbon|argon|hydrogen|helium|pro|flash(?:-next)?|ultra|lite)(?:-(?:[a-z]-)?(xhigh|extra-high|extra|high|medium|low|thinking|default|n)(?:-[a-z])?|-[a-z])?$/);
+ if(match){const fam=match[1].split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join(' ');const eff=fmtEffort(match[2]);return {key:`gemini-${match[1]}`,explicit,display:`Gemini ${fam}`+(eff?` (${eff})`:'')};}
+ match=normalized.match(/^gemini-4(?:\.\d+)?(?:-(n|xhigh|extra-high|extra|high|medium|low|thinking|default))?$/);
  if(match){const eff=fmtEffort(match[1]);return {key:'gemini-4',explicit,display:'Gemini 4'+(eff?` (${eff})`:'')};}
- match=normalized.match(/^(?:gemini-pro-)?orchestrator(?:-(neon|carbon|argon|hydrogen))?$/);
+ match=normalized.match(/^(?:gemini-pro-)?orchestrator(?:-(neon|carbon|argon|hydrogen|helium))?$/);
  if(match)return {key:'orchestrator',explicit,display:'Orchestrator'+(match[1]?` (${match[1][0].toUpperCase()+match[1].slice(1)})`:'')};
  match=normalized.match(/^claude-(sonnet|opus|haiku)-(\d+(?:\.\d+)?)(?:-(thinking|extra-high|xhigh|high|medium|low|max))?(?:-\d{8})?$/);
  if(match){const tier=match[1][0].toUpperCase()+match[1].slice(1);const eff=fmtEffort(match[3]);return {key:`claude-${match[1]}-${match[2]}`,explicit,display:`Claude ${tier} ${match[2]}`+(eff?` (${eff})`:'')};}
@@ -62,9 +86,15 @@ function identify(model){
  return {key:null,explicit,display:name};
 }
 export function formatModelName(model){return identify(model)?.display||null;}
+const PH_RE=/^model_placeholder_/i;
+export function resolveDisplayModel(value,fallback=''){
+ const n=v=>String(v||'').replace(/[\x00-\x1f\x7f]/g,'').trim().slice(0,120);
+ const s=n(value),f=s?(formatModelName(s)||s):'';if(f&&!PH_RE.test(f))return f.slice(0,120);
+ const b=n(fallback),bf=b?(formatModelName(b)||b):'';return bf&&!PH_RE.test(bf)?bf.slice(0,120):'Unknown';
+}
 function familyReference(key){
  if(key==='gemini-3.8-flash')return {tokens:1048576,label:'1,048,576',kind:'provider-input-limit',source:'https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash',checkedAt:'2026-10-14'};
- if(/^gemini-(?:4|3(?:\.\d+)?|2\.5)(?:-|$)/.test(key)||key==='orchestrator'){
+ if(/^gemini-(?:helium|neon|carbon|argon|hydrogen|pro|flash|ultra|lite|4|3(?:\.\d+)?|2\.5)(?:-|$)/.test(key)||key==='orchestrator'){
   return {tokens:1048576,label:'1,048,576',kind:'provider-input-limit',source:'https://ai.google.dev/gemini-api/docs/long-context',checkedAt:'2026-12-01'};
  }
  if(key==='gpt-oss-120b')return {tokens:131072,label:'131,072',kind:'provider-context-window',source:'https://developers.openai.com/api/docs/models/gpt-oss-120b',checkedAt:'2026-10-14'};
@@ -117,7 +147,8 @@ const CAPACITY_SOURCES=new Set([
  'model-reference',
  'default-fallback',
 ]);
-export function contextMetrics(metadata,{model=null,sampledAt=null,compacted=false,estimatedAfterCompaction=false,source=null,capacitySource=null}={}){
+const cleanRouteTag=v=>typeof v==='string'&&v.trim()?v.trim().replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,'').slice(0,256):null;
+export function contextMetrics(metadata,{model=null,sampledAt=null,compacted=false,estimatedAfterCompaction=false,compactedCount=0,source=null,capacitySource=null,routedModel=null,selectedModel=null,modelEnum=null,routeMismatch=false}={}){
  if(!metadata||typeof metadata!=='object'||Array.isArray(metadata))return null;
  const usedTokens=count(metadata.estimatedTokensUsed),rawMax=count(metadata.maxContextTokens);
  if(usedTokens===null)return null;
@@ -131,7 +162,9 @@ export function contextMetrics(metadata,{model=null,sampledAt=null,compacted=fal
  const providerMaxTokens=keepExplicitRef?rawMax:(reference?.tokens??null);
  const providerCapacityLabel=keepExplicitRef?rawMax.toLocaleString('en-US'):(reference?.label??null);
  const isCompacted=compacted===true||estimatedAfterCompaction===true;
+ const cmpCount=Number.isFinite(Number(compactedCount))&&Number(compactedCount)>0?Math.floor(Number(compactedCount)):(isCompacted?1:0);
  const resolvedSource=typeof source==='string'&&CONTEXT_SOURCES.has(source)?source:'Antigravity context window metadata';
+ const rm=cleanRouteTag(routedModel),sm=cleanRouteTag(selectedModel),me=cleanRouteTag(modelEnum);
  return {
   usedTokens,maxTokens,remainingTokens:maxTokens===null?null:Math.max(0,maxTokens-usedTokens),
   usedFraction:maxTokens===null?null:usedTokens/maxTokens,
@@ -144,7 +177,9 @@ export function contextMetrics(metadata,{model=null,sampledAt=null,compacted=fal
   model:formatModelName(model),
   sampledAt:typeof sampledAt==='string'&&Number.isFinite(Date.parse(sampledAt))?new Date(sampledAt).toISOString():null,
   source:resolvedSource,estimated:true,
-  ...(isCompacted?{compacted:true,estimatedAfterCompaction:true}:{}),
+  ...(isCompacted?{compacted:true,estimatedAfterCompaction:true,compactedCount:cmpCount}:(cmpCount>0?{compactedCount:cmpCount}:{})),
+  ...(rm?{routedModel:rm}:{}),...(sm?{selectedModel:sm}:{}),...(me?{modelEnum:me}:{}),
+  ...(routeMismatch===true?{routeMismatch:true}:{}),
  };
 }
 export function safeContext(value){
@@ -152,10 +187,12 @@ export function safeContext(value){
  // Recalculate all derived fields and provider references. Never trust ratios,
  // arbitrary source URLs, unsupported limits or additional saved properties.
  const isCompacted=value.compacted===true||value.estimatedAfterCompaction===true;
+ const cmpCount=Number.isFinite(Number(value.compactedCount))&&Number(value.compactedCount)>0?Math.floor(Number(value.compactedCount)):(isCompacted?1:0);
  const source=typeof value.source==='string'&&CONTEXT_SOURCES.has(value.source)?value.source:null;
  const capacitySource=typeof value.capacitySource==='string'&&CAPACITY_SOURCES.has(value.capacitySource)?value.capacitySource:null;
  return contextMetrics(
   {estimatedTokensUsed:value.usedTokens,maxContextTokens:value.maxTokens},
-  {model:value.model,sampledAt:value.sampledAt,compacted:isCompacted,estimatedAfterCompaction:isCompacted,source,capacitySource}
+  {model:value.model,sampledAt:value.sampledAt,compacted:isCompacted,estimatedAfterCompaction:isCompacted,compactedCount:cmpCount,source,capacitySource,
+   routedModel:value.routedModel,selectedModel:value.selectedModel,modelEnum:value.modelEnum,routeMismatch:value.routeMismatch===true}
  );
 }

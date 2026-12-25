@@ -12,12 +12,32 @@ import { HOST_FSM_STATES, ENTRY_FSM_STATES, transitionEntryState } from './sessi
 import { evalFireAndForgetSafe } from './channel-sync-engine.mjs';
 import { isAutomatedTestRuntime } from './pid-lock.mjs';
 import { cleanupAllSceneWindows } from './wallpaper-scene-ledger.mjs';
-import { DEFAULT_COMPILE_CACHE_CLEANUP_DELAY_MS, resolveDefaultCompileCacheDir, scheduleCompileCacheMaintenance } from './compile-cache-guard.mjs';
+import { DEFAULT_COMPILE_CACHE_CLEANUP_DELAY_MS, cancelEarlyCompileCacheFlush, resolveDefaultCompileCacheDir, scheduleCompileCacheMaintenance } from './compile-cache-guard.mjs';
 import { scheduleMediaOriginMaintenance } from './media-origin-store.mjs';
 
 const require = createRequire(import.meta.url);
 const runInBgRecovery = require('../platform/run-in-bg-recovery.cjs');
+const { extractRemoteDebuggingPort, hasRemoteDebuggingPipeSwitch } = require('../platform/shortcut-flags.cjs');
 const isFn = (v) => typeof v === 'function';
+
+export function classifyMissingCdpDiagnostic(host, reason) {
+  const cmd = String(host?.commandLine || '');
+  const pipeFlag = Boolean(host?.hasDebugPipeSwitch || hasRemoteDebuggingPipeSwitch(cmd));
+  const parsedPort = extractRemoteDebuggingPort(cmd);
+  const explicitPort = Number(host?.debugPort);
+  const hostPort = Number.isInteger(explicitPort) && explicitPort > 0
+    ? explicitPort
+    : Number.isInteger(parsedPort) && parsedPort > 0
+    ? parsedPort
+    : 0;
+  const portFlag = Boolean(host?.hasDebugPortSwitch || hostPort > 0 || (parsedPort !== null && parsedPort >= 0));
+  let code = 'cdp-port-unreachable';
+  if (pipeFlag) code = 'cdp-pipe-mode';
+  else if (reason === 'port-unreachable' || portFlag) code = 'cdp-port-unreachable';
+  else if (host?.pid && host?.commandLineObservable === false && !host?.hasDebugPipeSwitch && !host?.hasDebugPortSwitch) code = 'cdp-port-unobservable';
+  else if (host?.pid) code = 'cdp-flag-stripped';
+  return { code, hostAlive: Boolean(host?.pid), portFlag, pipeFlag };
+}
 const trimNonEmpty = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
 const INVOKE_HOOKS = [
   'IsCurrentOwner', 'Stop', 'DetachAll', 'RebuildBundle', 'Tick',
@@ -63,8 +83,7 @@ export class DaemonLoop {
       getRootDir = () => DEFAULT_ROOT_DIR, getOverridePort = () => null, getPortFile = () => null, getCdp = () => null,
       logger = null, pidLock = null, relaunchGuard = null, sessionRegistry = null,
       channelOrchestrator = null, telemetrySubsystem = null, updateStorageSubsystem = null,
-      enableCompileCacheGuard = !isAutomatedTestRuntime(), compileCacheDir = '',
-      enableMediaOriginCleanup = !isAutomatedTestRuntime(),
+      enableCompileCacheGuard = !isAutomatedTestRuntime(), compileCacheDir = '', enableMediaOriginCleanup = !isAutomatedTestRuntime(),
       compileCacheAllowedBaseDir = '', compileCacheCleanupDelayMs = DEFAULT_COMPILE_CACHE_CLEANUP_DELAY_MS,
     } = opts;
     Object.assign(this, {
@@ -78,25 +97,66 @@ export class DaemonLoop {
       running: false, busy: false, timer: null, fsw: null,
       _portWatchers: [], _portRetryTimers: new Set(),
       _reloadTimer: null, _aiReloadTimer: null, _scheduleAiReload: null, _pendingTick: false,
-      _enableCompileCacheGuard: Boolean(enableCompileCacheGuard),
-      _enableMediaOriginCleanup: Boolean(enableMediaOriginCleanup),
+      _enableCompileCacheGuard: Boolean(enableCompileCacheGuard), _enableMediaOriginCleanup: Boolean(enableMediaOriginCleanup),
       _compileCacheDir: trimNonEmpty(compileCacheDir),
       _compileCacheAllowedBaseDir: trimNonEmpty(compileCacheAllowedBaseDir),
       _compileCacheCleanupDelayMs: Math.max(0, Number(compileCacheCleanupDelayMs) || 0),
-      _compileCacheMaint: null,
-      _mediaOriginMaint: null,
+      _compileCacheMaint: null, _mediaOriginMaint: null,
     });
     for (const k of INVOKE_HOOKS) this[`_invoke${k}`] = opts[`invoke${k}`] ?? null;
+    this._lastReusedHostPort = null;
+    this._lastMissingCdpDiagKey = '';
     this._resetLegacyWatchState();
   }
 
+  async _tryReuseLiveHostPort(rg, cdp, failedPort = 0) {
+    if (!rg || !isFn(rg.detectHostCandidate)) return { port: 0, host: null };
+    const host = await rg.detectHostCandidate({ maxAgeMs: failedPort > 0 ? 0 : 30000 });
+    if (!host) return { port: 0, host: null };
+    const explicitPort = Number(host.debugPort);
+    const parsedPort = extractRemoteDebuggingPort(host.commandLine);
+    const candPort = Number.isInteger(explicitPort) && explicitPort > 0
+      ? explicitPort
+      : Number.isInteger(parsedPort) && parsedPort > 0
+      ? parsedPort
+      : 0;
+    if (!Number.isInteger(candPort) || candPort < 1 || candPort > 65535 || candPort === failedPort) {
+      return { port: 0, host };
+    }
+    if (isFn(cdp?.probeLoopbackCdpVersionAsync)) {
+      let alive = false;
+      try { alive = Boolean(await cdp.probeLoopbackCdpVersionAsync(candPort)); } catch {}
+      if (!alive) return { port: 0, host };
+    }
+    if (host.commandLineObservable === false && isFn(cdp?.listPages)) {
+      try {
+        const pages = await cdp.listPages(candPort);
+        if (!Array.isArray(pages) || pages.length === 0) return { port: 0, host };
+      } catch {
+        return { port: 0, host };
+      }
+    }
+    return { port: candPort, host };
+  }
+
+  _logMissingCdpDiagnostic(reason, host) {
+    if (!host?.pid && reason !== 'port-unreachable') return;
+    const diag = classifyMissingCdpDiagnostic(host, reason);
+    const key = `${diag.code}|${reason}|${diag.hostAlive ? 1 : 0}`;
+    if (this._lastMissingCdpDiagKey === key) return;
+    this._lastMissingCdpDiagKey = key;
+    const hint = diag.code === 'cdp-pipe-mode'
+      ? 'launch host with --remote-debugging-port=0 instead of --remote-debugging-pipe'
+      : diag.code === 'cdp-port-unobservable'
+      ? 'command line args unobservable via tasklist and no live CDP port responded on loopback'
+      : 'launch host with --remote-debugging-port=0';
+    this.log(`[cdp-diag] code=${diag.code} reason=${reason} hostAlive=${diag.hostAlive} hasPortFlag=${diag.portFlag} hasPipeFlag=${diag.pipeFlag} hint="${hint}"`);
+  }
+
   _resetLegacyWatchState() {
-    this._legacyThoughtFile = '';
-    this._legacyThoughtMtimeMs = 0;
-    this._legacyProxyFile = '';
-    this._legacyProxyMtimeMs = 0;
-    this._lastLegacyThoughtCheckAt = 0;
-    this._skipFirstLegacyThoughtCheck = false;
+    this._legacyThoughtFile = ''; this._legacyThoughtMtimeMs = 0;
+    this._legacyProxyFile = ''; this._legacyProxyMtimeMs = 0;
+    this._lastLegacyThoughtCheckAt = 0; this._skipFirstLegacyThoughtCheck = false;
   }
 
   _clearTimer(prop) {
@@ -165,7 +225,10 @@ export class DaemonLoop {
     const delayMs = this._computeNextPollDelayMs();
     this.timer = setTimeout(async () => {
       if (!this.running) return;
-      try { await this._tick(); } catch {}
+      try { await this._tick(); } catch (err) {
+        this._tickErrors = (this._tickErrors || 0) + 1;
+        if (this._tickErrors === 1 || this._tickErrors % 20 === 0) this.log(`[!] tick failed (#${this._tickErrors}): ${this.redact(err?.message || err)}`);
+      }
       if (this.running) this._scheduleNextPollTimer();
     }, delayMs);
   }
@@ -308,6 +371,8 @@ export class DaemonLoop {
 
       if (!this.enabledCheck()) {
         reg.hostFsmState = HOST_FSM_STATES.IDLE;
+        this._lastMissingCdpDiagKey = '';
+        this._lastReusedHostPort = null;
         rg._noPortSinceMs = 0;
         rg._hasActiveCdpPort = false;
         if (reg.sessions.size > 0 || ch.swarmManager.swarmSessions.size > 0 || reg.browserSession) {
@@ -318,13 +383,26 @@ export class DaemonLoop {
 
       this._checkLegacyThoughtDrift();
 
-      const port = discoverActivePort(this._getOverridePort(), this._getPortFile());
+      const overridePort = this._getOverridePort();
+      let port = discoverActivePort(overridePort, this._getPortFile());
+      let probedHost = null;
+      let portReusedFromHost = false;
+      if (!port && !overridePort) {
+        const reused = await this._tryReuseLiveHostPort(rg, this._getCdp(), 0);
+        probedHost = reused.host;
+        if (reused.port > 0) {
+          port = reused.port;
+          portReusedFromHost = true;
+        }
+      }
       if (!port) {
         reg.hostFsmState = HOST_FSM_STATES.MISSING_CDP;
         rg._hasActiveCdpPort = false;
         rg.resetShortcutBackoff('no-port');
         if (reg.sessions.size === 0) this._markZeroSessionsAndArchive(reg, upd);
         await rg.handleMissingCdpPort();
+        const diagHost = probedHost || rg._hostDetectCache?.host || null;
+        this._logMissingCdpDiagnostic('no-port', diagHost);
         return { attached: 0, port: null };
       }
 
@@ -335,10 +413,13 @@ export class DaemonLoop {
         && reg._lastListPagesAt > 0 && now - reg._lastListPagesAt < reg._listPagesFallbackIntervalMs;
 
       if (canSkipListPoll) {
+        this._lastMissingCdpDiagKey = '';
         rg._noPortSinceMs = 0;
         rg._hasActiveCdpPort = true;
         rg._hostDetectCache = null;
-        rg.maybeSyncShortcuts(false, { hasActivePort: true });
+        if (this._lastReusedHostPort !== port) {
+          rg.maybeSyncShortcuts(false, { hasActivePort: true });
+        }
 
         const liveEntries = [];
         for (const [wsUrl, entry] of reg.sessions.entries()) {
@@ -371,11 +452,25 @@ export class DaemonLoop {
       }
 
       let rawPages = [];
+      let listOk = false;
       try {
         rawPages = await cdp.listPages(port);
-        reg._lastListPagesAt = Date.now();
-        reg._forceListPagesNextTick = false;
+        listOk = true;
       } catch {
+        if (!portReusedFromHost && !overridePort) {
+          const reused = await this._tryReuseLiveHostPort(rg, cdp, port);
+          probedHost = reused.host;
+          if (reused.port > 0) {
+            try {
+              rawPages = await cdp.listPages(reused.port);
+              port = reused.port;
+              portReusedFromHost = true;
+              listOk = true;
+            } catch {}
+          }
+        }
+      }
+      if (!listOk) {
         reg.hostFsmState = HOST_FSM_STATES.MISSING_CDP;
         rg._hasActiveCdpPort = false;
         rg.resetShortcutBackoff('port-unreachable');
@@ -384,7 +479,18 @@ export class DaemonLoop {
           this._markZeroSessionsAndArchive(reg, upd);
           await rg.handleMissingCdpPort();
         }
+        const diagHost = probedHost || rg._hostDetectCache?.host || await rg.detectHostCandidate?.({ maxAgeMs: 30000 });
+        this._logMissingCdpDiagnostic('port-unreachable', diagHost || null);
         return { attached: reg.sessions.size, port, unreachable: true };
+      }
+      reg._lastListPagesAt = Date.now();
+      reg._forceListPagesNextTick = false;
+      this._lastMissingCdpDiagKey = '';
+      if (portReusedFromHost && this._lastReusedHostPort !== port) {
+        this._lastReusedHostPort = port;
+        this.log(`[cdp-reuse] Reusing live host CDP port=${port}`);
+      } else if (!portReusedFromHost) {
+        this._lastReusedHostPort = null;
       }
 
       rg._noPortSinceMs = 0;
@@ -395,19 +501,20 @@ export class DaemonLoop {
       const prevSessionCount = reg.sessions.size;
       const canSyncShortcuts = Boolean(this.timer || isFn(rg._relaunchHooks?.syncShortcuts));
       let forcedSync = false;
+      const deferBootHousekeeping = prevSessionCount === 0 && !portChanged;
       if (portChanged) {
         rg.resetShortcutBackoff(`port-changed:${prevActivePort}->${port}`);
-        if (canSyncShortcuts) {
+        if (canSyncShortcuts && !portReusedFromHost) {
           forcedSync = true;
           rg.maybeSyncShortcuts(true, { hasActivePort: true });
         }
         try { upd.checkDiskCoreDriftAndRestart?.({ force: true, reason: 'port-changed-core-drift' }); } catch {}
-      } else if (this.timer) {
-        rg.maybeSyncShortcuts(false, { hasActivePort: true });
+      } else if (this.timer && !deferBootHousekeeping) {
+        if (!portReusedFromHost) rg.maybeSyncShortcuts(false, { hasActivePort: true });
         try { upd.checkDiskCoreDriftAndRestart?.({ force: false, reason: 'core-runtime-upgrade' }); } catch {}
       }
 
-      if (this.timer) void reg.ensureBrowserDiscovery(port);
+      if (this.timer && !deferBootHousekeeping) void reg.ensureBrowserDiscovery(port);
 
       const eligible = rawPages.filter((t) => reg.isEligibleDaemonTarget(t));
       const activeUrls = new Set(eligible.map((t) => t.webSocketDebuggerUrl));
@@ -437,7 +544,12 @@ export class DaemonLoop {
         }
       }
 
-      if (!ch.injectExpr) this._rebuildBundle();
+      if (!ch.injectExpr) {
+        this._rebuildBundle({ ch1Only: reg.sessions.size === 0 });
+        const tickCfg = this._getCdp?.()?.readConfig?.() || {};
+        const tpSpec = ch?.getRegisteredChannel?.('themePack');
+        if (tpSpec && ch?.isChannelEnabled?.(tpSpec, tickCfg)) ch.ensureChannelExpr?.(tpSpec, tickCfg);
+      }
 
       await Promise.allSettled(
         eligible.map((target) => (
@@ -446,6 +558,13 @@ export class DaemonLoop {
             : this._verifyAndHealEntry(reg.sessions.get(target.webSocketDebuggerUrl))
         )),
       );
+
+      // 首轮冷启将快捷方式扫描、核心漂移巡检与 Browser/Swarm 发现延后至主窗首次附着之后，避免抢占首屏 I/O 与 CDP 带宽
+      if (this.timer && deferBootHousekeeping) {
+        void reg.ensureBrowserDiscovery(port);
+        if (!portReusedFromHost) rg.maybeSyncShortcuts(false, { hasActivePort: true });
+        try { upd.checkDiskCoreDriftAndRestart?.({ force: false, reason: 'core-runtime-upgrade' }); } catch {}
+      }
 
       const attachedCount = reg.sessions.size;
       reg.hostFsmState = attachedCount > 0 ? HOST_FSM_STATES.ATTACHED : HOST_FSM_STATES.DISCOVERING;
@@ -458,7 +577,7 @@ export class DaemonLoop {
         if (recoveredAll) reg._disconnectedAllSessions = false;
         if ((recoveredAll || recoveredZero) && !forcedSync) {
           rg.resetShortcutBackoff(recoveredAll ? 'all-windows-reconnected' : 'active-windows-recovered-from-zero');
-          if (canSyncShortcuts) rg.maybeSyncShortcuts(true, { hasActivePort: true });
+          if (canSyncShortcuts && !portReusedFromHost) rg.maybeSyncShortcuts(true, { hasActivePort: true });
         }
       }
       reg._prevAttachedCount = attachedCount;
@@ -491,8 +610,10 @@ export class DaemonLoop {
     if (watchFiles && claimPid && !fs.existsSync(path.join(rootDir, '.git'))) {
       try { this._getCdp?.()?.ensureConfigExists?.(); } catch {}
     }
-    this._rebuildBundle();
+    this._rebuildBundle({ ch1Only: true });
     const bootCfg = this._getCdp?.()?.readConfig?.() || {};
+    const tpSpec = ch?.getRegisteredChannel?.('themePack');
+    if (tpSpec && ch?.isChannelEnabled?.(tpSpec, bootCfg)) ch.ensureChannelExpr?.(tpSpec, bootCfg);
     this._lastWallpaperFeatureEnabled = bootCfg?.features?.wallpaper !== false;
     if (!this._lastWallpaperFeatureEnabled) {
       if (ch?.services) ch.services._wallpaperStopped = true;
@@ -619,14 +740,7 @@ export class DaemonLoop {
         log: (m) => this.log(m),
       });
     }
-    if (this._enableMediaOriginCleanup) {
-      this._mediaOriginMaint?.cancel?.();
-      this._mediaOriginMaint = scheduleMediaOriginMaintenance({
-        getConfig: () => this._getCdp?.()?.readConfig?.() || null,
-        isRunning: () => this.running,
-        log: (m) => this.log(m),
-      });
-    }
+    if (this._enableMediaOriginCleanup) { this._mediaOriginMaint?.cancel?.(); this._mediaOriginMaint = scheduleMediaOriginMaintenance({ getConfig: () => this._getCdp?.()?.readConfig?.() || null, isRunning: () => this.running, log: (m) => this.log(m) }); }
   }
 
   async stop(cleanPageDom = false, _testOverrides = null) {
@@ -639,10 +753,8 @@ export class DaemonLoop {
 
     ch.services.markStopping();
     this.running = false;
-    this._compileCacheMaint?.cancel?.();
-    this._compileCacheMaint = null;
-    this._mediaOriginMaint?.cancel?.();
-    this._mediaOriginMaint = null;
+    this._compileCacheMaint?.cancel?.(); this._compileCacheMaint = null;
+    this._mediaOriginMaint?.cancel?.(); this._mediaOriginMaint = null; cancelEarlyCompileCacheFlush();
     upd.stopTimers();
     this._clearTimer('timer');
     this._clearTimer('_reloadTimer');

@@ -681,3 +681,46 @@ test('Atomic cold-OFF -> first hot-ON enable: skips duplicate L1 teardown on has
   assert.equal(winPtr.get('pointercancel')?.size || 0, 0, 'HUD close mid-drag must unbind window pointercancel');
   hud.destroy();
 });
+
+test('Topbar dropdown stacking & surface regression: TOP_ROW_SEL lifts z-index above inset-shell z-50 clusters while yielding to dialogs/controls, clears inner title-menu-bar blur, attaches ECO_GATE to html, and styles occluder dropdown', () => {
+  const { WALLPAPER_CSS } = opticsCss;
+  const { STAGE_CSS_RULES } = opticsStages;
+  const { SURFACE_CSS_RULES } = opticsSurfaces;
+  const stageCss = STAGE_CSS_RULES.join('\n');
+
+  // 1) TOP_ROW_SEL establishes z-index: 55 (> sidebar auto, > header 40, > inset-shell z-50 clusters) & overflow: visible, while < z-60/z-[5000]/z-[9000]
+  const topRowGlassRule = STAGE_CSS_RULES.find((r) => r.includes('var(--ag-wp-glass-top-a,0.68)*1.08') && r.includes('backdrop-filter:blur(12px)'));
+  assert.ok(topRowGlassRule, 'Must find TOP_ROW_SEL dark glass rule');
+  assert.ok(
+    topRowGlassRule.includes('position:relative!important;z-index:55!important;overflow:visible!important;'),
+    'TOP_ROW_SEL must lift Row 1 stacking context above .agy-inset-shell z-50 clusters without occluding dialogs/window controls'
+  );
+
+  // 2) Inner [data-testid="title-menu-bar"] strip rule strictly beats TOP_ROW_SEL(WP_D7) specificity (0,13,3) via >= (0,14,2)
+  const innerStripRule = STAGE_CSS_RULES.find((r) => r.includes('.agy-shell div.shrink-0.flex.flex [data-testid="title-menu-bar"]') && r.includes('backdrop-filter:none !important;'));
+  assert.ok(innerStripRule, 'Inner [data-testid="title-menu-bar"] blur-strip rule must repeat .flex to strictly beat TOP_ROW_SEL(WP_D7) specificity');
+
+  // 2b) ECO guard for inner title-menu-bar must attach ECO_GATE directly to html (WP_9 + ECO_GATE), NEVER to div.shrink-0.flex.flex
+  const innerEcoRule = STAGE_CSS_RULES.find(
+    (r) => r.includes('.agy-shell div.shrink-0.flex.flex [data-testid="title-menu-bar"]{background:transparent !important}') && r.includes(':is([data-ag-cs-perf-mode="performance"],[data-ag-cs-motion="off"])')
+  );
+  assert.ok(innerEcoRule, 'ECO guard for inner title-menu-bar must attach ECO_GATE on html before .agy-shell div.shrink-0.flex.flex');
+  assert.match(
+    innerEcoRule,
+    /^html(?:\[data-ag-wp-live\]){9}:is\(\[data-ag-cs-perf-mode="performance"\],\[data-ag-cs-motion="off"\]\) \.agy-shell div\.shrink-0\.flex\.flex \[data-testid="title-menu-bar"\]/,
+    'ECO_GATE must be attached to html root, never to descendant div.shrink-0.flex.flex'
+  );
+  assert.equal(
+    stageCss.includes('div.shrink-0.flex.flex:is('),
+    false,
+    'ECO_GATE must NEVER be attached to div.shrink-0.flex.flex'
+  );
+
+  // 3) WP_D2 div.bg-sidebar glass rule must exclude .surface-opaque menus; SURFACE_CSS_RULES styles & Eco-guards [data-browser-occluder="true"] dropdown
+  assert.ok(WALLPAPER_CSS.includes('.agy-shell div.bg-sidebar:not(.shrink-0,.surface-opaque)'), 'WP_D2 div.bg-sidebar rule must exclude .surface-opaque popups');
+  const surfMenuRule = SURFACE_CSS_RULES.find((r) => r.includes('[data-testid="title-menu-bar"] [data-browser-occluder="true"]') && r.includes('backdrop-filter:blur('));
+  const ecoMenuRule = SURFACE_CSS_RULES.find((r) => r.includes('[data-testid="title-menu-bar"] [data-browser-occluder="true"]') && r.includes('backdrop-filter:none !important;'));
+  assert.ok(surfMenuRule, 'SURFACE_CSS_RULES must style title-menu-bar [data-browser-occluder="true"] dropdown with frosted glass');
+  assert.ok(ecoMenuRule, 'SURFACE_CSS_RULES must disable backdrop-filter on title-menu-bar dropdown in Eco/reduced-motion mode');
+  assert.ok(stageCss.includes('position:relative!important;z-index:55!important;overflow:visible!important;'));
+});

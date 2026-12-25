@@ -8,16 +8,13 @@
   'use strict';
 
   // @host-compat host-selectors.cjs#HOST_INTERACTION_SELECTORS
-  const COMPOSER_CONTAINER_SELECTOR = '[data-testid="composer-editor"],[data-testid="agent-input-box"],[data-testid="subagent-tab-composer"],.surface-composer-card,.agy-composer,.surface-composer,#antigravity\\.agentSidePanelInputBox';
-  const COMPOSER_INPUT_TARGETS_SELECTOR = '[data-testid="composer-editor"] [contenteditable="true"],[data-testid="composer-editor"] textarea,[data-testid="composer-editor"] input,[data-testid="agent-input-box"] [contenteditable="true"],[data-testid="agent-input-box"] textarea,[data-testid="agent-input-box"] input,[data-testid="subagent-tab-composer"] [contenteditable="true"],[data-testid="subagent-tab-composer"] textarea,[data-testid="subagent-tab-composer"] input,.surface-composer-card [contenteditable="true"],.surface-composer-card textarea,.surface-composer-card input,.agy-composer [contenteditable="true"],.agy-composer textarea,.agy-composer input,.surface-composer [contenteditable="true"],.surface-composer textarea,.surface-composer input,.ProseMirror[contenteditable="true"],#antigravity\\.agentSidePanelInputBox';
-  const COMPOSER_SEND_BUTTONS_SELECTOR = '[data-testid="input-send-button"],[data-testid="send-button"],[data-testid="agent-input-box"] button[type="submit"],[data-testid="composer-editor"] button[type="submit"],[data-testid="subagent-tab-composer"] button[type="submit"],.surface-composer-card button[type="submit"],.agy-composer button[type="submit"],.surface-composer button[type="submit"]';
-
   const CONTAINER_TIDS = new Set(['agent-input-box', 'composer-editor', 'composer-editor-input', 'subagent-tab-composer', 'composer-input', 'chat-input-box']);
   const CONTAINER_CLASSES = ['surface-composer-card', 'agy-composer', 'surface-composer'];
   const PANE_BOUNDARY_TIDS = new Set(['conversation-view', 'subagent-tab-content', 'side-question-panel', 'aux-pane-split']);
   const EXCLUDED_TIDS = new Set(['ag-prism-dock-host', 'conversation-list-sidebar', 'prism-prompt-enhancer-panel']);
   const EXCLUDED_IDS = new Set(['ag-cs-settings-sec', 'ag-prism-periodic-picker-root']);
   const SEND_TIDS = new Set(['input-send-button', 'send-button']), FOOTER_TIDS = new Set(['composer-footer', 'agent-input-footer', 'input-box-bottom-toolbar']);
+  const SELECTION_ACTION_TIDS = new Set(['selection-quote-button', 'selection-btw-button']);
   const NON_TEXT_INPUTS = new Set(['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'hidden', 'image', 'range', 'color']);
   const INTERACTIVE_ROLES = new Set(['button', 'menuitem', 'switch', 'slider', 'combobox', 'listbox', 'option']);
   const FOCUS_SHORTCUT_KEYS = new Set(['l', 'k', 'i', '/']), FOCUS_SHORTCUT_CODES = new Set(['KeyL', 'KeyK', 'KeyI', 'Slash']);
@@ -91,6 +88,10 @@
     return FOCUS_SHORTCUT_KEYS.has(key) || FOCUS_SHORTCUT_CODES.has(String(ev.code || ''));
   }
   const isPromptEnhancerControl = (target) => Boolean(walkAncestors(target, 10, (cur) => { const tid = getTid(cur); if (tid === 'prism-prompt-enhancer-btn' || tid === 'prism-prompt-enhancer-restore' || tid === 'prism-prompt-enhancer-replace') return true; }));
+  const isSelectionActionControl = (target) => Boolean(walkAncestors(target, 8, (cur) => {
+    if (SELECTION_ACTION_TIDS.has(getTid(cur))) return true;
+    if (getTag(cur) === 'BUTTON' && walkAncestors(cur, 4, (anc) => (hasCls(anc, 'selection-quote-popup') || hasCls(anc, 'agy-selection-pill') ? true : undefined))) return true;
+  }));
   const isSlashMenuTarget = (target) => Boolean(walkAncestors(target, 12, (cur) => { const tid = getTid(cur), id = getId(cur), role = getAttr(cur, 'role'); if (tid === 'slash-command-menu' || tid.includes('slash') || tid.includes('typeahead') || (role === 'option' && (id.startsWith('typeahead-item-') || getAttr(parentOf(cur), 'role') === 'listbox'))) return true; }));
   const hasSlashMenuOpen = (doc, activeEl) => {
     if (activeEl && (getAttr(activeEl, 'aria-activedescendant') || getAttr(activeEl, 'aria-expanded') === 'true')) return true;
@@ -143,6 +144,7 @@
       const target = normalizeEl(rawTarget);
       if (!target) return { kind: 'outside', container: null };
       if (isPromptEnhancerControl(target)) return { kind: 'enhancer-control', container: null };
+      if (isSelectionActionControl(target)) return { kind: 'selection-action', container: null };
       if (isSlashMenuTarget(target)) return { kind: 'slash-menu', container: null };
       const container = findComposerContainer(target);
       if (!container) {
@@ -162,6 +164,7 @@
       if (!enabled || destroyed || !ev) return;
       const now = getNow(), cls = classifyPointer((isFn(ev.composedPath) ? ev.composedPath()[0] : null) || ev.target);
       if (cls.kind === 'input') return grantAuth(cls.container, authWindowMs, now);
+      if (cls.kind === 'selection-action') return grantAuth(null, authWindowMs, now);
       if (cls.kind === 'slash-menu' || cls.kind === 'enhancer-control') {
         const ae = normalizeEl(doc.activeElement), refEl = cls.kind === 'enhancer-control' ? (authorizedInputEl || ae) : ae;
         if (!gestureRevoked && now >= postSendBlockUntil && isComposerInputElement(refEl)) grantAuth(findComposerContainer(refEl) || refEl, authWindowMs, now);
@@ -188,7 +191,7 @@
       tabNavPending = false; tabNavUntil = 0;
       if (isAuthorizedForFocus(target, now, true)) { authorizedInputEl = target; gestureRevoked = false; return; }
       blockedCount += 1; try { if (isFn(target?.blur)) target.blur(); } catch {}
-      if (normalizeEl(doc.activeElement) === target && doc.body && isFn(doc.body.focus)) try { doc.body.focus(); } catch {}
+      if (normalizeEl(doc.activeElement) === target && doc.body && isFn(doc.body.focus)) try { doc.body.focus({ preventScroll: true }); } catch {}
     };
     const onFocusOut = (ev) => { if (enabled && !destroyed) { const target = normalizeEl(ev?.target), nextTarget = normalizeEl(ev?.relatedTarget); if (target === authorizedInputEl && getNow() > authUntil && !isComposerInputElement(nextTarget) && !isSlashMenuTarget(nextTarget) && !isPromptEnhancerControl(nextTarget)) authorizedInputEl = null; } };
     const DOC_LS = [['pointerdown', onPointerDown, CAP_PASSIVE], ['touchstart', onPointerDown, CAP_PASSIVE], ['focusin', onFocusIn, CAP_PASSIVE], ['focusout', onFocusOut, CAP_PASSIVE], ['compositionstart', onCompositionStart, CAP_PASSIVE], ['compositionend', onCompositionEnd, CAP_PASSIVE], ['compositioncancel', onCompositionEnd, CAP_PASSIVE], ['keydown', onKeyDown, CAP_PASSIVE]];
@@ -222,5 +225,5 @@
   function allowReturnFocus(docOverride, el, windowMs) { const doc = docOverride || el?.ownerDocument || (typeof document !== 'undefined' ? document : null); const guard = doc ? ACTIVE_BY_DOC.get(doc) : null; return Boolean(guard && isFn(guard.allowReturnFocus) && guard.allowReturnFocus(el, windowMs)); }
   function dispose(docOverride, winOverride) { const doc = docOverride || winOverride?.document || (typeof document !== 'undefined' ? document : null); const guard = doc ? ACTIVE_BY_DOC.get(doc) : null; if (guard) guard.destroy(); }
 
-  return { COMPOSER_CONTAINER_SELECTOR, COMPOSER_INPUT_TARGETS_SELECTOR, COMPOSER_SEND_BUTTONS_SELECTOR, findComposerContainer, isComposerInputElement, isComposerSendButton, isExplicitFocusShortcut, allowReturnFocus, mountStrictInputFocus, dispose };
+  return { findComposerContainer, isComposerInputElement, isComposerSendButton, isExplicitFocusShortcut, allowReturnFocus, mountStrictInputFocus, dispose };
 });
