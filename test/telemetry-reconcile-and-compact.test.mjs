@@ -258,6 +258,150 @@ test('usage-core exposes uncachedInput/outputTokens and Home Studio shows cache-
   assert.equal(typeof homeStudioPanel.createHomeStudioPanelController, 'function');
 });
 
+test('mergeEffort collapses thinking tiers while keeping internal breakdown, workspace/conversation model details, multi-model filter, and Codex heatmap', () => {
+  const views = require(path.join(ROOT, 'src', 'runtime', 'home-studio-views.js'));
+  const now = new Date('2026-12-29T12:00:00Z');
+  const d0 = usageCore.homeDayKey(now);
+  const d1 = usageCore.homeDayKey(new Date('2026-12-28T12:00:00Z'));
+
+  const recs = [
+    {
+      cascadeId: 'conv-alpha',
+      workspace: 'proj-a',
+      subagent: false,
+      calls: 4,
+      days: {
+        [d0]: {
+          calls: 2, input: 1000, cacheRead: 9000, cacheWrite: 0, output: 1000, total: 11000,
+          models: {
+            'Gemini Hydrogen (High)': { calls: 1, input: 500, cacheRead: 4500, cacheWrite: 0, output: 500, total: 5500 },
+            'Gemini Hydrogen (XHigh)': { calls: 1, input: 500, cacheRead: 4500, cacheWrite: 0, output: 500, total: 5500 },
+          },
+        },
+        [d1]: {
+          calls: 2, input: 800, cacheRead: 7200, cacheWrite: 0, output: 400, total: 8400,
+          models: {
+            'Gemini Neon (High)': { calls: 1, input: 600, cacheRead: 5400, cacheWrite: 0, output: 300, total: 6300 },
+            'Claude Opus 4.6 (Thinking)': { calls: 1, input: 200, cacheRead: 1800, cacheWrite: 0, output: 100, total: 2100 },
+          },
+        },
+      },
+    },
+    {
+      cascadeId: 'conv-beta',
+      workspace: 'proj-b',
+      subagent: false,
+      calls: 1,
+      days: {
+        [d0]: {
+          calls: 1, input: 300, cacheRead: 2700, cacheWrite: 0, output: 200, total: 3200,
+          models: {
+            'Gemini Carbon (Medium)': { calls: 1, input: 300, cacheRead: 2700, cacheWrite: 0, output: 200, total: 3200 },
+          },
+        },
+      },
+    },
+  ];
+
+  // Without mergeEffort, effort tiers stay distinct for backwards compatibility
+  const rawAgg = usageCore.aggregateUsageRollup(recs, 'all', 0, 'zh-CN', now, { metricMode: 'all' });
+  assert.equal(rawAgg.models.length, 5);
+
+  // With mergeEffort, effort tiers merge into base models while preserving efforts[], workspace models, conversation models, and streakDays
+  const merged = usageCore.aggregateUsageRollup(recs, 'all', 0, 'zh-CN', now, { metricMode: 'all', mergeEffort: true });
+  assert.equal(merged.models.length, 4);
+  const hydro = merged.models.find((m) => m.id === 'Gemini Hydrogen');
+  assert.ok(hydro, 'Gemini Hydrogen (High) + (XHigh) must merge into Gemini Hydrogen');
+  assert.equal(hydro.tokens, 11000);
+  assert.equal(hydro.efforts.length, 2);
+  assert.deepEqual(hydro.efforts.map((e) => e.tier).sort(), ['High', 'XHigh']);
+  assert.ok(merged.streakDays >= 2, 'consecutive active days must compute streakDays');
+  assert.equal(merged.grid.cells.find((c) => c.date === d0)?.calls, 3);
+  assert.equal(merged.workspaces.length, 2);
+  assert.equal(merged.workspaces[0].id, 'proj-a');
+  assert.equal(merged.workspaces[0].models[0].id, 'Gemini Hydrogen');
+  assert.equal(merged.conversations.length, 2);
+  assert.equal(merged.conversations[0].id, 'conv-alpha');
+  assert.equal(merged.conversations[0].models.length, 3);
+
+  // Verify zero CJK in English HS_UI_EXT & Codex heatmap / multi-model filter rendering
+  const enRl = views.getHsExt('en');
+  for (const s of enRl) assert.equal(/[\u3400-\u9FFF\uF900-\uFAFF]/.test(s), false, `en label leaked CJK: ${s}`);
+  const mkEl = (tag) => {
+    const attrs = new Map();
+    const children = [];
+    const el = {
+      tagName: tag.toUpperCase(),
+      children,
+      _t: '',
+      style: { setProperty() {} },
+      set className(v) { attrs.set('class', String(v || '')); },
+      get className() { return attrs.get('class') || ''; },
+      set textContent(v) { children.length = 0; this._t = String(v ?? ''); },
+      get textContent() { return children.length ? children.map((c) => c.textContent).join('') : this._t; },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      appendChild(c) { if (c) children.push(c); return c; },
+      addEventListener() {},
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const c of n.children || []) {
+            if (sel.startsWith('.') && c.className.split(/\s+/).includes(sel.slice(1))) out.push(c);
+            else if (sel.startsWith('[') && sel.endsWith(']')) {
+              const [k, v] = sel.slice(1, -1).split('=');
+              if (v ? c.getAttribute(k) === v.replace(/^"|"$/g, '') : c.getAttribute(k) != null) out.push(c);
+            }
+            walk(c);
+          }
+        };
+        walk(el);
+        return out;
+      },
+    };
+    return el;
+  };
+  const fakeDoc = { createElement: mkEl, documentElement: mkEl('html'), body: mkEl('body') };
+  const selected = new Set(['Gemini Hydrogen', 'Gemini Neon']);
+  const projTree = views.renderProjectsView({
+    doc: fakeDoc,
+    wsList: merged.workspaces,
+    conversations: merged.conversations,
+    sessionTitles: new Map([['conv-alpha', 'Alpha Task'], ['conv-beta', 'Beta Task']]),
+    activeWorkspace: 'all',
+    detectedCurrentWorkspace: 'proj-a',
+    projectsSubTab: 'conversations',
+    projectsExpanded: false,
+    convsExpanded: false,
+    selectedModels: selected,
+    ui: {},
+    rl: views.getHsExt('zh-CN'),
+    fmtTok: (n) => usageCore.formatCompactTokens(n, 'zh-CN'),
+    fmtCnt: usageCore.formatHomeCount,
+    fmtD: usageCore.homeShortDate,
+    fmt: usageCore.homeShortDateFormat('zh-CN'),
+    resolveHomeModelColours: () => ({}),
+    onSelectWorkspace: () => {},
+    onResetWorkspace: () => {},
+    onSubTabChange: () => {},
+    onToggleProjectsExpand: () => {},
+    onToggleConvsExpand: () => {},
+    onToggleModel: () => {},
+    onClearModels: () => {},
+  });
+  const summary = projTree.querySelectorAll('[data-ag-msel-summary="1"]');
+  assert.equal(summary.length, 1, 'multi-model selection must render comparison summary card');
+  assert.match(summary[0].textContent, /已选 2 个模型/);
+  assert.match(summary[0].textContent, /1\.7万/);
+  const rows = projTree.querySelectorAll('.ag-cs-conv-row');
+  assert.equal(rows.length, 1, 'multi-model filter must keep only conversations using selected models');
+  assert.equal(rows[0].getAttribute('data-conv-id'), 'conv-alpha');
+  assert.match(rows[0].textContent, /Alpha Task/);
+  assert.match(rows[0].textContent, /Hydrogen/);
+  assert.match(rows[0].textContent, /Neon/);
+  assert.match(rows[0].textContent, /其余/);
+});
+
 test('composer right-click menu restores direct /compact shortcut and inserts /compact into editor', async () => {
   const sb = { console, setTimeout, clearTimeout, URL };
   sb.globalThis = sb;

@@ -382,12 +382,16 @@
     ap(wrap, focusBar);
 
     const rowCap = usageCore.HOME_MODEL_ROWS, shown = modelsExpanded ? models : models.slice(0, rowCap), mC = HC + 'model', listEl = dv(mC + 's');
+    const effLbl = (tk) => { const k = String(tk || '').toLowerCase(); if (lang === 'zh-CN') return { xhigh: '极高', 'extra high': '极高', high: '高', medium: '中', low: '低', minimal: '极低', off: '关闭', thinking: '思考', ultra: '极致', max: '最高', default: '默认' }[k] || tk; if (lang === 'zh-TW') return { xhigh: '極高', 'extra high': '極高', high: '高', medium: '中', low: '低', minimal: '極低', off: '關閉', thinking: '思考', ultra: '極致', max: '最高', default: '預設' }[k] || tk; return tk; };
     for (const m of shown) {
       const row = dv(mC, { 'data-model-id': m.id });
       const inp = data.metricMode === 'billable' ? (m.input || 0) + (m.cacheWrite || 0) : (m.input || 0) + (m.cacheRead || 0) + (m.cacheWrite || 0);
+      const effs = Array.isArray(m.efforts) ? m.efforts.filter((e) => e && e.tokens > 0) : [];
+      const showEff = effs.length > 1 || (effs.length === 1 && effs[0].tier !== 'Default');
+      const effText = showEff ? effs.map((e) => `${effLbl(e.tier)} ${fmtTok(e.tokens)}`).join(' · ') : '';
       const brk = (m.cacheRead || 0) > 0 ? (lang === 'zh-CN' ? ` · 总计 ${fmtTok(m.tokens)} (新入 ${fmtTok(m.input || 0)} + 缓存 ${fmtTok(m.cacheRead || 0)} + 输出 ${fmtTok(m.output || 0)})` : lang === 'zh-TW' ? ` · 總計 ${fmtTok(m.tokens)} (新入 ${fmtTok(m.input || 0)} + 快取 ${fmtTok(m.cacheRead || 0)} + 輸出 ${fmtTok(m.output || 0)})` : ` · ${fmtTok(m.tokens)} (In ${fmtTok(m.input || 0)} + Cache ${fmtTok(m.cacheRead || 0)} + Out ${fmtTok(m.output || 0)})`) : '';
-      row.title = `${m.id}${brk} · ${m.sessions} ${ui.sessionsUnit || 'sessions'}${m.tokens > 0 && m.subagentTokens > 0 ? ` · ${ui.swarmBadge || fb[2]} ${Math.round((m.subagentTokens / m.tokens) * 100)}%` : ''}`;
-      ap(listEl, ap(row, applyModelSwatchColor(sp(mC + '-swatch'), mcOf(m.id), lightNow), sp(mC + '-name', m.id), sp(mC + '-split', `${fmtTok(inp)} ${ui.tokensInShort || fb[3]} · ${fmtTok(m.output || 0)} ${ui.tokensOutShort || fb[4]}${isFin(m.cacheHitRate) ? ` · ${Math.round(m.cacheHitRate * 100)}% ${ui.cacheShort || 'Cache'}` : ''}`), sp(mC + '-share', totalAll > 0 ? (Math.round((m.tokens / totalAll) * 1000) / 10).toFixed(1) + '%' : '—')));
+      row.title = `${m.id}${brk}${effText ? ` · [${effText}]` : ''} · ${m.sessions} ${ui.sessionsUnit || 'sessions'}${m.tokens > 0 && m.subagentTokens > 0 ? ` · ${ui.swarmBadge || fb[2]} ${Math.round((m.subagentTokens / m.tokens) * 100)}%` : ''}`;
+      ap(listEl, ap(row, applyModelSwatchColor(sp(mC + '-swatch'), mcOf(m.id), lightNow), sp(mC + '-name', m.id), sp(mC + '-split', `${fmtTok(inp)} ${ui.tokensInShort || fb[3]} · ${fmtTok(m.output || 0)} ${ui.tokensOutShort || fb[4]}${isFin(m.cacheHitRate) ? ` · ${Math.round(m.cacheHitRate * 100)}% ${ui.cacheShort || 'Cache'}` : ''}`), sp(mC + '-share', totalAll > 0 ? (Math.round((m.tokens / totalAll) * 1000) / 10).toFixed(1) + '%' : '—'), showEff ? sp(mC + '-effs', effText) : null));
       row.addEventListener('click', (ev) => { ev?.stopPropagation?.(); setFocus(m.id); });
       interactiveTargets.push(row);
     }

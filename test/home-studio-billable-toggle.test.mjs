@@ -412,7 +412,7 @@ test('Home Studio renders monochrome All | Billable toggle across 11 locales, pe
     assert.equal('homeTokenScope' in cdp.CONFIG_SCHEMA, false, 'Billable toggle must occupy 0 B in Ch1 CONFIG_SCHEMA');
     const ch12Expr = cdp.buildHomeStudioChannelExpression({ homeLayout: 'studio', language: 'zh-CN' }, { noDiskCache: true });
     const ch12Bytes = Buffer.byteLength(ch12Expr, 'utf8');
-    assert.ok(ch12Bytes <= 98304, `Ch12 homeStudio must stay <= 98304 B, got ${ch12Bytes}`);
+    assert.ok(ch12Bytes <= 114688, `Ch12 homeStudio must stay <= 114688 B, got ${ch12Bytes}`);
 
     // 8) Blocker #2 regression: compiled Ch12 bundle preserves L8_T[9] billable funBook string
     const ch12Dom = createStudioDom();

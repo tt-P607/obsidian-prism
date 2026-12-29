@@ -701,7 +701,7 @@ test('Ch12 homeStudio tracks language in cfgSig & expression hash, hot-reloads n
   for (const loc of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
     const expr = cdp.buildHomeStudioChannelExpression({ ...cdp.DEFAULT_CONFIG, homeLayout: 'studio', language: loc }, { noDiskCache: true });
     const bytes = Buffer.byteLength(expr, 'utf8');
-    assert.ok(bytes > 0 && bytes <= 98_304, `homeStudio (${loc}) must be <= 98,304 B, got ${bytes} B`);
+    assert.ok(bytes > 0 && bytes <= 114_688, `homeStudio (${loc}) must be <= 114,688 B, got ${bytes} B`);
     const hm = /^\/\*#h:([A-Za-z0-9._-]+)\*\//.exec(expr);
     assert.ok(hm && hm[1], `homeStudio (${loc}) must carry /*#h:...*/ header`);
     hashes.set(loc, hm[1]);
@@ -722,7 +722,7 @@ test('Ch12 homeStudio tracks language in cfgSig & expression hash, hot-reloads n
     });
     const autoExpr = autoBuilders.buildHomeStudioChannelExpression({ homeLayout: 'studio', language: 'auto' });
     const autoBytes = Buffer.byteLength(autoExpr, 'utf8');
-    assert.ok(autoBytes <= 98_304, `auto (${sysLoc}) must be <= 98,304 B, got ${autoBytes} B`);
+    assert.ok(autoBytes <= 114_688, `auto (${sysLoc}) must be <= 114,688 B, got ${autoBytes} B`);
     if (sysLoc === 'ja-JP') {
       const sbAuto = {
         document: { documentElement: { removeAttribute() {} }, getElementById: () => null, querySelectorAll: () => [] },

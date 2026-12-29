@@ -80,9 +80,9 @@ ru|Всего|Оплач.|Оплачиваемые токены|Включая �
     const { usageCore, storageUsageCacheKey = 'ag-prism:trajRollup.v1', waitTickMs = 120, getHomeLayout, getLang, uiText, getDisplayName, ensureHooks, canMountRealCanvas, setAttrIfChanged, runGuardedMut } = cfg;
     const scOpt = cfg.scopeKey || '', isHostDead = cfg.isDestroyed;
     let disposed = false;
-    const isDestroyed = () => disposed || !!isHostDead?.(), usageRecords = new Map(), replacedGreetings = new Map(), stApi = getStoreApi(), expApi = getExpandApi(), chartApi = getModelsChartApi(), viewsApi = getViewsApi();
+    const isDestroyed = () => disposed || !!isHostDead?.(), usageRecords = new Map(), sessionTitles = new Map(), selectedProjModels = new Set(), replacedGreetings = new Map(), stApi = getStoreApi(), expApi = getExpandApi(), chartApi = getModelsChartApi(), viewsApi = getViewsApi();
     const isColdRec = (id, r) => (stApi ? stApi.isColdId(id, r) : !!r?._cold);
-    let usagePending = null, usageHasData = false, modelsExpanded = false, projectsExpanded = false, wasHero = false, localSaveBlocked = false, isExpanded = false, pendingHeroSync = false, lastBridgeOnline = false;
+    let usagePending = null, usageHasData = false, modelsExpanded = false, projectsExpanded = false, convsExpanded = false, projectsSubTab = 'workspaces', wasHero = false, localSaveBlocked = false, isExpanded = false, pendingHeroSync = false, lastBridgeOnline = false;
     let lastUsageFetchAt = 0, lastQuotaFetchAt = 0, lastQuotaFailAt = 0, lastQuotaTabTriggerAt = 0, lastManualRefreshAt = 0, lastQuotaCooldownUntil = 0, lastOfflineWaitAt = 0, quotaEpoch = 0, quotaBindingSeq = 0, usageDataEpoch = 0, deferredUsageTimer = 0, heatTipRaf = 0;
     let liveQuotaSnap = null, quotaPending = null, cachedAggData = null, panelSeat = null, panelEl = null, panelBody = null, heatTipEl = null, shownHeatCell = null, pendingHeatCell = null, pendingHeatGrid = null, wsPopEl = null, wsPopCleanup = null;
     const closeWsPop = () => {
@@ -386,6 +386,8 @@ ru|Всего|Оплач.|Оплачиваемые токены|Включая �
       let patchedMeta = seededCache || !!cacheStore?.h(), deletedAny = false;
       for (const [id, sum] of entries) {
         presentIds.add(id);
+        const sTitle = String(sum?.title || sum?.summary || sum?.trajectoryMetadata?.summary || '').trim();
+        if (sTitle) sessionTitles.set(id, sTitle);
         if (sum?.dormant) continue;
         const m = extractMeta(sum, id), c = usageRecords.get(id);
         if (c && hasRealUsage(c)) {
@@ -561,20 +563,20 @@ ru|Всего|Оплач.|Оплачиваемые токены|Включая �
       const fb = studioFb(lang), skeleton = !usageHasData;
       const aggKey = `${usageDataEpoch}|${usageRecords.size}|${activeRange}|${activeWorkspace}|${+includeArchived}|${metricMode}|${lang}|${bookPick}`;
       if (!cachedAggData || cachedAggKey !== aggKey) {
-        cachedAggData = usageCore.aggregateUsageRollup([...usageRecords.values()], activeRange, bookPick, lang, undefined, { workspace: activeWorkspace, includeArchived, metricMode });
+        cachedAggData = usageCore.aggregateUsageRollup([...usageRecords.values()], activeRange, bookPick, lang, undefined, { workspace: activeWorkspace, includeArchived, metricMode, mergeEffort: true });
         cachedAggKey = aggKey;
       }
       const data = cachedAggData, dm = data.model || '—', wsList = Array.isArray(data.workspaces) ? data.workspaces : [];
       if (activeWorkspace !== 'all' && wsList.length && !wsList.some((w) => w.id === activeWorkspace)) { activeWorkspace = 'all'; return renderHomePanel(true); }
-      const isQuotasTab = activeTab === 'quotas', arch = toNum(data.archivedSessions), hasArch = !!(data.hasArchived || arch > 0), rl = viewsApi?.getHsExt?.(lang) || ['Projects', 'Quotas', 'Today', 'Cache Hit', 'New Input', 'Output', 'Activity', 'Less', 'More', 'Filter...', 'Show all {n}', 'Less', 'All', '7d avg', 'calls', 'Current', 'share', 'No data', 'Main', 'Swarm'];
-      const renderKey = [curScope, lang, ui.tabOverview || '', ui.homeScopeAll || '', activeTab, activeRange, activeWorkspace, +includeArchived, metricMode, +hasArch, +modelsExpanded, +projectsExpanded, +isExpanded, +skeleton, needsQuotaUi() ? `${+!!quotaPending}:${quotaEpoch}` : 0, usageRecords.size, data.sessions, arch, data.calls, data.tokens, data.todayTokens || 0, data.subagentTokens || 0, data.cacheHitRate?.toFixed(3) ?? '-', data.activeDays, dm].join('|');
+      const isQuotasTab = activeTab === 'quotas', arch = toNum(data.archivedSessions), hasArch = !!(data.hasArchived || arch > 0), rl = viewsApi?.getHsExt?.(lang) || ['Projects', 'Quotas', 'Today', 'Cache Hit', 'New Input', 'Output', 'Activity', 'Less', 'More', 'Filter...', 'Show all {n}', 'Less', 'All', '7d avg', 'calls', 'Current', 'share', 'No data', 'Main', 'Swarm', 'Workspaces', 'Conversations', '{n}d streak', 'Peak', 'No activity', 'calls', 'Mon,Wed,Fri', ''];
+      const renderKey = [curScope, lang, ui.tabOverview || '', ui.homeScopeAll || '', activeTab, projectsSubTab, [...selectedProjModels].sort().join(','), activeRange, activeWorkspace, +includeArchived, metricMode, +hasArch, +modelsExpanded, +projectsExpanded, +convsExpanded, +isExpanded, +skeleton, needsQuotaUi() ? `${+!!quotaPending}:${quotaEpoch}` : 0, usageRecords.size, data.sessions, arch, data.calls, data.tokens, data.todayTokens || 0, data.subagentTokens || 0, data.cacheHitRate?.toFixed(3) ?? '-', data.activeDays, dm].join('|');
       if (!force && renderKey === lastPanelRenderKey && panel.childElementCount > 0) return;
       lastPanelRenderKey = renderKey;
       closeWsPop();
 
       const d = getDoc(), ae = d?.activeElement;
       let focusSel = '';
-      if (ae && panel.contains?.(ae)) for (const a of ['data-ag-hs-expand', 'data-ag-scope-toggle', 'data-metric-mode', 'data-tab', 'data-range', 'data-ag-cs-ws-filter']) { const v = ae.getAttribute?.(a); if (v != null) { focusSel = a.startsWith('data-ag-') && a !== 'data-ag-cs-ws-filter' ? `[${a}]` : `[${a}="${v}"]`; break; } }
+      if (ae && panel.contains?.(ae)) for (const a of ['data-ag-hs-expand', 'data-ag-scope-toggle', 'data-metric-mode', 'data-tab', 'data-range', 'data-ag-cs-ws-filter', 'data-proj-model']) { const v = ae.getAttribute?.(a); if (v != null) { focusSel = a.startsWith('data-ag-') && a !== 'data-ag-cs-ws-filter' ? `[${a}]` : `[${a}="${v}"]`; break; } }
 
       const clrEl = (e) => { const u = G.__agPrismSvgUtil; if (u) u.mount(e); else if (e.replaceChildren) e.replaceChildren(); else for (let c; (c = e.firstChild || e.children?.[0]); ) e.removeChild ? e.removeChild(c) : (e.children.length = 0); };
       runGuardedMut(() => { clrEl(panel);
@@ -664,10 +666,16 @@ ru|Всего|Оплач.|Оплачиваемые токены|Включая �
         ap(panel, hero, stats, heatWrap, noteEl);
       } else if (activeTab === 'projects' && viewsApi?.renderProjectsView) {
         ap(panel, viewsApi.renderProjectsView({
-          doc: d, wsList, activeWorkspace, detectedCurrentWorkspace, projectsExpanded, ui, rl, fmtTok,
-          onSelectWorkspace: (id) => { activeWorkspace = id; activeTab = 'overview'; renderHomePanel(true); },
-          onResetWorkspace: () => { activeWorkspace = 'all'; renderHomePanel(true); },
-          onToggleExpand: () => { projectsExpanded = !projectsExpanded; renderHomePanel(true); },
+          doc: d, wsList, conversations: data.conversations || [], sessionTitles, activeWorkspace, detectedCurrentWorkspace,
+          projectsSubTab, projectsExpanded, convsExpanded, selectedModels: selectedProjModels, ui, rl, fmtTok, fmtCnt, fmtD, fmt,
+          resolveHomeModelColours: chartApi?.resolveHomeModelColours,
+          onSelectWorkspace: (id) => { activeWorkspace = id; projectsSubTab = 'conversations'; renderHomePanel(true); },
+          onResetWorkspace: () => { activeWorkspace = 'all'; projectsSubTab = 'workspaces'; renderHomePanel(true); },
+          onSubTabChange: (sub) => { projectsSubTab = sub; renderHomePanel(true); },
+          onToggleProjectsExpand: () => { projectsExpanded = !projectsExpanded; renderHomePanel(true); },
+          onToggleConvsExpand: () => { convsExpanded = !convsExpanded; renderHomePanel(true); },
+          onToggleModel: (mId) => { if (selectedProjModels.has(mId)) selectedProjModels.delete(mId); else selectedProjModels.add(mId); renderHomePanel(true); },
+          onClearModels: () => { selectedProjModels.clear(); renderHomePanel(true); },
         }));
       } else {
         const emptyMsg = ui.noModelUsage || 'No model usage data yet';
