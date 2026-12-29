@@ -880,35 +880,22 @@ final class WatcherApp {
 
     private func isAntigravityOrLanguageServerRunning() -> Bool {
         let selfPid = getpid()
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/bin/ps")
-        proc.arguments = ["-ax", "-o", "pid=,command="]
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/ps"); p.arguments = ["-ax", "-o", "pid=,command="]
         do {
-            let data = try CdpHelper.readProcessOutput(proc)
-            guard proc.terminationStatus == 0,
-                  let out = String(data: data, encoding: .utf8) else {
-                return true
-            }
-            var parsedRows = 0
-            for rawLine in out.components(separatedBy: CharacterSet.newlines) {
-                let line = rawLine.trimmingCharacters(in: .whitespaces)
-                if line.isEmpty { continue }
-                let cols = line.split(maxSplits: 1, omittingEmptySubsequences: true, whereSeparator: { $0.isWhitespace })
+            let data = try CdpHelper.readProcessOutput(p)
+            guard p.terminationStatus == 0, let out = String(data: data, encoding: .utf8) else { return true }
+            var rows = 0
+            for raw in out.components(separatedBy: CharacterSet.newlines) {
+                let ln = raw.trimmingCharacters(in: .whitespaces); if ln.isEmpty { continue }
+                let cols = ln.split(maxSplits: 1, omittingEmptySubsequences: true, whereSeparator: { $0.isWhitespace })
                 guard cols.count == 2, let pid = Int32(cols[0]), pid > 0 else { continue }
-                parsedRows += 1
-                if pid == selfPid { continue }
-                let lowerCmd = String(cols[1]).lowercased()
-                if lowerCmd.contains("conversation-archive.mjs") { continue }
-                if lowerCmd.contains("language_server") ||
-                   lowerCmd.contains(".app/contents/macos/antigravity") {
-                    return true
-                }
+                rows += 1; if pid == selfPid { continue }
+                let c = String(cols[1]).lowercased()
+                if c.contains("conversation-archive.mjs") { continue }
+                if (c.contains("language_server") && (c.contains("antigravity") || c.contains(".gemini/antigravity"))) || c.contains(".app/contents/macos/antigravity") { return true }
             }
-            return parsedRows == 0
-        } catch {
-            // Fail-closed on process query error
-            return true
-        }
+            return rows == 0
+        } catch { return true }
     }
 
     private func isProcessIdAlive(_ pid: Int64) -> Bool {
@@ -1104,7 +1091,7 @@ final class WatcherApp {
         if isAntigravityOrLanguageServerRunning() { return }
         if hasPendingArchiveTask() || hasActiveArchiveLockOrRecentRestore() { return }
         guard let scriptPath = resolveConversationArchiveScriptPath() else { return }
-        if let code = runConversationArchiveScript(arguments: [scriptPath, "--archive", "--subagent-hours=2"], timeoutSec: 60.0, isExiting: isExiting) {
+        if let code = runConversationArchiveScript(arguments: [scriptPath, "--archive", "--subagent-hours=2", "--auto-exit"], timeoutSec: 60.0, isExiting: isExiting) {
             log(InstallerI18n.tr("[storage-guard] Watcher 退出兜底自动归档已执行 (exitCode=\(code))", "[storage-guard] Watcher auto-archive on exit finished (exitCode=\(code))"))
         }
     }

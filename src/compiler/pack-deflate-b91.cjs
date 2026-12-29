@@ -63,7 +63,7 @@ function packDeflateBase91Expr(text, opts = {}) {
   const lzExpr = skipLzCompare ? null : (typeof options.lzExpr === 'string' ? options.lzExpr : packTextJsExpr(text, lzThreshold));
 
   try {
-    const def = zlib.deflateRawSync(raw, { level: 9 });
+    const def = zlib.deflateRawSync(raw, { level: 9, memLevel: options.memLevel });
     const b91 = encodeSafeBase91(def);
     let callee = `(${PACK_DEFLATE_B91_DEC})`;
     if (options.assumeSharedGlobal === true) {

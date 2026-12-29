@@ -95,8 +95,8 @@ test('light-theme overlays avoid specificity inversion and dark fallback leaks a
     'inner [role="menu"] reset rule must exclude :not(.agy-overlay) so nested floating submenus keep their surface'
   );
 
-  // 5b. Issue #356 (B10-8): light-mode inner [role="menu"] inside .agy-overlay must override L748 (0,7,1) to strip
-  //     duplicate white surface/box-shadow, outer light .agy-overlay drops duplicate 1px border (single var(--_fs2) ring),
+  // 5b. Issue #356 (B10-8) & #535: light-mode inner [role="menu"] inside .agy-overlay strips duplicate white surface/shadow,
+  //     outer light .agy-overlay / permissions-menu / context-menu-* paint light glass directly on container (0 scrolling ::before),
   //     and overlay + item border-radius track --nux-radius-lg across sharp/balanced/soft presets concentrically.
   const lightResetLine = lightSection
     .split(/\r?\n/)
@@ -106,9 +106,29 @@ test('light-theme overlays avoid specificity inversion and dark fallback leaks a
     lightResetLine.includes('background:0 0!important;border:0!important;box-shadow:none!important;'),
     'light inner [role="menu"] reset must clear background, border, and box-shadow'
   );
+  assert.equal(
+    lightResetLine.includes('.agy-overlay:not([data-hover-card-popup]):not([data-testid="model-selector-panel"]),[data-testid="permissions-menu"],[data-testid="context-menu-popup"],[data-testid="context-menu-submenu-popup"]){background:0 0!important;'),
+    false,
+    'Issue #535: light .agy-overlay / menu shells must paint background directly on container instead of scrolling ::before'
+  );
+  for (const tok of [
+    '.agy-overlay:not([data-hover-card-popup]):not([data-testid="model-selector-panel"])',
+    '[data-testid="permissions-menu"]',
+    '[data-testid="context-menu-popup"]',
+    '[data-testid="context-menu-submenu-popup"]',
+  ]) {
+    assert.ok(
+      lightMenuOverrideLine.includes(tok),
+      `Issue #535: light direct container background rule must cover ${tok}`
+    );
+  }
   assert.ok(
-    lightResetLine.includes('.agy-overlay:not([data-hover-card-popup]):not([data-testid="model-selector-panel"]),[data-testid="permissions-menu"],[data-testid="context-menu-popup"],[data-testid="context-menu-submenu-popup"]){background:0 0!important;border:0!important;'),
-    'light .agy-overlay shell must drop duplicate 1px border so var(--_fs2) + inset:0 prism rim sit flush without double outer ring'
+    lightMenuOverrideLine.includes('border-color:var(--_kb)!important;box-shadow:var(--_fs2)!important'),
+    'Issue #535: light overlay shells must apply soft light border var(--_kb) + elevation shadow var(--_fs2) directly on container'
+  );
+  assert.ok(
+    lightResetLine.includes(':is([data-ag-cs-overview-shell="1"],.animate-overview-panel){background:0 0!important;&::before{background-color:var(--ag-cs-menu-bg-l'),
+    'overview shell must preserve its decoupled light ::before glass layer'
   );
   const overlayBaseLine = baseSection
     .split(/\r?\n/)

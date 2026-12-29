@@ -2187,3 +2187,72 @@ test('Ed25519-signed wallpaper-scene-engine offline ZIP passes importOfflineZip 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('dlc_loopback_blocked guides Watt Toolkit / Steam++ hosts fix and offline ZIP across 11 locales, safeTrustedFetch, installRemotePack and withDockHumanError', async () => {
+  const { DLC_ACTION_IDS, DLC_COPY } = await import('../src/daemon/dock-dlc-errors.mjs');
+  const { formatDockHumanError } = await import('../src/daemon/dock-human-errors.mjs');
+  const { withDockHumanError } = await import('../src/daemon/prism-dock-actions.mjs');
+  const { safeTrustedFetch } = await import('../src/dlc/dlc-zip.mjs');
+  const { installRemotePack } = await import('../src/dlc/dlc-manager.mjs');
+  const locales = ['en', 'zh-CN', 'zh-TW', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const nonCjk = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+  const idx = Object.keys(DLC_ACTION_IDS).indexOf('dlc_loopback_blocked');
+  assert.ok(idx >= 0);
+
+  for (const loc of locales) {
+    assert.equal(DLC_COPY[loc]?.[idx]?.length, 3, `Missing 3-part dlc_loopback_blocked copy for ${loc}`);
+    const h = formatDockHumanError('dlc_loopback_blocked', {}, loc);
+    assert.equal(h.code, 'dlc_loopback_blocked');
+    assert.equal(h.actionId, 'import-zip');
+    assert.match(h.message, /Watt Toolkit/i);
+    assert.match(h.message, /127\.0\.0\.1/);
+    assert.match(h.message, /\.zip/i);
+    if (nonCjk.includes(loc)) assert.equal(cjkRe.test(h.message), false, `CJK leak in ${loc}: ${h.message}`);
+  }
+
+  // safeTrustedFetch surfaces dlc_loopback_blocked when GitHub resolves to 127.0.0.1
+  await assert.rejects(
+    () => safeTrustedFetch('https://rmvdesi.github.io/obsidian-prism/dlc/manifest.json', {
+      dnsLookup: async () => [{ address: '127.0.0.1', family: 4 }],
+      proxyMode: 'off',
+      allowUnresolvedForProxy: false,
+      directFetchFn: async () => { throw new Error('should not fetch'); },
+    }),
+    (err) => err?.code === 'dlc_loopback_blocked' && /Watt Toolkit/i.test(err.message)
+  );
+
+  // installRemotePack preserves dlc_loopback_blocked
+  const tmp = makeTmp('prism-loopback-dlc-');
+  try {
+    const res = await installRemotePack('wallpaper-scene-engine', {
+      dlcDir: path.join(tmp, 'dlc'),
+      dnsLookup: async () => [{ address: '127.0.0.1', family: 4 }],
+      proxyMode: 'off',
+      allowUnresolvedForProxy: false,
+      directFetchFn: async () => { throw new Error('should not fetch'); },
+    });
+    assert.equal(res.ok, false);
+    assert.equal(res.code, 'dlc_loopback_blocked');
+    assert.equal(res.error, 'dlc_loopback_blocked');
+    const wrapped = withDockHumanError(res, 'zh-CN', 'dlc-install');
+    assert.equal(wrapped.humanError.code, 'dlc_loopback_blocked');
+    assert.equal(wrapped.humanError.actionId, 'import-zip');
+    assert.match(wrapped.humanError.message, /Watt Toolkit/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+
+  // withDockHumanError maps raw loopback SSRF errors for DLC / GitHub while leaving generic AI SSRF untouched
+  const rawGh = withDockHumanError({
+    ok: false,
+    code: 'ssrf_blocked',
+    error: 'Blocked DNS-resolved private/loopback/metadata IP for github.com (SSRF / DNS Rebinding protection)',
+  }, 'en', 'dlc-install');
+  assert.equal(rawGh.humanError.code, 'dlc_loopback_blocked');
+  assert.equal(rawGh.humanError.actionId, 'import-zip');
+  const rawOutbound = withDockHumanError({ ok: false, error: 'blocked_outbound_url' }, 'zh-CN', 'dlc-install');
+  assert.equal(rawOutbound.humanError.code, 'dlc_loopback_blocked');
+  const genericAi = withDockHumanError({ ok: false, code: 'ssrf_blocked', error: 'Blocked target host (SSRF protection)' }, 'en', 'llm-test');
+  assert.equal(genericAi.humanError.code, 'ssrf_blocked');
+});

@@ -74,4 +74,10 @@ export const ARCHIVE_COPY = Object.freeze({
     ["Requer Prism Watcher ou saída manual.","O sidecar do Windows roda dentro do Job Object não destacável do Antigravity e não pode iniciar um arquivador independente enquanto o host segura travas de BD.","Inicie o Obsidian Prism Watcher e tente novamente, ou expanda \"Detalhes e Scripts\" abaixo para gerar o script offline e executá-lo após fechar o Antigravity."],
     ["Não foi possível iniciar o arquivamento offline.","Falha ao agendar ou iniciar o processo independente de arquivamento.","Verifique o status do Watcher ou as permissões da pasta e tente novamente, ou execute o script manualmente por \"Detalhes e Scripts\"."],
   ],
+  ru: [
+    ["Сейчас невозможно архивировать.","Есть активный диалог, фоновая задача или сессия Swarm.","Остановите активные задачи и повторите, либо раскройте «Детали и скрипты» и запустите офлайн-скрипт после закрытия Antigravity."],
+    ["Архивирование уже выполняется.","Другая задача архивирования или восстановления уже запущена.","Дождитесь завершения текущей задачи и повторите, либо проверьте lock-файл в папке архива."],
+    ["Нужен Prism Watcher или ручной выход.","Windows sidecar работает внутри неотделяемого Job Object Antigravity и не может запустить архиватор, пока БД занята.","Запустите Obsidian Prism Watcher и повторите, либо используйте офлайн-скрипт в разделе «Детали и скрипты» после закрытия Antigravity."],
+    ["Не удалось запустить офлайн-архивирование.","Сбой планирования или запуска независимого процесса архиватора.","Проверьте статус Watcher или права на папку и повторите, либо запустите скрипт вручную из «Детали и скрипты»."],
+  ],
 });

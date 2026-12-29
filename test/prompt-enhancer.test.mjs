@@ -543,8 +543,8 @@ test('Ch23 P2-1 reasoning models, llm-profiles 3 protocols, SSRF block & secret 
   }
 });
 
-test('Ch23 11 locales complete, non-CJK zero Han chars, yue mapped cleanly, files obey <=800 lines / 40KB / LF', () => {
-  const expectedLocales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+test('Ch23 12 locales complete, non-CJK zero Han chars, yue mapped cleanly, files obey <=800 lines / 40KB / LF', () => {
+  const expectedLocales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
   assert.deepEqual(Object.keys(peI18n.CLIENT_TEXT).sort(), [...expectedLocales].sort());
   const keys = Object.keys(peI18n.CLIENT_TEXT.en);
   for (const loc of expectedLocales) {

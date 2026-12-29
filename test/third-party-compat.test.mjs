@@ -1328,3 +1328,84 @@ test('Audit fixes: __agPrismT2OwnIg lifecycle, lazy getComputedStyle, syncPopupO
   assert.equal(msgSubtreeMatch?.[1], hSel.conversationMessageSubtrees);
 });
 
+test('Issue #535: ui-runtime syncPopupOverlayMirrors skips/cleans scrollable overlays while stamping short non-scrolling menus', () => {
+  const { doc, win } = createCompatEnv();
+  doc.title = 'Antigravity';
+  doc.head = doc.createElement('head');
+  doc.documentElement.appendChild(doc.head);
+  doc.styleSheets = [];
+  doc.getElementsByTagName = (t) => doc.querySelectorAll(t);
+
+  // 1) Scrollable plugins submenu (already pre-stamped to verify active cleanup too)
+  const tallOv = doc.createElement('div');
+  tallOv.setAttribute('class', 'agy-overlay surface-glass max-h-48 overflow-y-auto');
+  tallOv.setAttribute('data-ag-cs-prism-box', '1');
+  tallOv.setAttribute('data-ag-cs-prism-mirror', '1');
+  tallOv.clientHeight = 192;
+  tallOv.scrollHeight = 360;
+  tallOv.scrollTop = 0;
+  doc.body.appendChild(tallOv);
+
+  // 2) Short non-scrolling menu (max-h-48 without vertical overflow)
+  const shortOv = doc.createElement('div');
+  shortOv.setAttribute('class', 'agy-overlay surface-glass max-h-48 overflow-y-auto');
+  shortOv.clientHeight = 112;
+  shortOv.scrollHeight = 112;
+  shortOv.scrollTop = 0;
+  doc.body.appendChild(shortOv);
+
+  // 3) Custom CSS overflow-y:auto menu with scrollTop > 0
+  const scrolledOv = doc.createElement('div');
+  scrolledOv.setAttribute('class', 'agy-overlay');
+  scrolledOv.setAttribute('role', 'menu');
+  scrolledOv.setAttribute('data-ag-cs-prism-box', '1');
+  scrolledOv.setAttribute('data-ag-cs-prism-mirror', '1');
+  scrolledOv.clientHeight = 160;
+  scrolledOv.scrollHeight = 160;
+  scrolledOv.scrollTop = 18;
+  doc.body.appendChild(scrolledOv);
+
+  let markDirtyCalls = 0;
+  const realRimMod = require(path.join(ROOT_DIR, 'prism-rim-canvas.js'));
+  const rimStub = {
+    isScrollableBox: realRimMod.isScrollableBox,
+    createPrismRimCanvasController: () => ({
+      onPointerMove() {},
+      markDirty() { markDirtyCalls++; },
+      invalidateMetrics() {},
+      invalidateGeometry() {},
+      mountNewBoxes() {},
+      rescanNow() {},
+      teardown() {},
+    }),
+  };
+  win.__agPrismRimCanvas = rimStub;
+
+  const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'ui-runtime.js'), 'utf8');
+  const sb = {
+    window: win, document: doc, localStorage: win.localStorage, navigator: win.navigator, location: win.location,
+    performance: { now: () => 1 },
+    MutationObserver: function () { return { observe() {}, disconnect() {}, takeRecords() { return []; } }; },
+    requestAnimationFrame: () => 0, cancelAnimationFrame: () => {}, getComputedStyle: win.getComputedStyle,
+    setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {},
+    HTMLStyleElement: function () {}, Element: function () {}, Node: function () {}, CSS: { escape: (s) => String(s) },
+    __agPrismRimCanvas: rimStub,
+  };
+  sb.globalThis = sb; win.window = win; win.document = doc;
+  sb.module = { exports: {} };
+  vm.runInNewContext(uiSrc, sb, { filename: 'ui-runtime.js' });
+  const uiFactory = sb.module.exports || sb.__agCsUiMain || win.__agCsUiMain;
+  uiFactory({ features: {}, language: 'en' });
+  try {
+    assert.equal(tallOv.getAttribute('data-ag-cs-prism-box'), null, 'Scrollable max-h-48 overlay must strip/skip data-ag-cs-prism-box');
+    assert.equal(tallOv.getAttribute('data-ag-cs-prism-mirror'), null, 'Scrollable max-h-48 overlay must strip/skip data-ag-cs-prism-mirror');
+    assert.equal(scrolledOv.getAttribute('data-ag-cs-prism-box'), null, 'Scrolled menu (scrollTop>0) must strip data-ag-cs-prism-box');
+    assert.equal(scrolledOv.getAttribute('data-ag-cs-prism-mirror'), null, 'Scrolled menu (scrollTop>0) must strip data-ag-cs-prism-mirror');
+    assert.equal(shortOv.getAttribute('data-ag-cs-prism-box'), '1', 'Short non-scrolling overlay must keep data-ag-cs-prism-box="1"');
+    assert.equal(shortOv.getAttribute('data-ag-cs-prism-mirror'), '1', 'Short non-scrolling overlay must keep data-ag-cs-prism-mirror="1"');
+    assert.ok(markDirtyCalls > 0, 'Cleanup/stamping must notify prism rim controller');
+  } finally {
+    win.__agPrism?.destroy?.();
+  }
+});
+

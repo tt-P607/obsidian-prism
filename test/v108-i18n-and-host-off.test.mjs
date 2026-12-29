@@ -18,7 +18,7 @@ const hostI18nRuntime = require(path.join(ROOT, 'vendor/host-i18n/host-i18n-runt
 const reversePatterns = require(path.join(ROOT, 'vendor/host-i18n/reverse-patterns.js'));
 const zhDict = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor/host-i18n/zh-CN.json'), 'utf8'));
 
-const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
 const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/;
 
 function createMiniDom(htmlLang = 'en') {
@@ -359,8 +359,8 @@ test('Battle 2 CI Guard: 100% 11-locale parity in i18n-locales.js and 0 CJK leak
 
   for (const key of keys) {
     const row = i18nLocales.UI_TABLE[key];
-    assert.ok(Array.isArray(row) && row.length === 11, `UI_TABLE.${key} must have exactly 11 locales`);
-    for (let i = 0; i < 11; i++) {
+    assert.ok(Array.isArray(row) && row.length === 12, `UI_TABLE.${key} must have exactly 12 locales`);
+    for (let i = 0; i < 12; i++) {
       assert.equal(typeof row[i], 'string', `UI_TABLE.${key}[${i}] must be string`);
       assert.ok(row[i].trim().length > 0, `UI_TABLE.${key}[${i}] must be non-empty`);
     }

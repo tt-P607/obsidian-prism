@@ -293,7 +293,27 @@ export class AntigravityClient {
     const base = cached?.data && typeof cached.data === 'object' ? cached.data : null;
     const baseGms = Array.isArray(base?.trajectory?.generatorMetadata) ? base.trajectory.generatorMetadata : [];
     const gms = heavyGms.length > 0 ? heavyGms : baseGms;
-    const stepCount = Number(peek?.stepCount ?? Math.max(gmSteps, Number(base?.numTotalSteps ?? optsObj?.summary?.stepCount ?? optsObj?.stepCount ?? 0) || 0)) || 0;
+    const keepForkSliced = Boolean(base?.trajectory?._forkSliced === true && heavyGms.length === 0 && baseGms.length > 0);
+    const forkBase = Math.max(0, Number(base?.trajectory?._forkBase ?? base?.forkBase ?? optsObj?.summary?.forkBase ?? 0) || 0);
+    const baseSteps = Math.max(0, Number(base?.numTotalSteps || 0) || 0);
+    const rawStepCount = Number(peek?.stepCount ?? Math.max(gmSteps, Number(base?.numTotalSteps ?? optsObj?.summary?.stepCount ?? optsObj?.stepCount ?? 0) || 0)) || 0;
+    const stepCount = keepForkSliced
+      ? (forkBase > 0 ? Math.max(baseSteps, Math.max(0, rawStepCount - forkBase)) : baseSteps)
+      : rawStepCount;
+    const nextTraj = {
+      ...(base?.trajectory || {}),
+      cascadeId,
+      steps: [],
+      generatorMetadata: gms,
+      _metadataOnly: true,
+    };
+    if (keepForkSliced) {
+      nextTraj._forkSliced = true;
+      if (forkBase > 0) nextTraj._forkBase = forkBase;
+    } else {
+      delete nextTraj._forkSliced;
+      delete nextTraj._forkBase;
+    }
     return {
       ...(base || {}),
       heavyCircuitOpen: true,
@@ -302,13 +322,7 @@ export class AntigravityClient {
       numTotalGeneratorMetadata: heavyGms.length > 0 ? (reachedEnd ? heavyGms.length : (totalGm ?? heavyGms.length)) : (base?.numTotalGeneratorMetadata ?? gms.length),
       ...(peek?.contextWindowUsage ? { contextWindowUsage: peek.contextWindowUsage } : {}),
       ...(Array.isArray(peek?.compactedAtStepIndices) ? { compactedAtStepIndices: peek.compactedAtStepIndices } : {}),
-      trajectory: {
-        ...(base?.trajectory || {}),
-        cascadeId,
-        steps: [],
-        generatorMetadata: gms,
-        _metadataOnly: true,
-      },
+      trajectory: nextTraj,
     };
   }
 

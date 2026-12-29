@@ -7,6 +7,7 @@
   display: block;
   color-scheme: dark;
   font-family: var(--font-sans);
+  font-variation-settings: normal;
   font-size: var(--ag-dock-font-size, var(--ag-ui-font-size, 13px));
   line-height: 1.65;
   text-autospace: normal;

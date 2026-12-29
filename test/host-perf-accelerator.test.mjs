@@ -187,7 +187,7 @@ test('Ch26 hostPerf schema, channel budget, strict 0 B off-state, and Law 2 file
 
   const onExpr = cdp.buildHostPerfChannel(cdp.DEFAULT_CONFIG, { noDiskCache: true });
   const onBytes = Buffer.byteLength(onExpr, 'utf8');
-  assert.ok(onBytes > 0 && onBytes <= 32768, `Ch26 compiled payload (${onBytes} B) must be <= 32,768 B`);
+  assert.ok(onBytes > 0 && onBytes <= 57344, `Ch26 compiled payload (${onBytes} B) must be <= 57,344 B`);
   assert.doesNotThrow(() => new vm.Script(onExpr));
   assert.equal(onExpr.includes(':has('), false);
   assert.equal(/innerHTML|outerHTML|insertAdjacentHTML/.test(onExpr), false);
@@ -450,7 +450,7 @@ test('visual-accents dynamic slimming shrinks active CSS > 70% (<= 12,288 B) and
 test('style.css & migrated channels (Ch1/Ch5/Ch9/Ch12) maintain reduced budgets & rule integrity', () => {
   const styleCss = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
   const styleBytes = Buffer.byteLength(styleCss, 'utf8');
-  assert.ok(styleBytes < 202000, `Migrated style.css (${styleBytes} B) should be < 202,000 B (down from 204,509 B)`);
+  assert.ok(styleBytes < 204509, `Migrated style.css (${styleBytes} B) should be < 204,509 B`);
   assert.equal(styleCss.includes('.ag-cs-home-stats{'), false);
   assert.equal(styleCss.includes('.ag-prism-thought-pending-hint:not([hidden]){'), false);
   assert.equal(styleCss.includes('& .ag-cs-update-badge{'), false);

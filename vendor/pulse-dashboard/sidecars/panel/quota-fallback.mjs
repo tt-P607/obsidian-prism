@@ -1,5 +1,6 @@
 // Quota window classification & userStatus fallback helpers (split from store.mjs for Law 2 size ratchet).
 import { quotaMetrics } from './metrics.mjs';
+import { ELEMENTS_90_SRC } from './context.mjs';
 
 export function toIsoResetTime(raw) {
   if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(raw)) return raw;
@@ -15,7 +16,7 @@ export function toIsoResetTime(raw) {
 }
 
 export const QUOTA_CLAUDE_RE = /claude|anthropic|sonnet|opus|haiku|gpt|openai|\bo[134]\b|(?:^|[-_\s])3p(?:$|[-_\s])|third[-_\s]?party/i;
-export const QUOTA_GEMINI_RE = /gemini|google|neon|carbon|hydrogen|argon|helium|orchestrator|wtu|pro|flash/i;
+export const QUOTA_GEMINI_RE = new RegExp(`gemini|google|orchestrator|wtu|(?:^|[^a-z])(?:pro|flash|${ELEMENTS_90_SRC})(?:$|[^a-z])`, 'i');
 export const parseResetMs = (w) => { const ms = typeof w?.resetAt === 'string' ? Date.parse(w.resetAt) : NaN; return Number.isFinite(ms) ? ms : NaN; };
 export const isUsableWin = (w) => Boolean(w && w.available === true && w.disabled !== true && (w.remaining !== null || w.amount !== null));
 
@@ -118,11 +119,15 @@ export function fallbackQuotaFromUserStatus(user, now = Date.now(), knownAnchors
     if (fracNum === 0 && !resetTime && qi.remainingAmount === undefined) continue;
     const label = String(cfg.label || cfg.displayName || cfg.modelId || cfg.modelOrAlias?.model || cfg.model || cfg.id || '').trim();
     const modelId = String(cfg.modelId || cfg.modelOrAlias?.choice?.value || cfg.modelOrAlias?.model || cfg.model || cfg.id || '').trim();
+    const rawProv = cfg.apiProvider ?? cfg.provider;
+    const provStr = typeof rawProv === 'string' ? rawProv : '';
+    const isGoogleProv = /GOOGLE_GEMINI|GOOGLE/i.test(provStr) || Number(rawProv) === 24;
+    const isNonGoogleProv = /ANTHROPIC|CLAUDE|OPENAI|GPT/i.test(provStr) || Number(rawProv) === 26;
     const hay = `${label} ${modelId}`.toLowerCase();
     let family = 'model';
     let displayName = label || modelId || 'Quota Pool';
-    if (QUOTA_CLAUDE_RE.test(hay)) { family = 'claude'; displayName = 'Claude / GPT'; }
-    else if (QUOTA_GEMINI_RE.test(hay)) { family = 'gemini'; displayName = 'Gemini'; }
+    if (QUOTA_CLAUDE_RE.test(hay) || isNonGoogleProv) { family = 'claude'; displayName = 'Claude / GPT'; }
+    else if (isGoogleProv || QUOTA_GEMINI_RE.test(hay)) { family = 'gemini'; displayName = 'Gemini'; }
     else if (modelId || label) { family = (modelId || label).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'model'; }
     let winKey = '';
     for (const rawId of [qi.window, qi.windowType, qi.windowName, qi.period, qi.cadence, qi.bucketId]) {

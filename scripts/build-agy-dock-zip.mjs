@@ -255,7 +255,7 @@ export function adaptCdpForAgyDock(sourceText) {
   // 剥离独立版 --run-relaunch-task CLI 自启动分支
   text = text.replace(/\r?\nif\s*\(require\.main\s*===\s*module\)\s*\{[\s\S]*?\r?\n\}\s*$/, '\n');
 
-  if (text.includes('module.exports = {') && !text.includes('AGY Dock managed safety overrides')) {
+  if ((text.includes('module.exports = {') || /module\.exports\s*=\s*cdpExports\s*;/.test(text)) && !text.includes('AGY Dock managed safety overrides')) {
     text += AGY_DOCK_CDP_EXPORTS_PATCH;
   }
 

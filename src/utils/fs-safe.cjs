@@ -19,7 +19,7 @@ const APP_DATA = IS_MAC
 const PORT_FILE = path.join(APP_DATA, 'Antigravity', 'DevToolsActivePort');
 const DEFAULT_MAX_SAFE_FILE_BYTES = 1024 * 1024;
 
-function readPkgVersionSafe(rootDir, fallback = '1.1.3') {
+function readPkgVersionSafe(rootDir, fallback = '1.1.7-beta.2') {
   try {
     const pkgPath = path.join(rootDir || path.resolve(__dirname, '..', '..'), 'package.json');
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
@@ -318,8 +318,9 @@ function writeFileAtomicNoSymlinkSync(filePath, data, opts = null) {
   }
 }
 
-function getFileSig(filePath) {
-  const st = fs.statSync(filePath);
+function getFileSig(filePath, statFn = fs.statSync) {
+  const fn = typeof statFn === 'function' ? statFn : fs.statSync;
+  const st = fn(filePath);
   return `${st.mtimeMs}:${st.size}`;
 }
 

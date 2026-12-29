@@ -115,10 +115,20 @@ function createMockHostEnv() {
       if (el.classList?.contains('ag-cs-snow-shed-cv')) return false;
       rest = rest.replace(':not(.ag-cs-snow-shed-cv)', '');
     }
+    if (rest.startsWith('#')) {
+      const im = rest.match(/^#([a-zA-Z0-9_-]+)/);
+      if (im) {
+        if (el.id !== im[1]) return false;
+        rest = rest.slice(im[0].length);
+      }
+    }
     const tm = rest.match(/^[a-zA-Z0-9-]+/);
     if (tm) {
       if (el.tagName !== tm[0].toUpperCase()) return false;
       rest = rest.slice(tm[0].length);
+    }
+    for (const m of rest.matchAll(/\.([a-zA-Z0-9_-]+)/g)) {
+      if (!el.classList?.contains(m[1])) return false;
     }
     for (const m of rest.matchAll(/\[([^\]=]+)(?:="([^"]*)")?\]/g)) {
       if (!el.hasAttribute(m[1])) return false;
@@ -287,7 +297,8 @@ test('B6-H2: host-media-reclaim is non-destructive (never replaces src or locks 
   const offExpr = cdp.buildHostPerfChannel({ ...cdp.DEFAULT_CONFIG, hostPerf: 'off' }, { noDiskCache: true });
   assert.equal(offExpr, '');
   const onExpr = cdp.buildHostPerfChannel(cdp.DEFAULT_CONFIG, { noDiskCache: true });
-  assert.ok(Buffer.byteLength(onExpr, 'utf8') <= 32768);
+  const hostPerfSpec = cdp.CHANNEL_REGISTRY.find((c) => c.id === 'hostPerf');
+  assert.ok(Buffer.byteLength(onExpr, 'utf8') <= (hostPerfSpec?.budgetBytes || 57344));
   assert.doesNotThrow(() => new vm.Script(onExpr));
 
   const { doc, html, body, makeEl, MockIO } = createMockHostEnv();

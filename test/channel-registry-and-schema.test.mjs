@@ -237,6 +237,7 @@ test('CHANNEL_REGISTRY contract covers all 16 delayed/on-demand channels with va
     'nativeSkin',
     'themePack',
     'convReorder',
+    'holidaySnow',
   ];
 
   const descriptors = cdp.getChannelDescriptors();
@@ -654,10 +655,10 @@ test('Phase 4D: schema.cjs, settings-panel bridge, cdp.js zombie pruning, instal
   assert.equal(rootAttrs.get('data-theme'), 'dark', 'REMOVE_EXPRESSION must NEVER delete host documentElement[data-theme]');
 });
 
-test('Native CdpClient.cs & CdpClient.swift align 100% bidirectionally with all 97 keys in src/config/schema.cjs', () => {
+test('Native CdpClient.cs & CdpClient.swift align 100% bidirectionally with all 100 keys in src/config/schema.cjs', () => {
   const schema = cdp.CONFIG_SCHEMA;
   const allSchemaKeys = Object.keys(schema).sort();
-  assert.equal(allSchemaKeys.length, 97, 'CONFIG_SCHEMA expected 97 keys');
+  assert.equal(allSchemaKeys.length, 100, 'CONFIG_SCHEMA expected 100 keys');
 
   const canonicalLangs = [...schema.language.values];
   const autoOnOff = ['auto', 'on', 'off'];
@@ -828,10 +829,10 @@ test('CONFIG_SCHEMA exclusion metadata stays 100% consistent and Ch9 + Prism Doc
   const DAEMON_ONLY_KEYS = new Set(['pollIntervalMs', 'configVersion', 'autoPromptCdpRelaunch', 'autoRelaunchOnBareLaunch', 'compatSeeded', 'effortMemoryMap', 'themePrefs']);
   const RUNTIME_TOGGLE_KEYS = new Set(['themeOverride', 'themeId', 'showDownloadableContent', 'hiddenDockTabs', 'prismDockPinned']);
   const DOCK_ONLY_KEYS = new Set([
-    'userBubbleStyle', 'permissionIconTone', 'uiFontSize',
+    'userBubbleStyle', 'permissionIconTone', 'uiFontSize', 'chatFontWeight',
     'sidePanelVerticalTabs', 'customCss', 'uiFont', 'uiFontCustom',
     'terminalFont', 'terminalFontCustom', 'promptEnhancer', 'contextGuard',
-    'compactThreshold', 'telemetryMetrics', 'telemetryPassiveQuotaOnly', 'telemetrySpeedCard', 'telemetryCardOrder', 'telemetryVialMode', 'storageGuard', 'hostPerf', 'composerDrafts', 'composerPrismRim', 'inlineDiff', 'strictInputFocus', 'batterySaver', 'codexFlow', 'sideStage', 'sideStageMiniPod', 'nativeSkin', 'convReorder', 'borealisHomePreset', 'themeAutoUpdate', 'effortMemoryMap', 'themePrefs',
+    'compactThreshold', 'telemetryMetrics', 'telemetryPassiveQuotaOnly', 'telemetrySpeedCard', 'telemetryCardOrder', 'telemetryVialMode', 'storageGuard', 'hostPerf', 'composerDrafts', 'composerPrismRim', 'spinnerTone', 'titlebarIconBlend', 'inlineDiff', 'strictInputFocus', 'batterySaver', 'codexFlow', 'sideStage', 'sideStageMiniPod', 'nativeSkin', 'convReorder', 'borealisHomePreset', 'themeAutoUpdate', 'effortMemoryMap', 'themePrefs',
   ]);
 
   // Verify visualAccents channel tracks themeOverride for hot theme switching

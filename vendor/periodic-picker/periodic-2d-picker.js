@@ -214,7 +214,8 @@
       selZ = null; selAux = null;
       var matchTarget = function (obj) {
         var p = cat.parseElementModelLabel(obj);
-        if (p && availByZ.has(p.slotZ)) { selZ = p.slotZ; if (p.effort) effByZ.set(p.slotZ, p.effort); return; }
+        var av = p ? availByZ.get(p.slotZ) : null;
+        if (p && av && String(av.variantSuffix || '').toLowerCase() === String(p.variantSuffix || '').toLowerCase()) { selZ = p.slotZ; if (p.effort) effByZ.set(p.slotZ, p.effort); return; }
         var c = cat.classifyNonElementOption(obj, '');
         for (var i = 0; i < effAux.length; i += 1) {
           if (effAux[i].id !== 'orchestrator' && effAux[i].available && effAux[i].id === c.groupKey) {

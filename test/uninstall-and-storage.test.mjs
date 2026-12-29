@@ -214,6 +214,7 @@ test('tools/install-plugin.cjs default uninstall backs up & restores config.json
     const thoughtCfg = path.join(hostConfigDir, 'obsidian-prism-thought.json');
     const thoughtCache = path.join(hostConfigDir, 'obsidian-prism-thought-cache.json');
     const usageRollupCache = path.join(hostConfigDir, 'obsidian-prism-usage-rollup-cache.json');
+    const usageRollupWal = path.join(hostConfigDir, 'obsidian-prism-usage-rollup-cache.json.wal.jsonl');
     const sidebarCfg = path.join(hostConfigDir, 'obsidian-prism-sidebar.json');
     const sidebarLock = path.join(hostConfigDir, 'obsidian-prism-sidebar.json.lock');
     const sidebarBak = path.join(hostConfigDir, 'obsidian-prism-sidebar.json.v1.12345.bak');
@@ -222,6 +223,7 @@ test('tools/install-plugin.cjs default uninstall backs up & restores config.json
     fs.writeFileSync(thoughtCfg, JSON.stringify({ apiKey: 'sk-test-secret' }));
     fs.writeFileSync(thoughtCache, '{"c":1}');
     fs.writeFileSync(usageRollupCache, '{"version":2,"scopes":{"local":{}}}');
+    fs.writeFileSync(usageRollupWal, '{"op":"upsert","scope":"local","id":"c1"}\n');
     fs.writeFileSync(sidebarCfg, '{"folders":[]}');
     fs.writeFileSync(sidebarLock, 'lock');
     fs.writeFileSync(sidebarBak, '{"folders":[]}');
@@ -256,6 +258,7 @@ test('tools/install-plugin.cjs default uninstall backs up & restores config.json
     assert.equal(JSON.parse(fs.readFileSync(backupPath, 'utf8')).palette, 'warm');
     assert.equal(fs.existsSync(thoughtCfg), true, 'Default uninstall must keep obsidian-prism-thought.json');
     assert.equal(fs.existsSync(usageRollupCache), true, 'Default uninstall must keep obsidian-prism-usage-rollup-cache.json');
+    assert.equal(fs.existsSync(usageRollupWal), true, 'Default uninstall must keep obsidian-prism-usage-rollup-cache.json.wal.jsonl');
     assert.equal(fs.existsSync(sidebarCfg), true, 'Default uninstall must keep obsidian-prism-sidebar.json');
     assert.equal(fs.existsSync(wallpaperCfg), true, 'Default uninstall must keep obsidian-prism-wallpaper.json');
     assert.equal(fs.existsSync(telemetryDir), true, 'Default uninstall must keep telemetry/');
@@ -292,6 +295,7 @@ test('tools/install-plugin.cjs default uninstall backs up & restores config.json
     assert.equal(fs.existsSync(thoughtCfg), false);
     assert.equal(fs.existsSync(thoughtCache), false);
     assert.equal(fs.existsSync(usageRollupCache), false, '--purge-data must remove obsidian-prism-usage-rollup-cache.json');
+    assert.equal(fs.existsSync(usageRollupWal), false, '--purge-data must remove obsidian-prism-usage-rollup-cache.json.wal.jsonl');
     assert.equal(fs.existsSync(sidebarCfg), false);
     assert.equal(fs.existsSync(sidebarLock), false);
     assert.equal(fs.existsSync(sidebarBak), false);

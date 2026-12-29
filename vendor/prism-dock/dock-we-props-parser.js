@@ -1,4 +1,4 @@
-// Obsidian Prism Dock -- WE Scene Properties Pure Parser (Color, SafeText, Condition AST, Schema & 9-Locale Dict)
+// Obsidian Prism Dock -- WE Scene Properties Pure Parser (Color, SafeText, Condition AST, Schema & 12-Locale Dict)
 (function(root){
 'use strict';
 const G=root||(typeof globalThis!=='undefined'?globalThis:typeof window!=='undefined'?window:null);
@@ -165,10 +165,11 @@ const IR={
   tr:'Kaydedildi|WE\'den aktarıldı|Varsayılan|WE\'den eşitle|Bu duvar kağıdı için özel WE ayarı yok|WE ayarları eşitlendi|Varsayılanlara sıfırlandı|Sahne ayarları kaydedilemedi|Yerel hizmet yanıt vermedi veya disk yazımı engellendi. Değişikliklerin korundu.|Aşağıdan Tekrar dene düğmesine bas veya disk izinlerini kontrol et.|Tekrar dene|Sahne açılıyor|Hazırlanıyor|Kaydediliyor|Kodlanıyor|Tamamlanıyor',
   vi:'Đã lưu|Nhập từ WE|Mặc định gốc|Đồng bộ từ WE|Chưa có tùy chỉnh WE cho hình nền này|Đã đồng bộ cấu hình từ WE|Đã khôi phục mặc định|Không thể lưu thông số cảnh|Dịch vụ cục bộ không phản hồi hoặc ghi đĩa bị chặn. Các thay đổi của bạn vẫn được giữ.|Nhấn Lưu lại bên dưới hoặc kiểm tra quyền ghi đĩa rồi thử lại.|Lưu lại|Đang mở cảnh|Đang chuẩn bị|Đang ghi|Đang mã hóa|Đang hoàn tất',
   'pt-BR':'Salvo|Importado do WE|Padrão|Sincronizar WE|Nenhum ajuste WE personalizado para este papel de parede|Ajustes sincronizados do WE|Redefinido para o padrão|Não foi possível salvar os ajustes da cena|O serviço local não respondeu ou a gravação foi bloqueada. Suas alterações foram mantidas.|Clique em Tentar novamente abaixo ou verifique as permissões do disco.|Tentar novamente|Abrindo|Preparando|Gravando|Codificando|Finalizando',
+  ru:'Сохранено|Из WE|По умолч.|Синхр. с WE|Для этих обоев нет настроек в WE|Настройки синхронизированы из WE|Сброшено к заводским|Не удалось сохранить настройки сцены|Локальный сервис не ответил или запись заблокирована. Изменения сохранены.|Нажмите «Повторить» ниже или проверьте права на диск.|Повторить|Открытие|Прогрев|Запись|Кодирование|Завершение',
 };
 const STG=Object.freeze({opening:'stgOpening',starting:'stgOpening',warming:'stgWarming',warmup:'stgWarming',preparing:'stgWarming',recording:'stgRecording',capturing:'stgRecording',encoding:'stgEncoding',finalizing:'stgFinalizing',applying:'stgFinalizing'});
 const I18N=Object.fromEntries(Object.entries(IR).map(([l,s])=>[l,Object.fromEntries(s.split('|').map((v,i)=>[IK[i],v]))]));
-const normLang=(r)=>{const s=S(r||'zh-CN').trim().toLowerCase();return/^zh-(?:tw|hk)|hant/.test(s)?'zh-TW':s.startsWith('zh')?'zh-CN':s.startsWith('pt')?'pt-BR':(['ja','ko','es','fr','de','tr','vi'].find((k)=>s.startsWith(k))||'en');};
+const normLang=(r)=>{const s=S(r||'zh-CN').trim().toLowerCase();return/^zh-(?:tw|hk)|hant/.test(s)?'zh-TW':s.startsWith('zh')?'zh-CN':s.startsWith('pt')?'pt-BR':(['ja','ko','es','fr','de','tr','vi','ru'].find((k)=>s.startsWith(k))||'en');};
 const ltOf=(l)=>{const d=I18N[normLang(l)]||I18N.en;return(k)=>d[k]||I18N.en[k]||k;};
 const mapStage=(stg,l)=>{const k=S(stg||'').trim().toLowerCase();return k&&STG[k]?ltOf(l)(STG[k]):'';};
 const api=Object.freeze({weRgbToHex,hexToWeRgb,normCol,extractSafeText,evalWeCondition,isDisp,normSchema,I18N,normLang,ltOf,mapStage});

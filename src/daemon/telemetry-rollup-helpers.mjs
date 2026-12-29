@@ -1,13 +1,12 @@
 // Obsidian Prism 遥测账本汇总纯辅助模块（本地会话探测、子代理登记、摘要时间/工作区与父引用解析）
 import path from 'node:path';
-import { createReadStream } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { StringDecoder } from 'node:string_decoder';
 import fsSafe from '../utils/fs-safe.cjs';
 import { isEphemeralFork } from '../../vendor/pulse-dashboard/sidecars/panel/ephemeral-fork.mjs';
 import { GUID_RE, LOCAL_COLD_WAKEUP_CAP, USAGE_CACHE_MAX_SCOPES } from './constants.mjs';
 import { normalizeUsageScopeKey, hasRealUsageRecord, sanitizeUsageRecord } from './telemetry-scope.mjs';
+import { readTranscriptUsageIncremental } from './transcript-incremental-cursor.mjs';
 
 export const MAX_TRANSCRIPT_BYTES = 64 * 1024 * 1024;
 export const MAX_TRANSCRIPT_LINE_BYTES = 512 * 1024;
@@ -379,12 +378,6 @@ export async function fetchFullGeneratorMetadata(client, id) {
   };
 }
 
-const pad2 = (v) => (v < 10 ? `0${v}` : String(v));
-const toFinNum = (v) => {
-  const n = typeof v === 'number' || typeof v === 'bigint' || typeof v === 'string' ? Number(v) : 0;
-  return Number.isFinite(n) ? n : 0;
-};
-
 export async function resolveLocalTranscriptPath(id, homeDir = homedir()) {
   const cid = String(id || '').trim().toLowerCase();
   if (!homeDir || typeof homeDir !== 'string' || !GUID_RE.test(cid)) return null;
@@ -428,110 +421,23 @@ export async function analyzeLocalTranscriptForUsage(id, opts = {}) {
     parentId = '',
     homeDir = homedir(),
     transcriptInfo = null,
+    effectiveStartIndex = 0,
   } = opts || {};
   const info = transcriptInfo || (await resolveLocalTranscriptPath(id, homeDir));
   if (!info || !info.path) return null;
   const maxFileBytes = Number.isFinite(Number(opts?.maxFileBytes)) && Number(opts.maxFileBytes) > 0 ? Number(opts.maxFileBytes) : MAX_TRANSCRIPT_BYTES;
   const maxLineBytes = Number.isFinite(Number(opts?.maxLineBytes)) && Number(opts.maxLineBytes) > 0 ? Number(opts.maxLineBytes) : MAX_TRANSCRIPT_LINE_BYTES;
-  if (Number(info.size || 0) > maxFileBytes) return null;
-
-  const days = {};
-  let calls = 0;
-  let maxStepIdx = -1;
-  let maxTsSec = 0;
-  const fallbackTsMs = lastModifiedSec > 0 ? lastModifiedSec * 1000 : info.mtimeMs;
-
-  const processLine = (rawLine) => {
-    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
-    if (!line || line[0] !== '{') return;
-    if (!line.includes('input_tokens') && !line.includes('output_tokens')) return;
-    let o;
-    try { o = JSON.parse(line); } catch { return; }
-    if (!o || typeof o !== 'object') return;
-    const i0 = toFinNum(o.input_tokens);
-    const cr = toFinNum(o.cache_read_tokens);
-    const cw = toFinNum(o.cache_write_tokens);
-    const o0 = toFinNum(o.output_tokens);
-    const tot = i0 + cr + cw + o0;
-    if (tot <= 0 && !i0 && !o0) return;
-    if (Number.isSafeInteger(o.step_index) && o.step_index >= 0 && o.step_index > maxStepIdx) maxStepIdx = o.step_index;
-    const parsedTs = o.created_at ? Date.parse(o.created_at) : 0;
-    const tsMs = Number.isFinite(parsedTs) && parsedTs > 0 ? parsedTs : fallbackTsMs;
-    if (!tsMs || !Number.isFinite(tsMs) || tsMs <= 0) return;
-    const d = new Date(tsMs);
-    const dk = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-    const model = o.model ? String(o.model).trim() || 'unknown' : 'unknown';
-    const day = (days[dk] ||= { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, calls: 0, hours: new Array(24).fill(0), models: {} });
-    const mod = (day.models[model] ||= { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, calls: 0 });
-    for (const bucket of [day, mod]) {
-      bucket.calls += 1;
-      bucket.input += i0;
-      bucket.output += o0;
-      bucket.cacheRead += cr;
-      bucket.cacheWrite += cw;
-      bucket.total += tot;
-    }
-    day.hours[d.getHours()] = (day.hours[d.getHours()] || 0) + 1;
-    calls += 1;
-    const tsSecVal = Math.floor(tsMs / 1000);
-    if (tsSecVal > maxTsSec) maxTsSec = tsSecVal;
-  };
-
-  const stream = createReadStream(info.path, { highWaterMark: 64 * 1024 });
-  const decoder = new StringDecoder('utf8');
-  let pendingParts = [];
-  let pendingBytes = 0;
-  let skippingLongLine = false;
-  let totalBytes = 0;
-  let abortedForSize = false;
-  try {
-    for await (const rawChunk of stream) {
-      const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk);
-      totalBytes += chunk.length;
-      if (totalBytes > maxFileBytes) { abortedForSize = true; break; }
-      let start = 0;
-      while (start < chunk.length) {
-        const nl = chunk.indexOf(0x0a, start);
-        if (nl === -1) {
-          if (!skippingLongLine) {
-            const tail = chunk.subarray(start);
-            if (pendingBytes + tail.length > maxLineBytes) { pendingParts = []; pendingBytes = 0; skippingLongLine = true; }
-            else { pendingParts.push(tail); pendingBytes += tail.length; }
-          }
-          break;
-        }
-        const seg = chunk.subarray(start, nl);
-        start = nl + 1;
-        if (skippingLongLine) { skippingLongLine = false; continue; }
-        if (pendingBytes + seg.length > maxLineBytes) { pendingParts = []; pendingBytes = 0; continue; }
-        const fullBuf = pendingParts.length ? (pendingParts.push(seg), Buffer.concat(pendingParts, pendingBytes + seg.length)) : seg;
-        pendingParts = [];
-        pendingBytes = 0;
-        processLine(decoder.write(fullBuf) + decoder.end());
-      }
-    }
-    if (!abortedForSize && !skippingLongLine && pendingBytes > 0 && pendingBytes <= maxLineBytes) {
-      const tailBuf = pendingParts.length > 1 ? Buffer.concat(pendingParts, pendingBytes) : pendingParts[0];
-      processLine(decoder.write(tailBuf) + decoder.end());
-    }
-  } finally {
-    pendingParts = [];
-    stream.destroy();
-  }
-  if (abortedForSize) return null;
-
-  if (calls === 0) return null;
-  return {
-    cascadeId: String(id),
-    stepCount: Math.max(Number(stepCount || 0), maxStepIdx + 1),
-    lastModifiedSec: Math.max(Number(lastModifiedSec || 0), maxTsSec, Math.floor((info.mtimeMs || 0) / 1000)),
-    gmCount: calls,
-    subagent: Boolean(subagent),
-    workspace: String(workspace || ''),
-    parentId: String(parentId || ''),
-    calls,
-    days,
-  };
+  return readTranscriptUsageIncremental(id, info.path, {
+    stepCount,
+    lastModifiedSec,
+    subagent,
+    workspace,
+    parentId,
+    fallbackMtimeMs: Number(info.mtimeMs || 0),
+    effectiveStartIndex,
+    maxFileBytes,
+    maxLineBytes,
+  });
 }
 
 export async function resolveLocalTranscriptRollupRecord(ctx, onlyIfLarge = false) {

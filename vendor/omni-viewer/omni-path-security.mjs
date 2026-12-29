@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 export const MAX_TEXT_SLICE_BYTES = 2 * 1024 * 1024;
 export const DEFAULT_HEAD_BYTES = 262144;
 
-export const SUPPORTED_VIEWER_LANGS = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+export const SUPPORTED_VIEWER_LANGS = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']);
 export function normalizeViewerLang(raw) {
   const s = String(raw || '').trim();
   if (!s) return 'zh-CN';
@@ -19,6 +19,7 @@ export function normalizeViewerLang(raw) {
   if (lo === 'tr' || lo.startsWith('tr-') || lo === 'turkish' || lo === 'türkçe') return 'tr';
   if (lo === 'vi' || lo.startsWith('vi-') || lo === 'vietnamese' || lo === 'tiếng việt' || lo === 'tieng viet') return 'vi';
   if (lo === 'pt' || lo.startsWith('pt-') || lo === 'portuguese' || lo === 'português' || lo === 'portugues') return 'pt-BR';
+  if (lo === 'ru' || lo.startsWith('ru-') || lo === 'russian' || lo === 'русский') return 'ru';
   return SUPPORTED_VIEWER_LANGS.includes(s) ? s : 'zh-CN';
 }
 
@@ -550,6 +551,45 @@ export function trimIncompleteUtf8Tail(buf) {
   return len;
 }
 
+export function stripExtendedWinPrefix(p) {
+  const s = String(p || '');
+  if (/^\\\\\?\\[a-zA-Z]:\\/.test(s)) {
+    return s.slice(4);
+  }
+  return s;
+}
+
+export function canonicalizeRealPathSync(targetPath) {
+  const raw = String(targetPath || '');
+  if (!raw) return raw;
+  const fn = typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native : fs.realpathSync;
+  try {
+    return stripExtendedWinPrefix(fn(raw));
+  } catch {
+    return path.resolve(raw);
+  }
+}
+
+export async function realpathNativeCleanAsync(targetPath) {
+  return stripExtendedWinPrefix(await fs.promises.realpath(targetPath));
+}
+
+export function etagMatchesHeader(ifNoneMatch, etag) {
+  if (!ifNoneMatch || !etag) return false;
+  const raw = String(ifNoneMatch).trim();
+  if (!raw) return false;
+  if (raw === '*') return true;
+  if (raw === etag) return true;
+  const normTarget = etag.startsWith('W/') ? etag.slice(2) : etag;
+  for (const part of raw.split(',')) {
+    const tok = part.trim();
+    if (!tok) continue;
+    const normTok = tok.startsWith('W/') ? tok.slice(2) : tok;
+    if (normTok === normTarget) return true;
+  }
+  return false;
+}
+
 export async function resolveSafeFileRealPath(absPath, { allowDir = false } = {}) {
   if (!absPath || isBlockedUncPath(absPath)) {
     const err = new Error('Blocked unsafe or remote UNC path');
@@ -563,7 +603,7 @@ export async function resolveSafeFileRealPath(absPath, { allowDir = false } = {}
   }
   let realTarget;
   try {
-    realTarget = await fs.promises.realpath(absPath);
+    realTarget = await realpathNativeCleanAsync(absPath);
   } catch (e) {
     const err = new Error('Target file not found');
     err.code = e?.code || 'ENOENT';

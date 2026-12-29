@@ -43,6 +43,7 @@
     de: 'Analysiert|Gesucht|Ausgeführt|Läuft|Bearbeitet|Angesehen|Erkundet|Erstellt|Aktualisiert|Gelöscht|Aufgelistet|Geprüft|Gelesen|Beendet|Gepostet|Wartet|Fragt|Gestartet|Wird gestartet|Geschrieben|Abgerufen|Gestoppt|Abgebrochen|Abgebrochen',
     tr: 'İncelendi|Arandı|Çalıştırıldı|Çalışıyor|Düzenlendi|Görüntülendi|Keşfedildi|Oluşturuldu|Güncellendi|Silindi|Listelendi|Kontrol edildi|Okundu|Sonlandırıldı|Gönderildi|Bekleniyor|Soruluyor|Başlatıldı|Başlatılıyor|Yazıldı|Alındı|Durduruldu|İptal edildi|İptal edildi',
     vi: 'Đã phân tích|Đã tìm kiếm|Đã chạy|Đang chạy|Đã chỉnh sửa|Đã xem|Đã khám phá|Đã tạo|Đã cập nhật|Đã xóa|Đã liệt kê|Đã kiểm tra|Đã đọc|Đã dừng|Đã đăng|Đang chờ|Đang hỏi|Đã khởi chạy|Đang khởi chạy|Đã ghi|Đã tải|Đã dừng|Đã hủy|Đã hủy',
+    ru: 'Проанализировано|Выполнен поиск|Выполнено|Выполняется|Изменено|Просмотрено|Изучено|Создано|Обновлено|Удалено|Перечислено|Проверено|Прочитано|Завершено|Опубликовано|Ожидает|Запрашивает|Запущено|Запускается|Записано|Загружено|Остановлено|Отменено|Отменено',
     'pt-BR': 'Analisado|Pesquisado|Executado|Executando|Editado|Visualizado|Explorado|Criado|Atualizado|Excluído|Listado|Verificado|Lido|Encerrado|Publicado|Aguardando|Perguntando|Iniciado|Iniciando|Gravado|Obtido|Parado|Cancelado|Cancelado',
   });
 
@@ -69,6 +70,7 @@
     if (s === 'tr' || s.startsWith('tr-') || s === 'turkish' || s === 'türkçe' || s === 'turkce') return 'tr';
     if (s === 'vi' || s.startsWith('vi-') || s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
     if (s === 'pt' || s.startsWith('pt-') || s === 'portuguese' || s === 'português' || s === 'portugues') return 'pt-BR';
+    if (s === 'ru' || s.startsWith('ru-') || s === 'russian' || s === 'русский' || s === 'russkiy') return 'ru';
     if (s === 'en' || s.startsWith('en-')) return 'en';
     return '';
   }

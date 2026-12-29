@@ -5,7 +5,7 @@
   if (!G) return;
 
   const LW = 780, DPR = 2, MH = 8000, PORTAL_ID = 'ag-prism-overlay-portal', STYLE_ID = 'ag-prism-share-card-css';
-  const NO_TR_ATTRS = 'translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:,data-agi18n-ignore:true,data-ag-owned:1'.split(',').map((s) => s.split(':'));
+  const NO_TR_ATTRS = 'translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:,data-agi18n-ignore:true,data-ag-owned:1,data-ag-prism-theme-pack-owned:1'.split(',').map((s) => s.split(':'));
   const SHARE_THEMES = Object.freeze({
     obsidian: Object.freeze({ outerBg: '#0E0E11', cardBg: '#141418', cardBorder: 'rgba(255,255,255,0.09)', headerText: '#F4F4F6', bodyText: '#D6D7DE', mutedText: '#8B8E9B', userPillBg: 'rgba(255,255,255,0.06)', codeBg: '#0A0A0D', codeBorder: 'rgba(255,255,255,0.07)', divider: 'rgba(255,255,255,0.07)', kw: '#C4B5FD', str: '#86EFAC', num: '#FCD34D', cmt: '#6B7280' }),
     porcelain: Object.freeze({ outerBg: '#F6F8FC', cardBg: '#FFFFFF', cardBorder: 'rgba(15,23,42,0.08)', headerText: '#0F172A', bodyText: '#334155', mutedText: '#64748B', userPillBg: '#EEF2F7', codeBg: '#F1F5F9', codeBorder: 'rgba(15,23,42,0.08)', divider: 'rgba(15,23,42,0.07)', kw: '#6D28D9', str: '#15803D', num: '#B45309', cmt: '#94A3B8' }),
@@ -14,6 +14,8 @@
 
   const SHARE_CSS = [
     '.ag-prism-share-backdrop{position:fixed;inset:0;z-index:9994;display:flex;align-items:center;justify-content:center;padding:24px;background:color-mix(in srgb,var(--ag-prism-bg-canvas,#0e0e11) 62%,transparent);backdrop-filter:blur(10px);pointer-events:auto;}',
+    'html[data-ag-cs-style]:is([data-ag-cs-perf-mode="performance"],[data-ag-cs-perf-mode="eco"],[data-ag-cs-motion="off"]) .ag-prism-share-backdrop{backdrop-filter:none!important;}',
+    'html[data-ag-theme-id]:not([data-ag-theme-id="classic"]) .ag-prism-share-backdrop{background:var(--ag-prism-bg-scrim,var(--scrim,rgba(8,9,12,.62)));backdrop-filter:var(--ag-prism-scrim-backdrop,none);}',
     '.ag-prism-share-dialog{position:relative;width:min(880px,94vw);max-height:88vh;display:flex;flex-direction:column;border-radius:16px;background:var(--ag-prism-bg-elevated,#16161b);border:1px solid var(--ag-prism-border-default,rgba(255,255,255,0.12));box-shadow:var(--ag-prism-shadow-popover,0 18px 48px rgba(0,0,0,0.45)),inset 0 1px 0 var(--ag-prism-glass-sheen,rgba(255,255,255,0.08));color:var(--ag-prism-text-primary,#f4f4f6);font-family:var(--ag-prism-font-sans,system-ui,sans-serif);}',
     '.ag-prism-share-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid var(--ag-prism-border-subtle,rgba(255,255,255,0.07));}',
     '.ag-prism-share-title{font-size:14px;font-weight:600;line-height:1.3;}',
@@ -427,7 +429,8 @@
     ensureShareStyles(doc);
     const { bd, dlg, destroy: rm } = makeModalShell(doc, alt || 'Image', '', t(lang, 'close'));
     dlg.style.width = 'auto';
-    bd.setAttribute('role', 'dialog'); bd.setAttribute('aria-modal', 'true');
+    bd.setAttribute('data-ag-ext-plugin', '1');
+    dlg.setAttribute('role', 'dialog'); dlg.setAttribute('aria-modal', 'true');
     const img = mk(doc, 'img', '');
     img.src = src; img.alt = alt || 'image';
     img.style.cssText = 'max-width:88vw;max-height:78vh;object-fit:contain;border-radius:12px;display:block;';

@@ -14,8 +14,8 @@ const antiMod = require(path.join(ROOT, 'vendor', 'codex-flow', 'codex-flow-anti
 const custNavMod = require(path.join(ROOT, 'vendor', 'codex-flow', 'codex-flow-customizations-nav.js'));
 const flowClient = require(path.join(ROOT, 'vendor', 'codex-flow', 'codex-flow-client.js'));
 
-const CANONICAL_11_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-const NON_CJK_8_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const CANONICAL_11_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
+const NON_CJK_8_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 

@@ -101,7 +101,8 @@ const {
   ...publicChannelRegistry
 } = channelRegistry;
 
-module.exports = {
+let _syncRootFilesCache = null;
+const cdpExports = {
   STYLE_ID: schema.STYLE_ID,
   LEGACY_STYLE_ID: schema.LEGACY_STYLE_ID,
   PLUGIN_VERSION,
@@ -201,7 +202,6 @@ module.exports = {
   spawnDetachedHostRelaunchHelper: relaunchHelper.spawnDetachedHostRelaunchHelper,
   RUNTIME_PARTS: partPreprocess.RUNTIME_PARTS,
   SYNC_SUBDIRS: partPreprocess.SYNC_SUBDIRS,
-  SYNC_ROOT_FILES: partPreprocess.buildSyncRootFiles(ROOT_DIR),
   REMOVE_EXPRESSION: teardown.REMOVE_EXPRESSION,
   PURGE_DATA_FILES: teardown.PURGE_DATA_FILES,
   readConfig: configStore.readConfig,
@@ -238,6 +238,19 @@ module.exports = {
   ...allBuilders,
   ...publicChannelRegistry,
 };
+
+Object.defineProperty(cdpExports, 'SYNC_ROOT_FILES', {
+  enumerable: true,
+  configurable: true,
+  get() {
+    if (!_syncRootFilesCache) {
+      _syncRootFilesCache = partPreprocess.buildSyncRootFiles(ROOT_DIR);
+    }
+    return _syncRootFilesCache;
+  },
+});
+
+module.exports = cdpExports;
 
 if (require.main === module) {
   const flagIdx = process.argv.indexOf('--run-relaunch-task');

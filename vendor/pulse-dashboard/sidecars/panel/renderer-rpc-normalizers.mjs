@@ -11,6 +11,7 @@ import {
   normalizeGeneratorMetadataList,
 } from './ephemeral-fork.mjs';
 
+import { ELEMENT_RE } from './context.mjs';
 const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const STEP_STATUS_NAMES = Object.freeze({
@@ -130,7 +131,7 @@ export function normalizeApiProvider(provider, meta = {}) {
   if (/\bgpt\b|openai|\bo[134]\b/.test(hint)) {
     return 'API_PROVIDER_OPENAI';
   }
-  if (/\bgemini\b|neon|carbon|argon|hydrogen|helium|orchestrator/.test(hint) || Number(provider) === 24) {
+  if (/\bgemini\b|orchestrator/.test(hint) || ELEMENT_RE.test(hint) || Number(provider) === 24) {
     return 'API_PROVIDER_GOOGLE_GEMINI';
   }
   return typeof provider === 'string' ? provider : '';
@@ -190,6 +191,9 @@ export function normalizeRendererUserStatus(raw) {
         label: typeof cfg?.label === 'string' ? cfg.label : '',
         modelId: typeof cfg?.modelId === 'string' ? cfg.modelId : '',
         modelOrAlias: cfg?.modelOrAlias || undefined,
+        ...(typeof cfg?.provider === 'string' && cfg.provider ? { provider: cfg.provider } : {}),
+        ...(typeof cfg?.apiProvider === 'string' && cfg.apiProvider ? { apiProvider: cfg.apiProvider } : {}),
+        ...(typeof cfg?.apiProvider === 'number' && Number.isFinite(cfg.apiProvider) ? { apiProvider: cfg.apiProvider } : {}),
         quotaInfo: cfg?.quotaInfo
           ? {
               remainingFraction: cfg.quotaInfo.remainingFraction,

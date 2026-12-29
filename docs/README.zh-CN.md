@@ -14,7 +14,7 @@
 
 <p>
   <a href="https://github.com/RMvdesi/obsidian-prism/releases"><img src="https://img.shields.io/github/v/release/RMvdesi/obsidian-prism?style=flat-square&color=3186ff&label=Release" alt="Latest Release" /></a>
-  <img src="https://img.shields.io/badge/Version-1.1.3-0f172a?style=flat-square" alt="Version 1.1.3" />
+  <img src="https://img.shields.io/badge/Version-1.1.7--beta.2-0f172a?style=flat-square" alt="Version 1.1.7-beta.2" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20Universal%20%7C%20Linux-1e293b?style=flat-square" alt="Platform" />
   <a href="https://github.com/RMvdesi/obsidian-prism/actions"><img src="https://img.shields.io/github/actions/workflow/status/RMvdesi/obsidian-prism/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="../LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-2563eb?style=flat-square" alt="License: GPL-3.0" /></a>
@@ -24,7 +24,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/hero-dark.webp" />
   <source media="(prefers-color-scheme: light)" srcset="../assets/screenshots/hero-light.webp" />
-  <img src="../assets/screenshots/hero-dark.webp" width="100%" alt="Obsidian Prism v1.1.3 界面演示" />
+  <img src="../assets/screenshots/hero-dark.webp" width="100%" alt="Obsidian Prism v1.1.7-beta.2 界面演示" />
 </picture>
 
 <sub>以上画面由离线渲染舞台直接运行本仓库前端源码逐帧录制，示例工作区与对话内容均为虚构。</sub>
@@ -112,7 +112,7 @@
 - **默认超轻 2D 扁平周期表选模器 & 可选 3D 机械键盘**：开箱即享轻快纯平面周期表（已支持最新 **`Gemini Helium`**），喜欢立体按键光效可随时按需安装/卸载官方 **3D 机械键盘扩展包**。
 - **动静态与 Steam 实时场景壁纸工作室**：精选世界、本机只读图片（JPG/PNG/WebP/GIF/AVIF）与 MP4/WebM 视频、Steam 实时场景一处管全，自带 **对话蒙版滑块（`0%–100%`）**，切出窗口静默暂停省电。
 - **像素小宠物（Beta）& 可选日常 Chat 对话模式（Beta）**：可拖拽叠起 5 层高塔，配 11 款昼夜光影摆件、冬日针织帽围巾与打字抖雪互动（Borealis 下自动休眠）。开启 **Chat 模式**即可用文件夹整理日常对话，搭配内置侧栏浏览器与大文件流式检视台。
-- **11 国界面语言与零骚扰 Windows 底座**：完整覆盖 `en` / `zh-CN` / `zh-TW` / `ja` / `ko` / `es` / `fr` / `de` / `tr` / `vi` / `pt-BR`。**Windows 零后台常驻进程**（随客户端按需唤醒不惹杀软），内置 **三级内存水位护盾 + 离线会话安全归档**，原生兼容 **Windows 目录映射（NTFS Junction）**。
+- **12 国界面语言与零骚扰 Windows 底座**：完整覆盖 `en` / `zh-CN` / `zh-TW` / `ja` / `ko` / `es` / `fr` / `de` / `tr` / `vi` / `pt-BR` / `ru`。**Windows 零后台常驻进程**（随客户端按需唤醒不惹杀软），内置 **三级内存水位护盾 + 免关窗在线/离线会话安全归档**，原生兼容 **Windows 目录映射（NTFS Junction）**。
 
 > 所有扩展模块与 3 款官方 DLC（`theme-borealis`、`wallpaper-scene-engine`、`periodic-keyboard-3d`）均独立按需安装启停——**不用即 `0` 占用**。
 
@@ -121,7 +121,7 @@
 <details>
 <summary><strong>技术细节：架构、性能、安全边界、遥测与配置（点击展开）</strong></summary>
 
-**Obsidian Prism (`v1.1.3`)** 在不改动宿主业务逻辑、不触碰外部插件锁文件的前提下，通过模块化按需加载插件架构为 Antigravity 桌面端提供经典四套配色与 Borealis（4×2 陶瓷主题 DLC）、多主题封面画廊、右侧统一 Prism Dock 控制坞、工作台交互与行内 Diff 增强、侧边栏内置浏览器与多格式流式检视台、零假死配额遥测、0ms 思考过程转译、动静态与实时场景壁纸及 3 款经签名或 SHA-256 校验的官方按需 DLC 扩展：
+**Obsidian Prism (`v1.1.7-beta.2`)** 在不改动宿主业务逻辑、不触碰外部插件锁文件的前提下，通过模块化按需加载插件架构为 Antigravity 桌面端提供经典四套配色与 Borealis（4×2 陶瓷主题 DLC）、多主题封面画廊、右侧统一 Prism Dock 控制坞、工作台交互与行内 Diff 增强、侧边栏内置浏览器与多格式流式检视台、零假死配额遥测、0ms 思考过程转译、动静态与实时场景壁纸及 3 款经签名或 SHA-256 校验的官方按需 DLC 扩展：
 
 - **经典四套配色、Borealis 陶瓷 DLC 与多主题封面画廊**：内置经典深色（`obsidian` 深空黑曜、`warm` 暖炭玄岩）与瓷白精修浅色（`crystal` 白昼冷晶、`alabaster` 暖白画册）四套配色，支持跟随系统/宿主亮暗切换与 `external` 主题穿透；统一 Smoked Obsidian 烟熏黑曜切面，提供 5 档工业强调色（跟随模型 / 钴蓝 `cobalt` / 鸢尾紫 `iris` / 琥珀金 `amber` / 纯银钛单色 `mono`）、可选 `Ch22` `prism`/`aura` 用户气泡与 `duotone` 权限图标、3 档全局圆角、4 档代码等宽字体与连字开关、环境光浓度调节；并支持通过 `Ch30 themePack` 按需加载官方 Ed25519 V2 签名的 [**Borealis**（`theme-borealis`）](https://github.com/RMvdesi/prism-borealis-console) 4×2 陶瓷主题 DLC（`terracotta` / `porcelain` / `lilac_mint` / `deep_night` × 深浅双态 + 3D 极光球），于 **Prism Dock → 主题画廊** 统一呈现实时封面、内嵌 README 简介、独立主题识别与全局扩展主题自动更新开关（`themeAutoUpdate`，默认开启）。
 - **300Hz 零降质性能优化、五级水墨流式淡入与 `0fps` 语义余晖**：坚持零砍画质——保留核心浮层毛玻璃质感与丝滑 GPU 合成动画，通过作用域 `WeakMap` 可见性缓存与 `ResizeObserver` 消除交互回流（鼠标连续扫过 `92.7 → 300.0 fps`），加载期展开顶层 `:is()`（Blink `universal-via-:is` `230 → 0`、总通用规则 `-85.93%`），将 `overview-panel` 毛玻璃解耦至独立静态 `::before` 层，采用线性光 `lmix()` + 3 通道 TPDF 抖动消除暗部色带；流式吐字基于 `CSS.highlights` 五级水墨淡入（零 DOM 包裹、零回流），在前台 `balanced`/`quality` 恢复 `conv-aura` 低频双谐波轻柔空闲微动效并在失焦或 `performance` 档进入严格 `0fps` 休眠。
@@ -130,7 +130,7 @@
 - **纵深安全边界与本地隔离**：CDP 特权绑定强制校验顶层主 Frame 上下文；本地流式网关与守护服务实施 Fail-Closed `Host` 与跨站校验、UNC/NT 设备路径拦截、`realpath` 敏感凭据防护（安全放行受信任的 `~/.gemini/{config,antigravity,antigravity-cli}` Windows NTFS Junction，见 [`#492`](https://github.com/RMvdesi/obsidian-prism/issues/492) / [PR #364](https://github.com/RMvdesi/obsidian-prism/pull/364)，以及 macOS `/var` 系统软链）与更新包 SHA-256 内存校验；行内 Diff 强制校验 Git 仓边界；本地 HTML 预览采用单目录 `HMAC-SHA256` 只读子令牌与受限 `sandbox` 隔离；思考转译防跨源 `apiKey` 复用并阻断内网/云元数据 SSRF。
 - **零假死遥测、双窗口配额与 512K 上下文指示**：通过增量状态对齐根治 7.2 秒轨迹重载假死，支持 **`Gemini Helium (2He)`**（`501.6nm`）、**三级零误判模型路由**与 **`2.41.3+` 手动 60 秒配额刷新**，严格执行本机回环地址 OS PID-端口归属验证，支持 `/btw`（`ephemeralFork`）前缀切片防双倍计费、实时 `routedModel` 与灰路由微标（`⚡`）、可点击切换单次/平均 Cache 命中率，适配配对 5h/周度配额预测并与上游 [`ATtacK030130/antigrative-dashboard`](https://github.com/ATtacK030130/antigrative-dashboard) `v0.9.1` 对齐，在 Home Studio 提供 6-KPI 等高双栏展开视图与 `5h`/`weekly` 配额池，并在外部插件启用时自动礼貌避让。
 - **双模思考转译工作台**：独立按需加载模块（关闭态 `0 B`），支持 Paint 前 `0ms` 直贴防闪屏（`thought-fast-cache`）、免配置机器翻译与 OpenAI 兼容流式转译、异步 OS 代理检测（含 Fake-IP TUN 自动模式）与免密本地端点（Ollama/LM Studio/vLLM）、保留自定义中转路径不强拼 `/v1`，`file://` 白名单还原源码跳转，`0600` 权限保存配置。
-- **31 通道按需微内核与 3 款官方 DLC**：前端拆解为 `ui-runtime.js` 微内核与 **31 条按需/延迟通道（`Ch2–Ch31`，30 条活跃 + 1 条暂缓预留 `Ch29 nativeSkin`）**，结合零-`eval` UTF-16 LZSS 压缩与统一磁盘缓存（`.bundle-cache.json`）加快冷启动，配置变更通过单飞增量广播在 `< 10 ms` 内生效，支持 API 密钥脱敏导出/导入、Windows Watcher 零常驻按需唤醒、三级内存水位 / `GOMEMLIMIT` 与实时互锁离线归档护盾，并通过 `src/dlc/dlc-paradigm.mjs` 为 **3 款官方 DLC**——`theme-borealis`（[`RMvdesi/prism-borealis-console`](https://github.com/RMvdesi/prism-borealis-console)，Ed25519 V2 签名）、`wallpaper-scene-engine` 与 `periodic-keyboard-3d`（pinned SHA-256 + Ed25519 签名）——提供白名单约束、1:1 ZIP 完整性与多版本 SHA-256 信任根校验，配合全局扩展主题自动更新开关（`themeAutoUpdate`，默认开启）。
+- **32 通道按需微内核与 3 款官方 DLC**：前端拆解为 `ui-runtime.js` 微内核与 **32 条按需/延迟通道（`Ch2–Ch32`，31 条活跃 + 1 条暂缓预留 `Ch29 nativeSkin`）**，结合零-`eval` UTF-16 LZSS 压缩与统一磁盘缓存（`.bundle-cache.json`）加快冷启动，配置变更通过单飞增量广播在 `< 10 ms` 内生效，支持 API 密钥脱敏导出/导入、Windows Watcher 零常驻按需唤醒、三级内存水位 / `GOMEMLIMIT` 与免关窗在线/离线归档护盾，并通过 `src/dlc/dlc-paradigm.mjs` 为 **3 款官方 DLC**——`theme-borealis`（[`RMvdesi/prism-borealis-console`](https://github.com/RMvdesi/prism-borealis-console)，Ed25519 V2 签名）、`wallpaper-scene-engine` 与 `periodic-keyboard-3d`（pinned SHA-256 + Ed25519 签名）——提供白名单约束、1:1 ZIP 完整性与多版本 SHA-256 信任根校验，配合全局扩展主题自动更新开关（`themeAutoUpdate`，默认开启）。
 
 </details>
 
@@ -206,7 +206,7 @@ node tools/install-plugin.cjs --status
 npm run inject                 # 单次实时注入当前已打开的 Antigravity 窗口
 npm run remove                 # 移除全部注入样式与组件，立即恢复宿主原生界面
 npm run archive:conversations  # 检查本地对话库体积并离线安全归档历史子代理会话（支持无损还原）
-npm run test:gates             # 运行 6 套自动化架构、安全、预算、11 语种与版本门禁
+npm run test:gates             # 运行 6 套自动化架构、安全、预算、12 语种与版本门禁
 npm run version:check          # 校验静态版本锚点与 CHANGELOG 格式
 npm test                       # 运行完整零依赖安全、性能与回归测试套件
 npm run build:installer        # 编译 Windows 独立安装器 (.exe)
@@ -216,7 +216,7 @@ npm run build:macos            # 编译 macOS Universal 安装包 (.dmg)
 #### 仓库核心目录结构
 ```text
 obsidian-prism/
-├── plugin.json                         # Antigravity 原生插件清单 (obsidian-prism@1.1.3)
+├── plugin.json                         # Antigravity 原生插件清单 (obsidian-prism@1.1.7-beta.2)
 ├── LICENSE / NOTICE / CITATION.cff     # GPL-3.0 许可证、附加署名声明与仓库引用元数据
 ├── THIRD_PARTY_NOTICES.md              # 吸收整合的上游 MIT 项目完整版权与许可声明
 ├── assets/                             # 插件矢量图标与说明文档截图资源
@@ -224,7 +224,7 @@ obsidian-prism/
 ├── .github/                            # ARCHITECTURE.md, CONTRIBUTING.md, AI_POLICY.md, SECURITY.md, 工作流与模板
 ├── cdp.js / inject.js / remove.js      # 零-eval LZSS 打包器、按需分块磁盘缓存与注入卸载协议
 ├── style.css                           # 四套深浅主题、Smoked Obsidian 切面与宿主表面样式表
-├── i18n-locales.js / i18n-core.js      # 11 语种多语言词条模块（简中/繁中/英/日/韩/西/法/德/土/越/葡(巴)）
+├── i18n-locales.js / i18n-core.js      # 12 语种多语言词条模块（简中/繁中/英/日/韩/西/法/德/土/越/葡(巴)/俄）
 ├── motion-engine.js / animated-icons.js# 4 档二阶阻尼弹簧动画与微动态图标模块
 ├── ripple-core.js / conv-aura.js       # 300Hz 分频 WebGL2 地平线着色器与三态 0fps 语义余晖
 ├── smooth-caret.js / dual-mascot-rig.js# 读写分离编辑器光标跟随与桌面像素双宠模块
@@ -238,7 +238,7 @@ obsidian-prism/
 ├── prism-rim-canvas.js                 # 控制器 5：近场指针边框高光控制器
 ├── host-workbench-enhancer.js          # 控制器 6：扩展面板主题同步桥、代码折叠与导轨大纲控制器
 ├── ui-runtime.js                       # 前端微内核：配置热同步、DOM 观察器与生命周期编排
-├── src/                                # 分层核心库 (L0–L3)：config / utils / cdp / compat / compiler / channels (31 条按需/延迟通道：Ch2–Ch31，30 条活跃 + 1 条暂缓预留 Ch29 nativeSkin) / dlc / security / runtime (含 mascotBond Ch10.5、visualAccents Ch22、hostPerf Ch26、codexFlow Ch27、sideStage Ch28、nativeSkin Ch29、themePack Ch30、convReorder Ch31) / platform / daemon
+├── src/                                # 分层核心库 (L0–L3)：config / utils / cdp / compat / compiler / channels (32 条按需/延迟通道：Ch2–Ch32，31 条活跃 + 1 条暂缓预留 Ch29 nativeSkin) / dlc / security / runtime (含 mascotBond Ch10.5、visualAccents Ch22、hostPerf Ch26、codexFlow Ch27、sideStage Ch28、nativeSkin Ch29、themePack Ch30、convReorder Ch31、holidaySnow Ch32) / platform / daemon
 ├── sidecars/daemon/                    # 本地常驻守护服务 (设置/遥测/用量/Git/归档/思考/Omni/行内Diff/壁纸/项目分区/DLC)
 ├── vendor/                             # 按需通道模块实现：pulse-dashboard (v0.9.1)、effort-slider、thought-translator、inline-diff、wallpaper、omni-viewer、sidebar-studio、host-i18n、periodic-picker、clawd-mascot、prompt-suggester、project-partitions (Ch17)、side-panel-vtabs (Ch18)、custom-assets (Ch19)、prism-dock (Ch20)、prompt-enhancer (Ch23)、context-guard (Ch24)、composer-drafts (Ch25)、codex-flow (Ch27)、side-stage (Ch28)、native-skin (Ch29，暂缓源码) 与 conv-reorder (Ch31)
 │                                       # 说明：borealis（Ch30 内容）托管于官方独立仓库 RMvdesi/prism-borealis-console，通过签名 DLC 动态加载
@@ -271,7 +271,7 @@ obsidian-prism/
   author       = {RMvdesi},
   title        = {{Obsidian Prism: Modular Optical UI, Workbench Enhancements, Omni File Viewer, Quota Telemetry & Thought Translator for Antigravity}},
   year         = {2026},
-  version      = {1.1.3},
+  version      = {1.1.7-beta.2},
   license      = {GPL-3.0-only},
   url          = {https://github.com/RMvdesi/obsidian-prism}
 }

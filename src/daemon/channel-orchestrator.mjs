@@ -86,12 +86,33 @@ export class ChannelOrchestrator {
     this._readCdpFileSigOverride = null;
     this._themePackManifestCache = { themeId: '', checkedAt: 0, sig: '' };
 
+    const baseOmniHooks = deps.omniExecHooks && typeof deps.omniExecHooks === 'object' ? deps.omniExecHooks : null;
+    const omniExecHooks = {
+      ...(baseOmniHooks || {}),
+      healWindowFocus: typeof baseOmniHooks?.healWindowFocus === 'function'
+        ? baseOmniHooks.healWindowFocus
+        : async (_params, rpcCtx) => {
+            const reg = this.sessionRegistry;
+            let entry = rpcCtx?.entry && !rpcCtx.entry.session?.closed && typeof rpcCtx.entry.session?.send === 'function'
+              ? rpcCtx.entry
+              : (reg?.pickActiveSidebarHostEntry?.() || null);
+            if (!entry && reg?.sessions instanceof Map) {
+              for (const s of reg.sessions.values()) {
+                if (s && !s.session?.closed && typeof s.session?.send === 'function') { entry = s; break; }
+              }
+            }
+            if (!entry || entry.session?.closed || typeof entry.session?.send !== 'function') return { healed: false };
+            await entry.session.send('Page.bringToFront', {}, 2500);
+            return { healed: true };
+          },
+    };
+
     this.services = new ChannelServiceManager({
       rootDir: this._rootDir,
       getCdp: () => this.getCdp(),
       log: (m) => this.log(m),
       pickActiveSidebarHostEntry: () => this.sessionRegistry.pickActiveSidebarHostEntry(),
-      omniExecHooks: deps.omniExecHooks || null,
+      omniExecHooks,
       sidebarService: deps.sidebarService || null,
       thoughtService: deps.thoughtService || null,
       wallpaperService: deps.wallpaperService || null,

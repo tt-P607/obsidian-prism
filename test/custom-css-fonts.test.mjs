@@ -7,7 +7,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { openExternalFileSafe, handleCustomCssOpen, handleCustomCssCreateTemplate, handleCustomCssStatus, handleCustomCssSettingAction } from '../src/daemon/custom-css-loader.mjs';
+import { openExternalFileSafe, handleCustomCssOpen, handleCustomCssCreateTemplate, handleCustomCssStatus, handleCustomCssSettingAction, createConfigDirWatchHandler } from '../src/daemon/custom-css-loader.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
@@ -21,8 +21,8 @@ const customAssetsClient = require(path.join(ROOT, 'vendor', 'custom-assets', 'c
 const customAssetsI18n = require(path.join(ROOT, 'vendor', 'custom-assets', 'custom-assets-i18n.js'));
 const terminalFontSync = require(path.join(ROOT, 'vendor', 'custom-assets', 'terminal-font-sync.js'));
 
-const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-const NON_CJK_6_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
+const NON_CJK_6_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const FORBIDDEN_TERM_RE = /八方旅人|octopath/i;
 
@@ -1162,4 +1162,83 @@ test('Ch19 font payload excludes unrelated preferences and preserves font choice
   assert.equal(first, unrelated);
   assert.ok(!first.includes('unusedFixture'));
   assert.ok(first !== buildCustomAssetsChannel({ ...base, uiFontCustom: 'AnotherFixtureFont' }));
+});
+
+test('Issue #541: non-dev watch handler hot-reloads custom.css (explicit & empty filename), checks aiWatchFiles on empty filename, and respects customCss=off', async () => {
+  await withTempDirAsync(async (dir) => {
+    const cfgPath = path.join(dir, 'config.json');
+    const cssPath = path.join(dir, 'custom.css');
+    const llmPath = path.join(dir, 'llm-profiles.json');
+    fs.writeFileSync(cfgPath, '{"customCss":"on"}', 'utf8');
+    fs.writeFileSync(cssPath, '.a{color:red}', 'utf8');
+    fs.writeFileSync(llmPath, '[]', 'utf8');
+
+    let running = true;
+    let cssEnabled = 'on';
+    let cssReloads = [];
+    let aiReloads = 0;
+    const ch = {
+      isWatchedConfigUnchangedPeek: () => true,
+      refreshCustomAssetsChannel: async (opts) => { cssReloads.push(opts); return { ok: true }; },
+    };
+    const handler = createConfigDirWatchHandler({
+      watchTargetDir: dir,
+      configPath: cfgPath,
+      aiWatchFiles: new Set(['llm-profiles.json', 'obsidian-prism-thought.json']),
+      ch,
+      getCdp: () => ({ readConfig: () => ({ customCss: cssEnabled }) }),
+      isRunning: () => running,
+      scheduleAiReload: () => { aiReloads += 1; },
+      debounceMs: 25,
+    });
+    try {
+      // 1) Spurious unchanged events do not reload
+      assert.equal(handler.handleNonDev('custom.css'), false);
+      assert.equal(handler.handleNonDev(''), false);
+      await new Promise((r) => setTimeout(r, 60));
+      assert.equal(cssReloads.length, 0);
+      assert.equal(aiReloads, 0);
+
+      // 2) Explicit custom.css edit (including uppercase filename on Windows) triggers debounced forceEval
+      fs.writeFileSync(cssPath, '.a{color:blue}', 'utf8');
+      assert.equal(handler.handleNonDev('custom.css'), false);
+      fs.writeFileSync(cssPath, '.a{color:green}', 'utf8');
+      assert.equal(handler.handleNonDev('custom.css'), false);
+      await new Promise((r) => setTimeout(r, 70));
+      assert.equal(cssReloads.length, 1);
+      assert.deepEqual(cssReloads[0], { forceEval: true });
+
+      // 3) Empty filename fallback detects custom.css edit & aiWatchFiles edit
+      fs.writeFileSync(cssPath, '.a{color:cyan}', 'utf8');
+      const now = Date.now() + 2000;
+      fs.utimesSync(cssPath, now / 1000, now / 1000);
+      assert.equal(handler.handleNonDev(''), false);
+      await new Promise((r) => setTimeout(r, 70));
+      assert.equal(cssReloads.length, 2);
+
+      fs.writeFileSync(llmPath, '[{"id":"1"}]', 'utf8');
+      const t2 = Date.now() + 4000;
+      fs.utimesSync(llmPath, t2 / 1000, t2 / 1000);
+      assert.equal(handler.handleNonDev(''), false);
+      assert.equal(aiReloads, 1);
+
+      // 4) customCss='off' skips refresh
+      cssEnabled = 'off';
+      fs.writeFileSync(cssPath, '.a{color:yellow}', 'utf8');
+      assert.equal(handler.handleNonDev('custom.css'), false);
+      await new Promise((r) => setTimeout(r, 70));
+      assert.equal(cssReloads.length, 2);
+
+      // 5) dispose cancels pending debounce timer
+      cssEnabled = 'on';
+      fs.writeFileSync(cssPath, '.a{color:pink}', 'utf8');
+      handler.handleNonDev('custom.css');
+      handler.dispose();
+      await new Promise((r) => setTimeout(r, 70));
+      assert.equal(cssReloads.length, 2);
+      running = false;
+    } finally {
+      handler.dispose();
+    }
+  });
 });

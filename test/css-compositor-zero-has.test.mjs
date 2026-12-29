@@ -228,7 +228,7 @@ test('2. All target animations use pure GPU compositor transform/opacity while p
 
   // Overview shell stays free of static idle will-change; running-only ::after promotes opacity to compositor
   const ovShellLine = styleCss.split('\n').find((l) => l.includes('& [data-ag-cs-overview-shell="1"]{')) || '';
-  const ovBrLine = styleCss.split('\n').find((l) => l.includes('[data-ag-overview-running="1"]::after') && l.includes('ag-ov-br 4s ease-in-out infinite')) || '';
+  const ovBrLine = styleCss.split('\n').find((l) => l.includes('ag-ov-br 4s ease-in-out infinite') && l.includes('[data-ag-overview-running="1"]')) || '';
   assert.ok(ovShellLine.includes('isolation:isolate;'), 'overview shell must set isolation:isolate');
   assert.equal(ovShellLine.includes('will-change'), false, 'idle overview shell must not declare static will-change');
   assert.ok(ovBrLine.includes('contain:paint;transform:translateZ(0);'), 'ag-ov-br::after must isolate paint & promote compositor layer');
@@ -881,7 +881,9 @@ test('MRI Top 3 & PR #193 CSS decoupling: 0 universal * selectors in style.css &
   assert.equal(styleCss.includes('data-ag-cs-win-blur'), false, 'style.css must contain 0 data-ag-cs-win-blur selectors');
   assert.equal(styleCss.includes('data-ag-cs-resizing'), false, 'style.css must contain 0 data-ag-cs-resizing selectors');
   assert.ok(
-    flatStyleCss.includes('html[data-ag-cs-style][data-ag-cs-blur-p="1"] [data-testid="status-loading-spinner"]::before'),
+    flatStyleCss.includes('html[data-ag-cs-style][data-ag-cs-blur-p="1"]') &&
+      flatStyleCss.includes('[data-testid="status-loading-spinner"]::before') &&
+      flatStyleCss.includes('animation-play-state:paused!important'),
     'flattened style.css must pause performance-mode animations via decoupled data-ag-cs-blur-p="1"'
   );
   assert.ok(

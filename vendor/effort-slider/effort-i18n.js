@@ -1,4 +1,4 @@
-// Obsidian Prism — Effort Slider Settings 9-Locale Dictionary (UMD, 0 CJK in non-CJK locales)
+// Obsidian Prism — Effort Slider Settings 12-Locale Dictionary (UMD, 0 CJK in non-CJK locales)
 (function (root, factory) {
   var api = factory();
   if (typeof module === 'object' && module && typeof module.exports === 'object') module.exports = api;
@@ -142,10 +142,29 @@
       'Ocultas', 'Ocultar todas as marcas',
       'Copiar Diag.', 'Copiado', 'Redefinir', 'Fechar',
     ]),
+    ru: pack([
+      'Анимация',
+      'Быстрая', 'Фиксация после 1/3 хода (~70 мс)',
+      'Мгновенная', 'Без перехода, резкое переключение',
+      'Полная', 'Плавная физика и звёздное сияние',
+      'Пройденные метки шкалы',
+      'Яркие', 'По умолчанию: выделять пройденные метки',
+      'Приглушённые', 'Оставить все метки мягкими',
+      'Скрытые', 'Скрыть все метки шкалы',
+      'Копировать отладку', 'Скопировано', 'Сброс', 'Закрыть',
+    ]),
   });
 
+  function normalizeLang(lang) {
+    var s = String(lang || '').trim().toLowerCase().replace(/_/g, '-');
+    if (!s || s === 'auto') return 'en';
+    if (EFFORT_SETTINGS_I18N[lang]) return lang;
+    if (/^ru(?:$|-)/.test(s) || s === 'russian' || s === 'русский') return 'ru';
+    return 'en';
+  }
+
   function getPack(lang) {
-    return EFFORT_SETTINGS_I18N[lang] || EFFORT_SETTINGS_I18N.en;
+    return EFFORT_SETTINGS_I18N[lang] || EFFORT_SETTINGS_I18N[normalizeLang(lang)] || EFFORT_SETTINGS_I18N.en;
   }
 
   return Object.freeze({

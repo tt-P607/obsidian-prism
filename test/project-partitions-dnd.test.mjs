@@ -13,8 +13,8 @@ const require = createRequire(import.meta.url);
 const dndMod = require(path.join(ROOT, 'vendor', 'project-partitions', 'partitions-dnd.js'));
 const partitionsFactory = require(path.join(ROOT, 'vendor', 'project-partitions', 'partitions-client.js'));
 
-const CANONICAL_11_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-const NON_CJK_8_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const CANONICAL_11_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
+const NON_CJK_8_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -426,15 +426,20 @@ test('S1 direct pointer DnD: >5px threshold, project assign/remove, partition & 
   win.dispatchEvent({ type: 'pointerup' });
   assert.equal(log.length, 0);
 
-  // 2) Drag native project > 5px into part-b -> ghost has prism reflect bottom + drop target highlight -> assigns
+  // 2) Drag native project > 5px into part-b -> translate3d ghost (no prism-box/reflect) + dual owned attrs + drop target highlight -> assigns
   doc.dispatchEvent({ type: 'pointerdown', button: 0, target: nativeHdr, clientX: 50, clientY: 260 });
   setHitTarget(sB.sec);
   win.dispatchEvent({ type: 'pointermove', target: sB.sec, clientX: 50, clientY: 170 });
   flushRaf();
   const ghost = doc.querySelector('.ag-pp-drag-ghost');
   assert.ok(ghost, 'ghost pill must appear after >5px drag');
-  assert.equal(ghost.getAttribute('data-ag-cs-prism-box'), '1');
-  assert.equal(ghost.getAttribute('data-ag-cs-prism-reflect'), 'bottom');
+  assert.equal(ghost.getAttribute('data-ag-cs-prism-box'), null);
+  assert.equal(ghost.getAttribute('data-ag-cs-prism-reflect'), null);
+  assert.equal(ghost.getAttribute('data-ag-owned'), '1');
+  assert.equal(ghost.getAttribute('data-ag-prism-theme-pack-owned'), '1');
+  assert.equal(ghost.style.left, '0px');
+  assert.equal(ghost.style.top, '0px');
+  assert.match(ghost.style.transform, /^translate3d\(/);
   assert.equal(sB.sec.classList.contains('ag-pp-drop-target'), true);
   win.dispatchEvent({ type: 'pointerup' });
   assert.deepEqual(log.pop(), ['assign', 'p-native', 'part-b']);
@@ -1235,6 +1240,156 @@ test('controller domBus missRoot recovery: re-renders partitions immediately whe
     assert.equal(recoveredRoot.getAttribute('data-ag-part-anchor'), 'below-pinned');
     assert.equal(recoveredRoot.parentNode, listEl);
     assert.equal(busFilter({ type: 'childList', target: listEl, addedNodes: [recoveredRoot], removedNodes: [] }), false, 'present partitions root must not trigger redundant re-renders');
+  } finally {
+    ctl.destroy();
+  }
+});
+
+test('Battle A zero-reflow DnD: cached hit-testing, mounted translate3d drop line, pointer capture & dual-end drag lock', () => {
+  const { win, doc, flushRaf } = createMiniDom();
+  const lockCalls = [], routerCalls = [];
+  win.__agPrismDomBus = { setDragResizing: (v) => lockCalls.push(v) };
+  win.__agBorealisBusRouter = { setDragResizing: (v) => routerCalls.push(v) };
+  let rectReads = 0;
+  const trackRect = (el, r) => { el.getBoundingClientRect = () => { rectReads += 1; return r; }; };
+
+  const listEl = doc.createElement('div');
+  listEl.setAttribute('data-testid', 'conversation-list-sidebar');
+  trackRect(listEl, { left: 0, top: 0, width: 260, height: 400, right: 260, bottom: 400 });
+  const rootEl = doc.createElement('div');
+  rootEl.className = 'ag-prism-partitions-root';
+  listEl.appendChild(rootEl);
+
+  const mkSec = (id, top) => {
+    const sec = doc.createElement('div');
+    sec.className = 'ag-prism-part-section';
+    sec.setAttribute('data-part-id', id);
+    trackRect(sec, { left: 0, top, width: 250, height: 80, right: 250, bottom: top + 80 });
+    const head = doc.createElement('div');
+    head.className = 'ag-prism-part-sec-head';
+    sec.appendChild(head);
+    rootEl.appendChild(sec);
+    return { sec, head };
+  };
+  const sA = mkSec('part-a', 20);
+  const sB = mkSec('part-b', 110);
+  doc.body.appendChild(listEl);
+
+  let captured = null, released = null;
+  sA.head.setPointerCapture = (id) => { captured = id; };
+  sA.head.releasePointerCapture = (id) => { released = id; };
+
+  const ctl = dndMod.createPartitionsDndController({
+    win, doc, getLang: () => 'en',
+    getState: () => ({ partitions: [{ id: 'part-a', name: 'A' }, { id: 'part-b', name: 'B' }] }),
+  });
+  try {
+    doc.dispatchEvent({ type: 'pointerdown', button: 0, pointerId: 9, target: sA.head, clientX: 40, clientY: 30 });
+    win.dispatchEvent({ type: 'pointermove', pointerId: 9, target: sB.sec, clientX: 40, clientY: 130 });
+    flushRaf();
+    assert.equal(captured, 9);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-resizing'), '1');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-drag-sorting'), '1');
+    assert.deepEqual(lockCalls, [true]);
+    assert.deepEqual(routerCalls, [true]);
+    const line = doc.querySelector('.ag-pp-drop-line');
+    assert.ok(line && line.style.left === '0px' && line.style.top === '0px' && /^translate3d\([^,]+,\s*110px,\s*0\)/.test(line.style.transform));
+    assert.equal(line.getAttribute('data-ag-prism-theme-pack-owned'), '1');
+
+    // Subsequent moves hit cache with 0 getBoundingClientRect and hide drop line without detaching
+    rectReads = 0;
+    win.dispatchEvent({ type: 'pointermove', pointerId: 9, target: doc.body, clientX: 40, clientY: 320 });
+    flushRaf();
+    assert.equal(rectReads, 0, 'Cached hit-testing must do 0 getBoundingClientRect reads on steady frames');
+    assert.equal(doc.querySelector('.ag-pp-drop-line'), line, 'Drop line must remain mounted when hidden');
+    assert.equal(line.style.opacity, '0');
+    assert.equal(line.style.visibility, 'hidden');
+
+    win.dispatchEvent({ type: 'pointercancel' });
+    assert.equal(released, 9);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-resizing'), null);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-drag-sorting'), null);
+    assert.deepEqual(lockCalls, [true, false]);
+    assert.deepEqual(routerCalls, [true, false]);
+  } finally {
+    ctl.destroy();
+  }
+});
+
+test('partition add-project button anchors off-screen native popover via pointerdown/mousedown/click and restores getBoundingClientRect on close or destroy', () => {
+  const { doc, win } = createMiniDom();
+  const moInstances = [];
+  win.MutationObserver = class {
+    constructor(cb) { this.cb = cb; this.disconnected = false; this.target = null; moInstances.push(this); }
+    observe(t) { this.target = t; }
+    disconnect() { this.disconnected = true; }
+  };
+  win.PointerEvent = class { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } };
+  win.MouseEvent = class { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } };
+
+  const listEl = doc.createElement('div');
+  listEl.setAttribute('data-testid', 'conversation-list-sidebar');
+  const natBtn = doc.createElement('button');
+  natBtn.setAttribute('data-testid', 'sidebar-add-project-button');
+  natBtn._rect = { left: 220, top: 1200, width: 20, height: 20, right: 240, bottom: 1220 };
+  const events = [];
+  natBtn.addEventListener('pointerdown', (e) => {
+    events.push(['pointerdown', e.pointerType, natBtn.getBoundingClientRect().top]);
+    natBtn.setAttribute('aria-expanded', 'true');
+  });
+  natBtn.addEventListener('mousedown', () => events.push(['mousedown', natBtn.getBoundingClientRect().top]));
+  natBtn.addEventListener('click', () => events.push(['click', natBtn.getBoundingClientRect().top]));
+  listEl.appendChild(natBtn);
+
+  const rootEl = doc.createElement('div');
+  rootEl.className = 'ag-prism-partitions-root';
+  const sec = doc.createElement('div');
+  sec.className = 'ag-prism-part-section';
+  sec.setAttribute('data-part-id', 'part-1');
+  const head = doc.createElement('div');
+  head.className = 'ag-prism-part-sec-head';
+  const acts = doc.createElement('div');
+  acts.className = 'ag-prism-part-sec-actions';
+  head.appendChild(acts);
+  sec.appendChild(head);
+  rootEl.appendChild(sec);
+  listEl.appendChild(rootEl);
+  doc.body.appendChild(listEl);
+
+  const ctl = dndMod.createPartitionsDndController({
+    win, doc, getLang: () => 'en',
+    getState: () => ({ partitions: [{ id: 'part-1', name: 'Students' }], projectToPartition: {}, expandedProjects: {} }),
+  });
+
+  try {
+    ctl.syncAfterRender(listEl, rootEl);
+    const addBtn = acts.querySelector('.ag-pp-sec-addproj');
+    assert.ok(addBtn);
+    addBtn._rect = { left: 234, top: 180, width: 20, height: 20, right: 254, bottom: 200 };
+
+    // Case 1: prototype getBoundingClientRect
+    addBtn.click();
+    assert.deepEqual(events, [
+      ['pointerdown', 'mouse', 180],
+      ['mousedown', 180],
+      ['click', 180],
+    ]);
+    assert.equal(natBtn.getBoundingClientRect().top, 180, 'override remains active while aria-expanded="true"');
+
+    const mo1 = moInstances[moInstances.length - 1];
+    natBtn.setAttribute('aria-expanded', 'false');
+    mo1.cb();
+    assert.equal(natBtn.getBoundingClientRect().top, 1200, 'prototype getBoundingClientRect must restore when popover closes');
+    assert.equal(mo1.disconnected, true);
+
+    // Case 2: own-property getBoundingClientRect + destroy() while expanded
+    const ownRectFn = () => ({ left: 220, top: 1200, width: 20, height: 20, right: 240, bottom: 1220 });
+    natBtn.getBoundingClientRect = ownRectFn;
+    addBtn.click();
+    assert.equal(natBtn.getBoundingClientRect().top, 180);
+    ctl.destroy();
+    assert.equal(natBtn.getBoundingClientRect, ownRectFn, 'destroy() must restore own-property getBoundingClientRect');
+    assert.equal(natBtn.getBoundingClientRect().top, 1200);
   } finally {
     ctl.destroy();
   }

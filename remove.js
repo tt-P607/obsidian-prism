@@ -34,6 +34,7 @@ const PURGE_EXACT_FILES = sharedPurgeDataFiles || [
   'obsidian-prism-thought.json',
   'obsidian-prism-thought-cache.json',
   USAGE_ROLLUP_CACHE_FILENAME,
+  'obsidian-prism-usage-rollup-cache.json.wal.jsonl',
   'obsidian-prism-storage-guard-state.json',
   'obsidian-prism-sidebar.json',
   'obsidian-prism-sidebar.json.lock',

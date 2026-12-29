@@ -34,41 +34,16 @@ const S_NG = '[data-testid="conversation-navigator-group"]';
 const S_TRIG = '.ag-cs-nav-outline-trigger';
 const A_OVC = 'data-ag-ov-sec-closing';
 
-const UI_RAW = {
-'zh-CN': '折叠|展开|行|提问导航| 轮|收起步骤|已收起 | 项|已是最简|过滤本会话提问...|无匹配提问|章节|',
-'zh-TW': '摺疊|展開|行|提問導覽| 輪|收起步驟|已收起 | 項|已是最簡|過濾本會話提問...|無匹配提問|章節|',
-en: 'Fold|Expand|L|Outline| turns|Fold Steps|Folded ||All clean|Filter prompts...|No matching prompts|Chapter|Prompts',
-ja: '折りたたむ|展開|行|プロンプト目次||手順を畳む||件畳みました|完了|質問を絞り込む...|一致なし|章|',
-ko: '접기|펼치기|줄|질문 목차| 턴|단계 접기||개 접힘|완료|질문 검색...|일치 항목 없음|챕터|',
-es: 'Contraer|Expandir|L|Esquema| turnos|Contraer pasos|Contraído ||Todo limpio|Filtrar preguntas...|Sin coincidencias|Capítulo|Preguntas',
-fr: 'Replier|Déplier|L|Plan| tours|Replier étapes|Replié ||Tout est clair|Filtrer les requêtes...|Aucun résultat|Chapitre|Requêtes',
-de: 'Einklappen|Ausklappen|Z|Gliederung| Runden|Schritte einklappen|Eingeklappt ||Bereinigt|Prompts filtern...|Keine Treffer|Kapitel|Prompts',
-tr: 'Katla|Genişlet| satır|Anahat| tur|Adımları katla|Katlanan | adım|Katlanacak yok|İstemleri filtrele...|Eşleşen istem yok|Bölüm|İstemler',
-vi: 'Thu gọn|Mở rộng| dòng|Mục lục| lượt|Thu gọn bước|Đã thu gọn | bước|Đã gọn nhất|Lọc câu hỏi...|Không có kết quả|Chương|Câu hỏi',
-'pt-BR': 'Recolher|Expandir| linhas|Sumário| turnos|Recolher etapas|Recolhidas | etapas|Nada para recolher|Filtrar prompts...|Nenhum prompt encontrado|Seção|Prompts',
-};
+const UI_RAW = Object.fromEntries('zh-CN:折叠|展开|行|提问导航| 轮|收起步骤|已收起 | 项|已是最简|过滤本会话提问...|无匹配提问|章节|~zh-TW:摺疊|展開|行|提問導覽| 輪|收起步驟|已收起 | 項|已是最簡|過濾本會話提問...|無匹配提問|章節|~en:Fold|Expand|L|Outline| turns|Fold Steps|Folded ||All clean|Filter prompts...|No matching prompts|Chapter|Prompts~ja:折りたたむ|展開|行|プロンプト目次||手順を畳む||件畳みました|完了|質問を絞り込む...|一致なし|章|~ko:접기|펼치기|줄|질문 목차| 턴|단계 접기||개 접힘|완료|질문 검색...|일치 항목 없음|챕터|~es:Contraer|Expandir|L|Esquema| turnos|Contraer pasos|Contraído ||Todo limpio|Filtrar preguntas...|Sin coincidencias|Capítulo|Preguntas~fr:Replier|Déplier|L|Plan| tours|Replier étapes|Replié ||Tout est clair|Filtrer les requêtes...|Aucun résultat|Chapitre|Requêtes~de:Einklappen|Ausklappen|Z|Gliederung| Runden|Schritte einklappen|Eingeklappt ||Bereinigt|Prompts filtern...|Keine Treffer|Kapitel|Prompts~tr:Katla|Genişlet| satır|Anahat| tur|Adımları katla|Katlanan | adım|Katlanacak yok|İstemleri filtrele...|Eşleşen istem yok|Bölüm|İstemler~vi:Thu gọn|Mở rộng| dòng|Mục lục| lượt|Thu gọn bước|Đã thu gọn | bước|Đã gọn nhất|Lọc câu hỏi...|Không có kết quả|Chương|Câu hỏi~pt-BR:Recolher|Expandir| linhas|Sumário| turnos|Recolher etapas|Recolhidas | etapas|Nada para recolher|Filtrar prompts...|Nenhum prompt encontrado|Seção|Prompts~ru:Свернуть|Развернуть| стр.|Оглавление| ход.|Свернуть шаги|Свёрнуто | шаг.|Всё чисто|Фильтр запросов...|Нет совпадений|Глава|Запросы'.split('~').map((r) => { const i = r.indexOf(':'); return [r.slice(0, i), r.slice(i + 1)]; }));
 const UI_STRINGS = {};
 for (const k in UI_RAW) {
 const a = UI_RAW[k].split('|');
-UI_STRINGS[k] = {
-foldCode: (n) => `${a[0]} (${n}${a[2]})`,
-expandCode: (n) => `${a[1]} (${n}${a[2]})`,
-outlineBtn: a[3],
-outlineTitle: (n) => `${a[12] || a[3]} · ${n}${a[4]}`,
-foldSteps: a[5],
-foldedFeedback: (n) => (n > 0 ? `${a[6]}${n}${a[7]}` : a[8]),
-searchPlaceholder: a[9],
-emptyMatch: a[10],
-chapterBadge: a[11],
-};
+UI_STRINGS[k] = { foldCode: (n) => `${a[0]} (${n}${a[2]})`, expandCode: (n) => `${a[1]} (${n}${a[2]})`, outlineBtn: a[3], outlineTitle: (n) => `${a[12] || a[3]} · ${n}${a[4]}`, foldSteps: a[5], foldedFeedback: (n) => (n > 0 ? `${a[6]}${n}${a[7]}` : a[8]), searchPlaceholder: a[9], emptyMatch: a[10], chapterBadge: a[11] };
 }
 UI_STRINGS.zh = UI_STRINGS['zh-CN'];
+const isElementLike = (n) => !!(n && (n.nodeType === 1 || (n.nodeType === void 0 && typeof n.tagName === 'string')));
 
-function isElementLike(n) {
-return Boolean(n && (n.nodeType === 1 || (n.nodeType === undefined && typeof n.tagName === 'string')));
-}
-
-const L_MAP = [[/^(?:yue(?:$|[-])|zh-yue)|cantonese/, 'zh-CN'], [/^(?:zh-(?:tw|hant|hk|mo)|tw$|hant$)/, 'zh-TW'], [/^zh/, 'zh-CN'], [/^(?:ja|jp|japanese$)/, 'ja'], [/^(?:ko|kr|korean$)/, 'ko'], [/^(?:es|spanish$)/, 'es'], [/^(?:fr|french$)/, 'fr'], [/^(?:de|german$)/, 'de'], [/^(?:tr|turkish$|türkçe$|turkce$)/, 'tr'], [/^(?:vi|vietnamese$|tiếng việt$|tieng viet$)/, 'vi'], [/^(?:pt(?:-|$)|portuguese$|português$|portugues$)/, 'pt-BR']];
+const L_MAP = [[/^(?:yue(?:$|[-])|zh-yue)|cantonese/, 'zh-CN'], [/^(?:zh-(?:tw|hant|hk|mo)|tw$|hant$)/, 'zh-TW'], [/^zh/, 'zh-CN'], [/^(?:ja|jp|japanese$)/, 'ja'], [/^(?:ko|kr|korean$)/, 'ko'], [/^(?:es|spanish$)/, 'es'], [/^(?:fr|french$)/, 'fr'], [/^(?:de|german$)/, 'de'], [/^(?:tr|turkish$|türkçe$|turkce$)/, 'tr'], [/^(?:vi|vietnamese$|tiếng việt$|tieng viet$)/, 'vi'], [/^(?:pt(?:-|$)|portuguese$|português$|portugues$)/, 'pt-BR'], [/^(?:ru(?:-|$)|russian$|русский$)/, 'ru']];
 function normEnhLang(r) {
 const l = String(r || '').trim().toLowerCase().replace(/_/g, '-');
 if (!l || l === 'auto') return 'en';
@@ -76,28 +51,26 @@ for (const [re, c] of L_MAP) if (re.test(l)) return c;
 return 'en';
 }
 
-function resolveLocalePack(langRaw) {
-return UI_STRINGS[normEnhLang(langRaw)] || UI_STRINGS.en;
-}
+const resolveLocalePack = (l) => UI_STRINGS[normEnhLang(l)] || UI_STRINGS.en;
 
 function isEditableElement(el) {
-if (!el) return false;
-const tag = String(el.tagName || '').toUpperCase();
-if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-if (el.getAttribute?.('contenteditable') === 'true' || el.isContentEditable === true) return true;
-if (el.closest?.('[contenteditable="true"], input, textarea, select, [role="textbox"]')) return true;
-return false;
+const t = el && String(el.tagName || '').toUpperCase();
+return !!(el && (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT' || ga(el, 'contenteditable') === 'true' || el.isContentEditable || cl(el, '[contenteditable="true"],input,textarea,select,[role="textbox"]')));
 }
 
 const ga = (e, k) => e?.getAttribute?.(k);
 const sa = (e, k, v) => e?.setAttribute?.(k, String(v));
-const ha = (e, k) => Boolean(e?.hasAttribute?.(k));
+const ha = (e, k) => !!e?.hasAttribute?.(k);
 const ra = (e, k) => e?.removeAttribute?.(k);
 const qs = (e, s) => e?.querySelector?.(s) || null;
 const qa = (e, s) => e?.querySelectorAll?.(s) || [];
 const cl = (e, s) => e?.closest?.(s) || null;
-const isM = (e, s) => Boolean(e && (typeof e.matches === 'function' ? e.matches(s) : cl(e, s) === e));
+const isM = (e, s) => !!(e && (typeof e.matches === 'function' ? e.matches(s) : cl(e, s) === e));
 const tagU = (e) => String(e?.tagName || '').toUpperCase();
+const isFn = (f) => typeof f === 'function';
+const hc = (e, c) => !!e?.classList?.contains?.(c);
+const gR = (e) => e?.getBoundingClientRect?.();
+const af = Array.from, mX = Math.max, mN = Math.min;
 
 const A_DLG = 'data-ag-cs-settings-dlg',
 A_NAV = 'data-ag-cs-settings-nav',
@@ -115,6 +88,7 @@ r0: ['M3 7.5A2 2 0 0 1 5 5.5H9.6L11.4 7.5H19A2 2 0 0 1 21 9.5V17A2 2 0 0 1 19 19
 r1: ['M3 7.5A2 2 0 0 1 5 5.5H9.4L11.2 7.5H18.5A1.5 1.5 0 0 1 20 9V10.5H5.5L3 17.5Z', 'M5.5 10.5H21L18.8 18A1.5 1.5 0 0 1 17.4 19H4.2A1.2 1.2 0 0 1 3.1 17.4Z', 'M9.3 14.4A3.8 3.8 0 0 1 15.3 14.4', 'M12.3 16.4H12.31'],
 };
 const isTpOwned = (e) => !!(e && (ga(e, 'data-ag-prism-theme-pack-owned') === '1' || ga(e, 'data-ag-owned') === '1'));
+const isLive = (e) => !!(e && e.isConnected !== false);
 const findScrollFloorBox = (vp) => { for (let c = vp?.firstElementChild?.firstElementChild; c; c = c.nextElementSibling) if (isElementLike(c) && tagU(c) === 'DIV' && !isTpOwned(c)) return c; return null; };
 const isDescOf = (a, n) => { for (let p = n; p; p = p.parentElement) if (p === a) return true; return false; };
 let latestFiberProbe = null;
@@ -123,13 +97,13 @@ function syncSettingsDialogChrome(d, runMut, setA) {
 if (!d?.querySelectorAll) return;
 const dlgs = qa(d, '[role="dialog"]');
 if (!dlgs.length) return;
-const run = typeof runMut === 'function' ? runMut : (f) => f();
-const put = typeof setA === 'function' ? setA : (e, k, v) => { if (e && ga(e, k) !== v) sa(e, k, v); };
+const run = isFn(runMut) ? runMut : (f) => f();
+const put = isFn(setA) ? setA : (e, k, v) => { if (e && ga(e, k) !== v) sa(e, k, v); };
 const clr = (r, a, keep) => qa(r, `[${a}]`).forEach((e) => { if (e !== keep && ha(e, a)) ra(e, a); });
 const navBtnsOf = (c) => {
 const out = [];
 for (const b of qa(c, 'button, [role="tab"], [role="menuitem"]')) {
-if (!b || b.hidden || ga(b, 'aria-hidden') === 'true' || ga(b, 'role') === 'switch' || b.classList?.contains?.('agy-select-trigger') || cl(b, '[data-slot="toggle-group"], .agy-card, #ag-cs-settings-sec')) continue;
+if (!b || b.hidden || ga(b, 'aria-hidden') === 'true' || ga(b, 'role') === 'switch' || hc(b, 'agy-select-trigger') || cl(b, '[data-slot="toggle-group"], .agy-card, #ag-cs-settings-sec')) continue;
 if (/\b(?:close|dismiss)\b|关闭|關閉|閉じる/i.test(`${ga(b, 'aria-label') || ''} ${ga(b, 'data-testid') || ''}`)) continue;
 const t = normLbl(b.textContent);
 if (t.length >= 1 && t.length <= 48) out.push(b);
@@ -138,8 +112,8 @@ return out;
 };
 run(() => {
 for (const dlg of dlgs) {
-if (!dlg || tagU(dlg) !== 'DIV' || dlg.classList?.contains?.('agy-overlay') || ha(dlg, 'data-hover-card-popup')) continue;
-const cards = Array.from(qa(dlg, '.agy-card')).filter((c) => c.classList?.contains?.('divide-y')), pSec = qs(dlg, '#ag-cs-settings-sec');
+if (!dlg || tagU(dlg) !== 'DIV' || hc(dlg, 'agy-overlay') || ha(dlg, 'data-hover-card-popup')) continue;
+const cards = af(qa(dlg, '.agy-card')).filter((c) => hc(c, 'divide-y')), pSec = qs(dlg, '#ag-cs-settings-sec');
 let panel = null;
 for (const p of qa(dlg, 'div.p-6')) {
 if (p.hidden) continue;
@@ -151,7 +125,7 @@ if (!panel) { const hs = qa(dlg, 'h2'); for (let j = hs.length - 1; j >= 0; j--)
 let navCol = null, navBtns = [], rBranch = panel;
 const tryNav = (c) => {
 if (!c || c === dlg || c === panel || (panel && isDescOf(c, panel)) || tagU(c) === 'BUTTON') return false;
-if (c.classList?.contains?.('p-6') && qs(c, 'div.space-y-2')) return false;
+if (hc(c, 'p-6') && qs(c, 'div.space-y-2')) return false;
 const bs = navBtnsOf(c);
 if (bs.length < 2) return false;
 if (!/^(?:NAV|ASIDE)$/.test(tagU(c)) && bs.length < 3 && !bs.some((b) => S_NAV_KW.test(b.textContent || ''))) return false;
@@ -162,9 +136,9 @@ const ks = cur.parentElement?.children || [];
 for (let k = 0; k < ks.length && ks[k] !== cur; k++) if (tryNav(ks[k])) { rBranch = cur; break; }
 }
 if (!navCol) for (const c of qa(dlg, 'nav, aside')) if (tryNav(c)) break;
-const hs = Array.from(qa(rBranch || panel || dlg, 'h2')).filter((h) => !h.hidden && !cl(h, '#ag-cs-settings-sec') && (!navCol || !isDescOf(navCol, h)));
+const hs = af(qa(rBranch || panel || dlg, 'h2')).filter((h) => !h.hidden && !cl(h, '#ag-cs-settings-sec') && (!navCol || !isDescOf(navCol, h)));
 const hTxt = normLbl(hs[0]?.textContent);
-const isSet = Boolean((panel && navCol) || pSec || cards.length || (panel && hs.some((h) => S_NAV_KW.test(h.textContent || '')) && qs(panel, 'div.space-y-2')));
+const isSet = !!((panel && navCol) || pSec || cards.length || (panel && hs.some((h) => S_NAV_KW.test(h.textContent || '')) && qs(panel, 'div.space-y-2')));
 if (!isSet) { if (ha(dlg, A_DLG)) ra(dlg, A_DLG); clr(dlg, A_NAV, null); clr(dlg, A_ACT, null); continue; }
 put(dlg, A_DLG, '1'); if (navCol) put(navCol, A_NAV, '1'); clr(dlg, A_NAV, navCol);
 
@@ -193,7 +167,7 @@ clr(dlg, A_ACT, act);
 function createHostEnhancerController(options = {}) {
 const doc = options.doc || (typeof document !== 'undefined' ? document : null);
 const win = options.win || (typeof window !== 'undefined' ? window : null);
-const optFn = (k, d) => (typeof options[k] === 'function' ? options[k] : d);
+const optFn = (k, d) => (isFn(options[k]) ? options[k] : d);
 const getLang = optFn('getLang', () => {
 const raw = doc?.documentElement?.getAttribute?.('data-ag-cs-lang');
 return normEnhLang((raw && raw !== 'auto' ? raw : '') || win?.navigator?.language || 'en');
@@ -223,6 +197,7 @@ const cTO = (id) => { if (id) clearTimeout(id); return 0; };
 
 let localDestroyed = false;
 const isDead = () => localDestroyed || extIsDestroyed();
+const dE = () => doc?.documentElement;
 
 // ── Internal State & Cleanups ──────────────────────────────────────────
 let cachedAttrKey = '';
@@ -242,13 +217,13 @@ const rec = list[i];
 if (all || (rec && rec.el && rec.el.isConnected === false)) {
 list.splice(i, 1);
 if (rec?.el && boundSet) boundSet.delete(rec.el);
-try { (typeof rec === 'function' ? rec : rec?.unsub)?.(); } catch {}
+try { (isFn(rec) ? rec : rec?.unsub)?.(); } catch {}
 }
 }
 };
 
-const codeLineCache = new WeakMap(), preSyncCache = new WeakMap();
-let cConv = null, lastOlStreamAt = 0;
+const codeLineCache = new WeakMap(), preSyncCache = new WeakMap(), hPr = new Set();
+let cConv, cvC, cVp = [], cPm = [], cAm = [], cLr, cLc, lastOlStreamAt = 0;
 
 const bRails = new WeakSet(), nrUns = [];
 let actRail = null, olPop = null, olInp = null, olLst = null, olTit = null, olFold = null;
@@ -256,7 +231,7 @@ let olQ = '', outlineOpen = false, olSig = '', olActI = -1, olActB = null;
 const olBtns = new Map();
 let lastCascadeId = '', hoT = 0, ooR = 0, pendRail = null, ffT = 0, defT = null;
 const sonarT = new Set(), ndT = new Set(), ovR = new Set();
-let sgR = 0, sgC = null, lastAmbAt = 0, ambT = 0;
+let sgR = 0, sgC = null, lastAmbAt = 0, lAO = 0, ambT = 0;
 let sidebarMoreExpanded = false, sbBtn = null;
 const hostStyleIndex = (win?.__agPrismHostStyleIndex || G.__agPrismHostStyleIndex)?.create?.(doc) || null;
 const middleAutoscroll = (win?.__agPrismMiddleAutoscroll || G.__agPrismMiddleAutoscroll)?.createMiddleAutoscrollController?.({ doc, win, isDestroyed: isDead }) || null;
@@ -265,7 +240,7 @@ const sidebarMotion = (win?.__agPrismSidebarMotion || G.__agPrismSidebarMotion)?
 const clrA = (e, k) => { if (ha(e, k)) ra(e, k); };
 const togA = (e, k, on) => { if (on) setA(e, k, '1'); else clrA(e, k); };
 const clrT = (tid) => { if (tid) { clearTimeout(tid); ndT.delete(tid); } return 0; };
-const inNavHov = (rel) => Boolean(rel && ((olPop && isDescOf(olPop, rel)) || (actRail && isDescOf(actRail, rel))));
+const inNavHov = (rel) => !!(rel && ((olPop && isDescOf(olPop, rel)) || (actRail && isDescOf(actRail, rel))));
 
 const stats = {
 postMessageCount: 0,
@@ -281,8 +256,8 @@ function getStrings() {
 return resolveLocalePack(getLang());
 }
 
-const SB_M_K = 'zh-CN|zh-TW|en|ja|ko|es|fr|de|tr|vi|pt-BR'.split('|');
-const SB_M_V = { sidebarMoreLabel: '更多|更多|More|その他|더보기|Más|Plus|Mehr|Daha fazla|Thêm|Mais'.split('|'), sidebarLessLabel: '收起|收起|Less|折りたたむ|접기|Menos|Moins|Weniger|Daha az|Thu gọn|Menos'.split('|') };
+const SB_M_K = 'zh-CN|zh-TW|en|ja|ko|es|fr|de|tr|vi|pt-BR|ru'.split('|');
+const SB_M_V = { sidebarMoreLabel: '更多|更多|More|その他|더보기|Más|Plus|Mehr|Daha fazla|Thêm|Mais|Ещё'.split('|'), sidebarLessLabel: '收起|收起|Less|折りたたむ|접기|Menos|Moins|Weniger|Daha az|Thu gọn|Menos|Свернуть'.split('|') };
 function getUiText(k, fb) {
 if (tFn) { const v = tFn(k); if (typeof v === 'string' && v && v !== k) return v; }
 const a = SB_M_V[k], i = a ? SB_M_K.indexOf(normEnhLang(getLang())) : -1;
@@ -302,17 +277,17 @@ return svg;
 
 function checkConvRunning(scope = null) {
 if (scope?.querySelector) {
+if (extIsConvRunning && findAllConvViews().length <= 1) return !!extIsConvRunning();
 if (scope.querySelector(S_RUN_BTN)) return true;
 if (findAllConvViews().length > 1) return false;
 }
-if (extIsConvRunning) return Boolean(extIsConvRunning());
-return Boolean(doc?.querySelector?.(S_RUN_BTN));
+if (extIsConvRunning) return !!extIsConvRunning();
+return !!qs(doc, S_RUN_BTN);
 }
 
 function isFormalConv(cv) {
-return Boolean(
-cv &&
-cv.isConnected !== false &&
+return !!(
+isLive(cv) &&
 cv.hidden !== true &&
 cv.style?.display !== 'none' &&
 !cv.closest?.('[data-testid="subagent-tab-conversation"]') &&
@@ -322,12 +297,11 @@ cv.style?.display !== 'none' &&
 }
 
 function findAllConvViews() {
-if (!doc || typeof doc.querySelectorAll !== 'function') return [];
+if (!doc?.querySelectorAll) return [];
+if (cvC?.length && cvC.every(isLive)) return cvC;
 const views = doc.querySelectorAll(S_CV), out = [];
-for (let i = 0; i < views.length; i++) {
-if (isFormalConv(views[i])) out.push(views[i]);
-}
-return out;
+for (let i = 0; i < views.length; i++) if (isFormalConv(views[i])) out.push(views[i]);
+return (cvC = out);
 }
 
 function findPrimaryConvView(hintEl = null) {
@@ -350,7 +324,7 @@ return qs(findPrimaryConvView(startEl), S_VP) || qs(doc, S_VP);
 
 // ── 1. Sidecar (`plugin://*`) 4-Theme PostMessage Bridge ───────────────
 function readRootAttrKey() {
-const html = doc?.documentElement;
+const html = dE();
 if (!html) return '';
 const cfg = getConfig() || {};
 return [
@@ -364,7 +338,7 @@ cfg.accentTone || '',
 }
 
 function sampleRootTheme(force = false) {
-const html = doc?.documentElement;
+const html = dE();
 if (!html || !win?.getComputedStyle) return null;
 const nextAttrKey = readRootAttrKey();
 if (!force && thSmp && cachedAttrKey === nextAttrKey) return thSmp;
@@ -415,21 +389,21 @@ return true;
 }
 
 function querySidecarIframes() {
-if (!doc || typeof doc.querySelectorAll !== 'function') return [];
+if (!doc?.querySelectorAll) return [];
 const list = doc.querySelectorAll('iframe[data-testid="sidecar-iframe"], [data-testid="sidecar-iframe-slot"] iframe');
-return list && list.length ? Array.from(list) : [];
+return list?.length ? af(list) : [];
 }
 
 function isIframeHidden(f, rectHint = null) {
 if (!f || f.hidden === true || ga(f, 'aria-hidden') === 'true') return true;
 const cached = rectHint && (rectHint.width !== undefined || rectHint.height !== undefined) ? rectHint : ifSz.get(f);
-const r = cached || f.getBoundingClientRect?.();
-return Boolean(r && r.width <= 0 && r.height <= 0);
+const r = cached || gR(f);
+return !!(r && r.width <= 0 && r.height <= 0);
 }
 
 function pushIfVis(f, force, rectHint = null) {
-const h = doc?.documentElement;
-if (isDead() || h?.classList?.contains?.('ag-th-sw') || h?.getAttribute?.('data-ag-br-vt-freeze') === '1' || isIframeHidden(f, rectHint)) return;
+const h = dE();
+if (isDead() || hc(h, 'ag-th-sw') || ga(h, 'data-ag-br-vt-freeze') === '1' || isIframeHidden(f, rectHint)) return;
 const s = sampleRootTheme(false);
 if (s) pushThemeToIframe(f, s, force);
 }
@@ -469,11 +443,12 @@ else if (vpQ && findScrollFloorBox(vpQ) === t) healFloor(vpQ);
 return iframeRo;
 };
 
-function syncSidecar(forceSample = false) {
-if (isDead() || !doc || doc.documentElement?.classList?.contains?.('ag-th-sw') || doc.documentElement?.classList?.contains?.('no-transitions') || doc.documentElement?.getAttribute?.('data-ag-br-vt-freeze') === '1') return;
-const iframes = querySidecarIframes();
-if (!iframes.length) { if (forceSample) cachedAttrKey = ''; return; }
+function syncSidecar(forceSample = false, addSc = null, inc = false) {
+const h = dE();
+if (isDead() || hc(h, 'ag-th-sw') || hc(h, 'no-transitions') || ga(h, 'data-ag-br-vt-freeze') === '1') return;
 pruneUnsubs(ifUns, false, bFrames);
+const iframes = inc && !forceSample ? scAdd(ifUns.map((r) => r.el), addSc, 'iframe[data-testid="sidecar-iframe"], [data-testid="sidecar-iframe-slot"] iframe') : querySidecarIframes();
+if (!iframes.length) { if (forceSample) cachedAttrKey = ''; return; }
 const bus = getDomBus();
 if (!bus?.observeSize) ensureSharedRo();
 const vis = [];
@@ -520,7 +495,7 @@ try { win?.__agPrismInlineDiff?.sync?.(getConfig(), { t: tFn, getLang, runGuarde
 function onThemeChange(force = true) {
 if (isDead()) return;
 defT = cTO(defT);
-if (doc?.documentElement?.classList?.contains?.('ag-th-sw') || doc?.documentElement?.classList?.contains?.('no-transitions')) {
+if (hc(dE(), 'ag-th-sw') || hc(dE(), 'no-transitions')) {
 defT = setTimeout(() => { defT = 0; if (!isDead()) (win?.requestIdleCallback ? win.requestIdleCallback(() => flushTh(force), { timeout: 240 }) : flushTh(force)); }, 380);
 return;
 }
@@ -562,10 +537,10 @@ function togCodeFold(card, btn) {
 if (!card || !btn) return;
 const n = parseInt(ga(btn, 'data-lines') || '0', 10) || MIN_CODE_FOLD_LINES;
 if (ga(card, 'data-ag-cs-code-folded') !== '1') {
-const vp = findScrollViewport(card), cr = card.getBoundingClientRect?.(), vr = vp?.getBoundingClientRect?.();
+const vp = findScrollViewport(card), cr = gR(card), vr = gR(vp);
 mut(() => { sa(card, 'data-ag-cs-code-folded', '1'); sa(btn, 'aria-expanded', 'false'); btn.textContent = fmtFoldLbl(true, n); });
 stats.foldedCodeBlocks += 1;
-if (vp && cr && vr && cr.top < vr.top) vp.scrollTop = Math.max(0, (vp.scrollTop || 0) + Math.round(cr.top - vr.top - 12));
+if (vp && cr && vr && cr.top < vr.top) vp.scrollTop = mX(0, (vp.scrollTop || 0) + Math.round(cr.top - vr.top - 12));
 } else mut(() => { ra(card, 'data-ag-cs-code-folded'); sa(btn, 'aria-expanded', 'true'); btn.textContent = fmtFoldLbl(false, n); });
 }
 const leafLen = (n) => {
@@ -591,24 +566,43 @@ const collectScoped = (scopes, sel, upSel = null) => {
 const out = [], seen = new Set();
 const add = (el) => { if (el && !seen.has(el) && (!upSel || cl(el, upSel))) { seen.add(el); out.push(el); } };
 for (const sc of scopes) {
-if (!sc || sc.isConnected === false) continue;
+if (!isLive(sc)) continue;
 if (isM(sc, sel)) { add(sc); continue; }
 const up = cl(sc, sel);
 if (up) { add(up); continue; }
-if (typeof sc.querySelectorAll === 'function') for (const el of qa(sc, sel)) add(el);
+if (isFn(sc.querySelectorAll)) for (const el of qa(sc, sel)) add(el);
 }
 return out;
 };
+const scAdd = (a, sc, sel) => {
+const o = a.filter(isLive);
+if (sc) for (const x of collectScoped(sc, sel)) if (!o.includes(x)) o.push(x);
+return o;
+};
 const S_PRE_HOST = '[data-testid="planner-response-text"],[data-testid="agent-response"],[data-testid="artifact-view"]';
-function syncCodeBlocks(scanScopes = null, activeConv = null) {
+function syncCodeBlocks(scanScopes = null, activeConv = null, addSc = null, inc = false) {
 if (isDead() || !doc?.querySelectorAll) return;
-const pres = scanScopes?.length ? collectScoped(scanScopes, 'pre', S_PRE_HOST) : qa(doc, '[data-testid="planner-response-text"] pre,[data-testid="agent-response"] pre,[data-testid="artifact-view"] pre');
+for (const p of hPr) if (!isLive(p)) hPr.delete(p);
+let pres = inc && !addSc && activeConv && cLc === activeConv && isLive(cLr)
+? af(new Set([...hPr, ...qa(cLr, 'pre')]))
+: scanScopes?.length
+? scAdd([...hPr], scanScopes, 'pre').filter((el) => cl(el, S_PRE_HOST))
+: qa(doc, '[data-testid="planner-response-text"] pre,[data-testid="agent-response"] pre,[data-testid="artifact-view"] pre');
 if (!pres.length) return;
-const convScopes = activeConv && activeConv.isConnected !== false ? [activeConv] : (() => { const vs = findAllConvViews(); return vs.length > 0 ? vs : [findPrimaryConvView()].filter(Boolean); })();
+const convScopes = isLive(activeConv) ? [activeConv] : (() => { const vs = findAllConvViews(); return vs.length > 0 ? vs : [findPrimaryConvView()].filter(Boolean); })();
 const streamingPres = new Set(), lastRespByConv = new Map();
 let defaultLastResp = null, anyConvRunning = false;
 for (let v = 0; v < convScopes.length; v++) {
-const cv = convScopes[v], responses = qa(cv, '[data-testid="planner-response-text"],[data-testid="agent-response"]'), lr = responses.length > 0 ? responses[responses.length - 1] : null;
+const cv = convScopes[v];
+let lr;
+if (cv === activeConv && inc && cLc === cv && isLive(cLr)) {
+lr = cLr;
+if (addSc) { const nr = collectScoped(addSc, '[data-testid="planner-response-text"],[data-testid="agent-response"]'); if (nr.length) lr = nr[nr.length - 1]; }
+} else {
+const rs = qa(cv, '[data-testid="planner-response-text"],[data-testid="agent-response"]');
+lr = rs[rs.length - 1] || null;
+}
+if (cv === activeConv || convScopes.length === 1) { cLc = cv; cLr = lr; }
 if (lr) {
 lastRespByConv.set(cv, lr);
 if (!defaultLastResp) defaultLastResp = lr;
@@ -619,22 +613,23 @@ if (tailPre && !hasFollowingSiblingInResp(tailPre, lr)) streamingPres.add(tailPr
 }
 }
 }
-const curLang = lastSyncedLang || String(getLang() || ''), isHot = anyConvRunning || Boolean(getDomBus()?.isBusy?.());
+const curLang = lastSyncedLang || String(getLang() || ''), isHot = anyConvRunning || !!getDomBus()?.isBusy?.();
 const AF = 'data-ag-cs-code-folded', AS = 'data-ag-cs-code-sticky', AR = 'data-ag-cs-rich-pre';
 mut(() => {
 for (let i = 0; i < pres.length; i++) {
 const pre = pres[i];
-if (streamingPres.has(pre)) { if (ga(pre, AR) !== '1' && tagU(pre.firstElementChild) === 'DIV') setA(pre, AR, '1'); continue; }
+if (streamingPres.has(pre)) { hPr.add(pre); if (ga(pre, AR) !== '1' && tagU(pre.firstElementChild) === 'DIV') setA(pre, AR, '1'); continue; }
 const prevRec = preSyncCache.get(pre);
-const recValid = prevRec && prevRec.lang === curLang && ga(prevRec.header, AS) === '1' && (prevRec.lineCount < MIN_CODE_FOLD_LINES || (prevRec.btn && prevRec.btn.isConnected !== false && prevRec.btn.parentElement));
-if (recValid && prevRec.sealed) continue;
+const recValid = prevRec && prevRec.lang === curLang && ga(prevRec.header, AS) === '1' && (prevRec.lineCount < MIN_CODE_FOLD_LINES || (isLive(prevRec.btn) && prevRec.btn.parentElement));
+if (recValid && prevRec.sealed) { hPr.delete(pre); continue; }
 const prevBody = prevRec?.body, curCn = prevBody?.childNodes?.length || 0;
-if (recValid && prevBody && prevRec.cn === curCn && isHot && prevRec.stamp === getPreBodyStamp(prevBody)) continue;
+if (recValid && prevBody && prevRec.cn === curCn && isHot && prevRec.stamp === getPreBodyStamp(prevBody)) { hPr.add(pre); continue; }
 let hasDirectDiv = false;
 for (const c of pre.children || []) { if (tagU(c) === 'DIV') { hasDirectDiv = true; break; } }
 if (hasDirectDiv) setA(pre, AR, '1'); else clrA(pre, AR);
 const ownCv = cl(pre, S_CV), lastResp = (ownCv && lastRespByConv.get(ownCv)) || defaultLastResp;
-const canSeal = Boolean(lastResp && !cl(pre, '[data-testid="artifact-view"]') && (!lastResp.contains?.(pre) || hasFollowingSiblingInResp(pre, lastResp)));
+const canSeal = !!(lastResp && !cl(pre, '[data-testid="artifact-view"]') && (!lastResp.contains?.(pre) || hasFollowingSiblingInResp(pre, lastResp)));
+if (canSeal) hPr.delete(pre); else hPr.add(pre);
 if (recValid && prevBody && prevRec.cn === curCn && prevRec.stamp === getPreBodyStamp(prevBody)) { if (canSeal) prevRec.sealed = true; continue; }
 const parts = resolveCodeCardParts(pre);
 if (!parts) continue;
@@ -675,10 +670,10 @@ sonarT.add(tid);
 }
 function scrToTop(target) {
 if (!target) return;
-const vp = findScrollViewport(target), tr = target.getBoundingClientRect?.(), vr = vp?.getBoundingClientRect?.();
+const vp = findScrollViewport(target), tr = gR(target), vr = gR(vp);
 if (vp && tr && vr && vr.height > 0) {
-const top = Math.max(0, Math.round((vp.scrollTop || 0) + (tr.top - vr.top) - 16));
-if (typeof vp.scrollTo === 'function') vp.scrollTo({ top, behavior: 'smooth' }); else vp.scrollTop = top;
+const top = mX(0, Math.round((vp.scrollTop || 0) + (tr.top - vr.top) - 16));
+if (isFn(vp.scrollTo)) vp.scrollTo({ top, behavior: 'smooth' }); else vp.scrollTop = top;
 return;
 }
 target.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
@@ -686,17 +681,17 @@ target.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
 function getMountedUserTurns(convView) {
 const root = convView || findPrimaryConvView();
 if (!root?.querySelectorAll) return [];
-const steps = Array.from(qa(root, '[data-testid="user-input-step"]'));
-return steps.length ? steps : Array.from(qa(root, '[data-testid="user-message-bubble"]'));
+const steps = af(qa(root, '[data-testid="user-input-step"]'));
+return steps.length ? steps : af(qa(root, '[data-testid="user-message-bubble"]'));
 }
 function pickJumpTarget(conv, turns, delta) {
-const vr = findScrollViewport(conv)?.getBoundingClientRect?.(), ay = vr && vr.height > 0 ? vr.top + 36 : 80;
+const vr = gR(findScrollViewport(conv)), ay = vr && vr.height > 0 ? vr.top + 36 : 80;
 let idx = -1;
 if (delta < 0) {
-for (let i = turns.length - 1; i >= 0; i--) { const r = turns[i].getBoundingClientRect?.(); if (r && r.top < ay - 8) { idx = i; break; } }
+for (let i = turns.length - 1; i >= 0; i--) { const r = gR(turns[i]); if (r && r.top < ay - 8) { idx = i; break; } }
 if (idx < 0) idx = 0;
 } else {
-for (let i = 0; i < turns.length; i++) { const r = turns[i].getBoundingClientRect?.(); if (r && r.top > ay + 8) { idx = i; break; } }
+for (let i = 0; i < turns.length; i++) { const r = gR(turns[i]); if (r && r.top > ay + 8) { idx = i; break; } }
 if (idx < 0) idx = turns.length - 1;
 }
 return turns[idx] || null;
@@ -727,24 +722,24 @@ cancelFoldRaf();
 const conv = convOverride || cl(actRail, S_CV) || findPrimaryConvView();
 if (!conv?.querySelectorAll) return 0;
 const uSteps = getMountedUserTurns(conv), lastU = uSteps[uSteps.length - 1] || null;
-const aResps = Array.from(qa(conv, '[data-testid="agent-response"]')), lastA = aResps[aResps.length - 1] || null;
+const aResps = af(qa(conv, '[data-testid="agent-response"]')), lastA = aResps[aResps.length - 1] || null;
 const multi = aResps.length >= 2 || uSteps.length >= 2;
-const cols = Array.from(qa(conv, '[data-testid="worked-for-collapsible"][aria-expanded="true"], [data-testid="thinking-collapsible-trigger"][aria-expanded="true"]'));
+const cols = af(qa(conv, '[data-testid="worked-for-collapsible"][aria-expanded="true"], [data-testid="thinking-collapsible-trigger"][aria-expanded="true"]'));
 const tgts = [];
 for (let i = 0; i < cols.length; i++) {
 const b = cols[i];
 if (multi ? (lastA?.contains?.(b) || (lastU?.compareDocumentPosition?.(b) & 4)) : i === cols.length - 1) continue;
-if (ga(b, 'aria-expanded') === 'true' && typeof b.click === 'function') tgts.push(b);
+if (ga(b, 'aria-expanded') === 'true' && isFn(b.click)) tgts.push(b);
 }
 const clickPair = (s) => {
-for (let k = s; k < Math.min(tgts.length, s + 2); k++) {
+for (let k = s; k < mN(tgts.length, s + 2); k++) {
 const b = tgts[k];
-if (b && b.isConnected !== false && ga(b, 'aria-expanded') === 'true') try { b.click(); } catch {}
+if (isLive(b) && ga(b, 'aria-expanded') === 'true') try { b.click(); } catch {}
 }
 };
 const total = tgts.length;
 stats.foldedStepsLastRun = total;
-if (total <= 4 || typeof requestAnimationFrame !== 'function') {
+if (total <= 4 || !isFn(requestAnimationFrame)) {
 for (let i = 0; i < total; i += 2) clickPair(i);
 return total;
 }
@@ -771,12 +766,12 @@ return /(?:of|\/|共)\s*\d+/i.test(a) ? { turn: 0, total: +ns[0] || 0 } : { turn
 
 function isTurnDotActive(dot) {
 if (!dot) return false;
-return ['aria-current', 'data-active', 'data-selected'].some((k) => ga(dot, k) === 'true') || ga(dot, 'data-state') === 'active' || Boolean(qs(dot, '[data-active="true"], .bg-primary, .bg-foreground'));
+return ['aria-current', 'data-active', 'data-selected'].some((k) => ga(dot, k) === 'true') || ga(dot, 'data-state') === 'active' || !!qs(dot, '[data-active="true"], .bg-primary, .bg-foreground');
 }
 
 function isGrpCardVis() {
 for (const c of qa(doc, '[data-testid="conversation-navigator-group-card"]')) {
-if (!c || c.hidden || c.isConnected === false) continue;
+if (!isLive(c) || c.hidden) continue;
 const d = c.style?.getPropertyValue ? c.style.getPropertyValue('display') : c.style?.display;
 if (d !== 'none') return true;
 }
@@ -787,8 +782,8 @@ let lastOutModAt = 0, lastOutModRail = null, lastOutModCid = '', lastOutModCnt =
 function colOlMod(navRail) {
 const conv = cl(navRail, S_CV) || findPrimaryConvView(), steps = getMountedUserTurns(conv), now = getNow();
 const hit = !!(lastOutModRes && lastOutModRail === navRail && lastOutModCid === lastCascadeId && lastOutModCnt === steps.length && now - lastOutModAt < 100);
-const chapters = hit ? lastOutModRes.chapters : (navRail ? Array.from(qa(navRail, S_NG)).map((btn) => ({ btn, label: String(ga(btn, 'aria-label') || ga(btn, 'data-group-key') || '').trim() })) : []);
-const dots = hit ? lastOutModRes._d : (navRail ? Array.from(qa(navRail, S_NT)) : []), pd = hit ? lastOutModRes._p : dots.map(parseTurnDotMeta);
+const chapters = hit ? lastOutModRes.chapters : (navRail ? af(qa(navRail, S_NG)).map((btn) => ({ btn, label: String(ga(btn, 'aria-label') || ga(btn, 'data-group-key') || '').trim() })) : []);
+const dots = hit ? lastOutModRes._d : (navRail ? af(qa(navRail, S_NT)) : []), pd = hit ? lastOutModRes._p : dots.map(parseTurnDotMeta);
 let total = hit ? lastOutModRes.totalTurns : 0, actTurn = 0;
 for (let i = 0; i < dots.length; i++) {
 if (!hit && pd[i].total > total) total = pd[i].total;
@@ -799,19 +794,19 @@ const exact = hit ? lastOutModRes._e : (steps.length > 0 && pd.length === steps.
 let actIdx = steps.length - 1;
 if (exact && actTurn > 0) { const di = pd.findIndex((d) => d.turn === actTurn); if (di >= 0) actIdx = di; }
 else if (steps.length > 0) {
-const vr = findScrollViewport(conv)?.getBoundingClientRect?.(), midY = vr && vr.height > 0 ? vr.top + vr.height * 0.35 : 240, bus = getDomBus();
+const vr = gR(findScrollViewport(conv)), midY = vr && vr.height > 0 ? vr.top + vr.height * 0.35 : 240, bus = getDomBus();
 for (let i = 0; i < steps.length; i++) {
 if (bus?.isSkipped?.(steps[i])) continue;
-const r = steps[i].getBoundingClientRect?.();
+const r = gR(steps[i]);
 if (r) { if (r.top <= midY) actIdx = i; else break; }
 }
 }
 if (hit) { for (let i = 0; i < lastOutModRes.items.length; i++) lastOutModRes.items[i].active = i === actIdx; return lastOutModRes; }
-let start = Math.max(1, total - steps.length + 1);
-if (!exact && actTurn > 0 && actIdx >= 0 && steps.length > 0) start = Math.max(1, Math.min(start, actTurn - actIdx));
+let start = mX(1, total - steps.length + 1);
+if (!exact && actTurn > 0 && actIdx >= 0 && steps.length > 0) start = mX(1, mN(start, actTurn - actIdx));
 const items = steps.map((el, i) => ({ el, turnNum: exact ? pd[i].turn : start + i, text: extractPromptSnippet(el), active: i === actIdx }));
 lastOutModRail = navRail; lastOutModCid = lastCascadeId; lastOutModCnt = steps.length; lastOutModAt = now;
-return (lastOutModRes = { totalTurns: Math.max(total, items.length), chapters, items, _d: dots, _p: pd, _e: exact });
+return (lastOutModRes = { totalTurns: mX(total, items.length), chapters, items, _d: dots, _p: pd, _e: exact });
 }
 
 const cOOR = () => { ooR = cAF(ooR); pendRail = null; };
@@ -819,7 +814,7 @@ const cHOT = () => { hoT = cTO(hoT); };
 function schOO(rail) {
 if (isDead() || !doc) return;
 cHOT();
-if (typeof win?.requestAnimationFrame !== 'function') { openNavOutline(rail); return; }
+if (!isFn(win?.requestAnimationFrame)) { openNavOutline(rail); return; }
 pendRail = rail;
 if (!ooR) ooR = win.requestAnimationFrame(() => { const r = pendRail; ooR = 0; pendRail = null; if (!isDead()) openNavOutline(r); });
 }
@@ -857,8 +852,8 @@ function readCurrentCascadeId(convOverride = null) {
 const cv = convOverride || cl(actRail, S_CV) || findPrimaryConvView();
 return String(ga(cv, 'data-cascade-id') || ga(cl(cv, '[data-cascade-id]'), 'data-cascade-id') || ga(qs(cv, '[data-cascade-id]'), 'data-cascade-id') || ga(qs(doc, '[data-cascade-id]'), 'data-cascade-id') || '').trim();
 }
-function syncCascadeChange(closeIfOpen = true) {
-const nextCid = readCurrentCascadeId();
+function syncCascadeChange(closeIfOpen = true, convOverride = null) {
+const nextCid = readCurrentCascadeId(convOverride);
 if (nextCid === lastCascadeId) return false;
 const hadPrev = Boolean(lastCascadeId); lastCascadeId = nextCid;
 if (!hadPrev && !nextCid) return false;
@@ -945,23 +940,46 @@ function closeNavOutline() {
 cOOR(); cHOT(); outlineOpen = false;
 if (olPop) mut(() => { ra(olPop, 'data-open'); olPop.hidden = true; });
 }
-const hasBaseAttr = (el) => Boolean(el && (ha(el, 'data-base-ui-tooltip-trigger') || ha(el, 'data-trigger-disabled') || ha(el, 'data-turn-index')));
-function syncNavRails() {
-if (isDead() || !doc?.querySelectorAll) return;
-pruneUnsubs(nrUns, false, bRails);
-const rails = qa(doc, '[data-testid="conversation-navigator"]'), PO = { passive: true };
-for (let i = 0; i < rails.length; i++) {
-const rail = rails[i];
-if (bRails.has(rail) || typeof rail.addEventListener !== 'function') continue;
-bRails.add(rail);
+const MIN_OUTLINE_TURNS = 4;
+const hasBaseAttr = (el) => !!(el && (ha(el, 'data-base-ui-tooltip-trigger') || ha(el, 'data-trigger-disabled') || ha(el, 'data-turn-index')));
+function countNavTurns(rail) {
+if (!rail) return 0;
+const dots = af(qa(rail, S_NT));
+let n = dots.length;
+for (let i = 0; i < dots.length; i++) {
+const m = parseTurnDotMeta(dots[i]);
+if (m.total > n) n = m.total;
+if (m.turn > n) n = m.turn;
+}
+if (n >= MIN_OUTLINE_TURNS) return n;
+const conv = cl(rail, S_CV) || findPrimaryConvView();
+return mX(n, getMountedUserTurns(conv).length);
+}
+function syncRailTrig(rail) {
+if (!rail || !isLive(rail)) return null;
 let trigBtn = qs(rail, S_TRIG) || null;
+if (countNavTurns(rail) < MIN_OUTLINE_TURNS) {
+if (trigBtn) mut(() => trigBtn.remove());
+if (outlineOpen && (!actRail || actRail === rail)) closeNavOutline();
+return null;
+}
 if (!trigBtn && doc.createElement && rail.appendChild) {
 trigBtn = markOwn(mkBtn('ag-cs-nav-outline-trigger', '☰'), false);
 sa(trigBtn, 'aria-label', getStrings().outlineBtn || 'Outline');
-trigBtn.addEventListener('pointerenter', () => schOO(rail), PO);
+trigBtn.addEventListener('pointerenter', () => schOO(rail), { passive: true });
 trigBtn.addEventListener('click', (ev) => { ev?.stopPropagation?.(); outlineOpen ? closeNavOutline() : openNavOutline(rail); });
 mut(() => rail.appendChild(trigBtn));
 }
+return trigBtn;
+}
+function syncNavRails(addSc = null, inc = false) {
+if (isDead() || !doc?.querySelectorAll) return;
+pruneUnsubs(nrUns, false, bRails);
+const rails = inc ? (addSc ? collectScoped(addSc, '[data-testid="conversation-navigator"]') : []) : qa(doc, '[data-testid="conversation-navigator"]'), PO = { passive: true };
+for (let i = 0; i < rails.length; i++) {
+const rail = rails[i];
+if (bRails.has(rail) || !isFn(rail.addEventListener)) continue;
+bRails.add(rail);
 let lHT = null, lHAt = 0, lHTy = '', bEl = null, bAt = -1, bCnt = -1, bHit = false;
 const hKind = new WeakMap();
 const kindOf = (t) => {
@@ -975,11 +993,11 @@ if (k === 3 && hasBaseAttr(tgt)) { bEl = tgt; bAt = now; bCnt = rail.children?.l
 const cnt = rail.children?.length ?? -1;
 if (bAt >= 0 && cnt === bCnt && now - bAt < 250) {
 if (!bHit) return false;
-if (bEl && bEl.isConnected !== false && hasBaseAttr(bEl)) return true;
+if (isLive(bEl) && hasBaseAttr(bEl)) return true;
 }
 bAt = now; bCnt = cnt;
 bEl = qs(rail, `${S_NT}[data-base-ui-tooltip-trigger],${S_NT}[data-trigger-disabled],${S_NT}[data-turn-index]`);
-return (bHit = Boolean(bEl));
+return (bHit = !!bEl);
 };
 const onHov = (ev) => {
 const tgt = ev?.target || null, evT = ev?.type || '', now = getNow();
@@ -990,7 +1008,8 @@ if (!onTrig && (onGrp || hasBaseUi(now, tgt, k))) {
 if (outlineOpen && doc.activeElement !== olInp) { if (onGrp || k === 3) closeNavOutline(); else schHO(); }
 return;
 }
-if (outlineOpen && actRail === rail && olPop && olPop.isConnected !== false) { cHOT(); return; }
+if (outlineOpen && actRail === rail && isLive(olPop)) { cHOT(); return; }
+if (countNavTurns(rail) < MIN_OUTLINE_TURNS) return;
 if (!isGrpCardVis()) schOO(rail);
 };
 const onLeave = (ev) => {
@@ -999,21 +1018,24 @@ lHT = null; lHTy = ''; schHO();
 };
 const evs = [['pointerenter', onHov], ['pointerover', onHov], ['pointerleave', onLeave]];
 for (const [t, f] of evs) rail.addEventListener(t, f, PO);
-nrUns.push({ el: rail, unsub: () => { try { for (const [t, f] of evs) rail.removeEventListener(t, f, PO); trigBtn?.remove?.(); } catch {} } });
+nrUns.push({ el: rail, unsub: () => { try { for (const [t, f] of evs) rail.removeEventListener(t, f, PO); qs(rail, S_TRIG)?.remove?.(); } catch {} } });
 }
-if (outlineOpen && olPop && olPop.isConnected !== false) {
+for (let i = 0; i < nrUns.length; i++) syncRailTrig(nrUns[i].el);
+if (outlineOpen && isLive(olPop)) {
 if (isGrpCardVis() && doc.activeElement !== olInp) closeNavOutline();
 else { const now = getNow(); if (!checkConvRunning() || now - lastOlStreamAt >= 200) { lastOlStreamAt = now; rndOlList(); } }
 }
 }
 
 let cachedFiberKey = '';
+const hostBr = () => G.__agHostBridge;
 function readReactFiber(el) {
 if (!el || typeof el !== 'object') return null;
+const hb = hostBr();
+if (hb?.getFiber) return hb.getFiber(el);
 if (cachedFiberKey && el[cachedFiberKey]) return el[cachedFiberKey];
-const ks = Object.keys(el);
-for (let i = 0; i < ks.length; i++) { const k = ks[i]; if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) { cachedFiberKey = k; return el[k]; } }
-return null;
+const k = Object.keys(el).find((x) => x.startsWith('__reactFiber$') || x.startsWith('__reactInternalInstance$'));
+return k ? el[(cachedFiberKey = k)] : null;
 }
 function isPermOptionSelected(optEl) {
 if (!optEl) return false;
@@ -1021,9 +1043,9 @@ if (ga(optEl, 'aria-checked') === 'true' || ga(optEl, 'aria-selected') === 'true
 try { for (let d = 0, f = readReactFiber(optEl); d < 8 && f; d++, f = f.return) if (f.memoizedProps && typeof f.memoizedProps.selected === 'boolean') return f.memoizedProps.selected; } catch {}
 return false;
 }
-function syncPermissionsMenuState() {
+function syncPermissionsMenuState(addSc = null, inc = false) {
 if (isDead() || !doc?.querySelectorAll) return;
-const menus = qa(doc, '[data-testid="permissions-menu"]');
+const menus = inc ? (cPm = scAdd(cPm, addSc, '[data-testid="permissions-menu"]')) : (cPm = af(qa(doc, '[data-testid="permissions-menu"]')));
 if (!menus.length) return;
 mut(() => {
 for (const menu of menus) {
@@ -1065,10 +1087,10 @@ for (const rid of v.activeRootIds) if (rid != null) seenIds.add(String(rid));
 }
 } catch {}
 }
-let ids = Array.from(seenIds);
+let ids = af(seenIds);
 if (ids.length) {
 try {
-const st = G.__agPrismBorealisModules?.userProfile?.getCachedStore?.(targetDoc)?.getState?.();
+const st = (hostBr()?.getStore?.(targetDoc) || G.__agPrismBorealisModules?.userProfile?.getCachedStore?.(targetDoc))?.getState?.();
 const sums = st?.trajectorySummaries?.summaries;
 if (sums && typeof sums === 'object') {
 const cid = String(st.conversation?.convoState?.cascadeId || st.conversation?.cascadeId || '').trim();
@@ -1107,28 +1129,32 @@ return res;
 const myFiberProbe = (targetDoc) => getCachedFiberSubagents(targetDoc, false);
 latestFiberProbe = myFiberProbe;
 const activeOvRun = new Set();
-const isOvVis = (el) => !!(el && el.isConnected !== false && !el.hidden && ga(el, 'aria-hidden') !== 'true' && ga(el, 'data-state') !== 'closed' && !ha(el, 'data-ending-style') && el.style?.display !== 'none' && el.style?.visibility !== 'hidden' && !/(?:^|\s)(?:hidden|invisible|opacity-0|pointer-events-none)(?:\s|$)/.test(el.className || ''));
+const isOvVis = (el) => !!(isLive(el) && !el.hidden && ga(el, 'aria-hidden') !== 'true' && ga(el, 'data-state') !== 'closed' && !ha(el, 'data-ending-style') && el.style?.display !== 'none' && el.style?.visibility !== 'hidden' && !/(?:^|\s)(?:hidden|invisible|opacity-0|pointer-events-none)(?:\s|$)/.test(el.className || ''));
 const AMB_SEL = '[data-testid="subagent-node"],[data-testid="running-row"],[data-testid="background-task-row"],[data-testid="step-plan"],[data-testid="overview-panel"],[data-ag-cs-overview-shell="1"]';
-const isBorealisTheme = () => { const id = ga(doc?.documentElement, 'data-ag-theme-id'); return !!(id && id !== 'classic'); };
-function syncAmb(force = false, scanScopes = null) {
+const isBorealisTheme = () => { const hb = hostBr(); return hb?.isExternalTheme ? hb.isExternalTheme(doc) : !!(ga(dE(), 'data-ag-theme-id') && ga(dE(), 'data-ag-theme-id') !== 'classic'); };
+let hadAmbMarks = true, hadRemIcons = true;
+function syncAmb(force = false, scanScopes = null, isO = false, inc = false, addSc = null) {
 if (isDead() || !doc?.querySelectorAll) return;
 if (isBorealisTheme()) {
 ambT = clrT(ambT);
-getCachedFiberSubagents(doc, force);
+if (!hadAmbMarks && !activeOvRun.size) return;
+hadAmbMarks = false;
 const RA = ['data-ag-sub-running', 'data-ag-sp-running', 'data-ag-sub-sec-running', 'data-ag-overview-running'];
 if (activeOvRun.size || qs(doc, RA.map((a) => `[${a}]`).join())) {
 mut(() => { for (const a of RA) qa(doc, `[${a}]`).forEach((el) => clrA(el, a)); activeOvRun.clear(); });
 }
 return;
 }
+hadAmbMarks = true;
 const now = getNow(), wMs = getDomBus()?.isStreaming?.() ? 250 : 120;
-if (!force && now - lastAmbAt < wMs) {
-if (!ambT) { ambT = setTimeout(() => { ndT.delete(ambT); ambT = 0; syncAmb(true); }, Math.max(16, wMs - (now - lastAmbAt))); ndT.add(ambT); }
+const byO = isO && (!lAO || now - lAO >= wMs);
+if (!force && !byO && now - lastAmbAt < wMs) {
+if (!ambT) { ambT = setTimeout(() => { ndT.delete(ambT); ambT = 0; syncAmb(true); }, mX(16, wMs - (now - lastAmbAt))); ndT.add(ambT); }
 return;
 }
-ambT = clrT(ambT); lastAmbAt = now;
-const SP = '[data-testid="status-loading-spinner"], [data-testid="status-task-running"]', scoped = !force && scanScopes?.length > 0;
-const matched = scoped ? collectScoped(scanScopes, AMB_SEL) : qa(doc, AMB_SEL);
+ambT = clrT(ambT); lastAmbAt = now; if (isO) lAO = now;
+const SP = '[data-testid="status-loading-spinner"], [data-testid="status-task-running"]', scoped = !force && !isO && (inc || scanScopes?.length > 0);
+const matched = inc && !force && !isO ? (cAm = scAdd(cAm, addSc, AMB_SEL)) : scoped ? collectScoped(scanScopes, AMB_SEL) : (cAm = af(qa(doc, AMB_SEL)));
 if (!matched.length && !activeOvRun.size) return;
 const rows = [], sps = [], ovPanels = [], ovShells = [];
 for (const el of matched) {
@@ -1153,12 +1179,12 @@ for (const ovPanel of ovPanels) {
 const ovShell = cl(ovPanel, '[data-ag-cs-overview-shell="1"]') || ovPanel.parentElement || null;
 const vis = isOvVis(ovPanel) && (!ovShell || isOvVis(ovShell));
 const ovCv = vis ? cl(ovPanel, S_CV) : null;
-const localRun = vis && (ovCv ? Boolean(qs(qs(ovCv, '[data-testid="running-items-panel"].grid-rows-\\[1fr\\]'), SP)) : getAnyInRun());
-let ovRun = vis && (localRun || Boolean(qs(ovPanel, SP)));
+const localRun = vis && (ovCv ? !!qs(qs(ovCv, '[data-testid="running-items-panel"].grid-rows-\\[1fr\\]'), SP) : getAnyInRun());
+let ovRun = vis && (localRun || !!qs(ovPanel, SP));
 for (const sec of qa(ovPanel, '.p-1')) {
 const hb = qs(sec, 'button');
 if (!hb) continue;
-const secRun = vis && (Boolean(qs(sec, SP)) || hasActiveFiberSubagents(sec));
+const secRun = vis && (!!qs(sec, SP) || hasActiveFiberSubagents(sec));
 togA(hb, 'data-ag-sub-sec-running', secRun);
 if (secRun) ovRun = true;
 }
@@ -1180,10 +1206,10 @@ sgR = cAF(sgR);
 if (typeof sgC === 'function') { try { sgC(); } catch {} sgC = null; }
 }
 const isRmNow = () => {
-if ((getConfig() || {}).motionLevel === 'off' || ga(doc?.documentElement, 'data-ag-cs-motion') === 'off') return true;
-if (typeof win?.__agPrismReducedMotion === 'function') return Boolean(win.__agPrismReducedMotion(doc, win));
-if (ga(doc?.documentElement, 'data-ag-cs-ignore-rm') === '1') return false;
-return Boolean(win?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+if ((getConfig() || {}).motionLevel === 'off' || ga(dE(), 'data-ag-cs-motion') === 'off') return true;
+if (isFn(win?.__agPrismReducedMotion)) return !!win.__agPrismReducedMotion(doc, win);
+if (ga(dE(), 'data-ag-cs-ignore-rm') === '1') return false;
+return !!win?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
 };
 function findLocVp(btnEl) {
 for (let cur = btnEl?.parentElement; cur && cur !== doc.body && cur !== doc.documentElement; cur = cur.parentElement) {
@@ -1202,12 +1228,12 @@ const TOP_BTN_RE = /(?:scroll\s*to\s*top|back\s*to\s*top|\u9876\u90e8|\u9802\u90
 function isScrollTopBtn(el) {
 if (!el) return false;
 const cls = typeof el.className === 'string' ? el.className : String(ga(el, 'class') || '');
-if (el.classList?.contains?.('bottom-4') || /\bbottom-\d+\b/.test(cls)) return false;
-if (el.classList?.contains?.('top-4') || /\btop-\d+\b/.test(cls)) return true;
+if (hc(el, 'bottom-4') || /\bbottom-\d+\b/.test(cls)) return false;
+if (hc(el, 'top-4') || /\btop-\d+\b/.test(cls)) return true;
 const meta = `${ga(el, 'aria-label') || ''} ${ga(el, 'title') || ''} ${ga(el, 'data-testid') || ''}`;
 if (TOP_BTN_RE.test(meta) || (el.style?.top && !el.style?.bottom)) return true;
 const pd = ga(qs(el, 'path'), 'd') || '';
-return Boolean(pd && pd.includes('L480-780') && !pd.includes('L480-180'));
+return !!(pd && pd.includes('L480-780') && !pd.includes('L480-180'));
 }
 function runFastScrollToBottom(btnEl) {
 if (isDead() || !doc || !win || isScrollTopBtn(btnEl)) return false;
@@ -1215,11 +1241,11 @@ if ((getConfig() || {}).scrollBottomMotion === 'instant' || isRmNow()) return fa
 const vp = findLocVp(btnEl);
 if (!vp) return false;
 if (qs(vp, '[data-testid="detached-window-spacer"]')) { cGlide(); return false; }
-const maxS = Math.max(0, (vp.scrollHeight || 0) - (vp.clientHeight || 0)), start = vp.scrollTop || 0, dist = maxS - start;
+const maxS = mX(0, (vp.scrollHeight || 0) - (vp.clientHeight || 0)), start = vp.scrollTop || 0, dist = maxS - start;
 if (dist <= 24 || !win.requestAnimationFrame) { vp.scrollTop = maxS; return true; }
 cGlide();
-const dur = Math.max(340, Math.min(540, Math.round(250 + Math.sqrt(dist) * 6.5)));
-const nowFn = typeof win.performance?.now === 'function' ? () => win.performance.now() : getNow, t0 = nowFn();
+const dur = mX(340, mN(540, Math.round(250 + Math.sqrt(dist) * 6.5)));
+const nowFn = isFn(win.performance?.now) ? () => win.performance.now() : getNow, t0 = nowFn();
 sa(btnEl, 'data-ag-scrolling', '1');
 const stop = () => cGlide(), evs = ['wheel', 'pointerdown', 'touchstart'];
 for (const ev of evs) vp.addEventListener?.(ev, stop, { passive: true, once: true });
@@ -1228,7 +1254,7 @@ sgC = () => { ra(btnEl, 'data-ag-scrolling'); for (const ev of evs) vp.removeEve
 stats.scrollGlideCount++;
 const step = () => {
 if (isDead()) return cGlide();
-const t = Math.min(1, (nowFn() - t0) / dur), tgt = Math.max(0, (vp.scrollHeight || 0) - (vp.clientHeight || 0));
+const t = mN(1, (nowFn() - t0) / dur), tgt = mX(0, (vp.scrollHeight || 0) - (vp.clientHeight || 0));
 vp.scrollTop = t < 1 ? start + (tgt - start) * (1 - Math.pow(1 - t, 3.6)) : tgt;
 if (t < 1) sgR = win.requestAnimationFrame(step); else cGlide();
 };
@@ -1237,11 +1263,11 @@ return true;
 }
 /* @host-compat host-selectors.cjs#autoscrollViewport (heal runaway AutoScroll min-height void) */
 function staleQ(vp, h = -1) {
-if (isDead() || !vp || vp.isConnected === false || sgR) return null;
+if (isDead() || !isLive(vp) || sgR) return null;
 const q = findScrollFloorBox(vp), n = q?.firstElementChild, r = q?.style?.minHeight;
-if (!n || n.isConnected === false || !r || !r.endsWith('px')) return null;
+if (!isLive(n) || !r || !r.endsWith('px')) return null;
 const m = parseFloat(r), v = vp.clientHeight || 0, ih = h > 0 ? h : (n.offsetHeight || 0);
-if (!(isFinite(m) && m > 0 && v > 0 && ih > 0 && m - ih >= Math.min(120, Math.round(v * 0.25)))) return null;
+if (!(isFinite(m) && m > 0 && v > 0 && ih > 0 && m - ih >= mN(120, Math.round(v * 0.25)))) return null;
 const st = vp.scrollTop || 0, sh = vp.scrollHeight || 0;
 return sh - v - st > 120 && ih < st + v ? null : q;
 }
@@ -1252,11 +1278,12 @@ mut(() => { q.style.minHeight = ''; });
 stats.healedScrollFloors++;
 return true;
 }
-function syncFloor() {
-if (isDead() || !doc) return;
+function readFloor(addSc = null, inc = false, activeConv = null) {
+if (isDead() || !doc) return null;
 pruneUnsubs(flUns, false, bFloors);
-const vps = qa(doc, S_VP);
-if (!vps.length) return;
+const vps = inc ? (cVp = scAdd(cVp, addSc, S_VP)) : (cVp = af(qa(doc, S_VP)));
+if (inc && !vps.length && activeConv) { const v = qs(activeConv, S_VP); if (v) vps.push(v); }
+if (!vps.length) return null;
 const bus = getDomBus(), clr = [];
 const watch = (el, vp, isIn) => {
 if (bFloors.has(el)) return;
@@ -1268,11 +1295,11 @@ flUns.push({ el, unsub: () => { try { off ? off() : iframeRo?.unobserve?.(el); }
 };
 for (const vp of vps) {
 const q = findScrollFloorBox(vp), n = q?.firstElementChild;
-if (!q || !n || n.isConnected === false) continue;
+if (!q || !isLive(n)) continue;
 if (staleQ(vp)) clr.push(q);
 watch(n, vp, 1); watch(q, vp, 0);
 }
-if (clr.length) { mut(() => { for (const q of clr) q.style.minHeight = ''; }); stats.healedScrollFloors += clr.length; }
+return clr.length ? clr : null;
 }
 const CS_STALE = 45000;
 let crT = 0, crAt = 0, cCtx = null;
@@ -1313,15 +1340,15 @@ if (!s?.cloud || !s.notFullyIdle || s.archived || s.killed) continue;
 run = 1;
 const m = sumMs(s.lastModifiedTime) || sumMs(s.updatedAt), age = m > 0 ? now - m : CS_STALE;
 if (age >= CS_STALE) { stale = 1; break; }
-wait = Math.min(wait, Math.max(1000, CS_STALE - age));
+wait = mN(wait, mX(1000, CS_STALE - age));
 }
 if (!run) { crT = cTO(crT); return; }
 if (stale) {
 const cl = crAt > 0 ? CS_STALE - (now - crAt) : 0;
 if (cl <= 0) { crT = cTO(crT); crAt = now; try { ctx.retry(); stats.cloudRetryCount = (stats.cloudRetryCount || 0) + 1; } catch {} return; }
-wait = Math.min(wait, Math.max(1000, cl));
+wait = mN(wait, mX(1000, cl));
 }
-if (!crT && isFinite(wait)) { crT = setTimeout(() => { crT = 0; syncCloudSummaryStallGuard(); }, Math.min(wait, CS_STALE)); crT?.unref?.(); }
+if (!crT && isFinite(wait)) { crT = setTimeout(() => { crT = 0; syncCloudSummaryStallGuard(); }, mN(wait, CS_STALE)); crT?.unref?.(); }
 }
 const clrRemIcons = () => doc?.querySelectorAll && mut(() => {
 qa(doc, '[data-ag-remote-dual-svg]').forEach((n) => n.remove());
@@ -1331,7 +1358,7 @@ qa(doc, '[data-ag-remote-icon-state]').forEach((n) => ra(n, 'data-ag-remote-icon
 function syncNativeRemoteProjectIcons() {
 if (isDead() || !doc?.querySelectorAll) return;
 const ext = isBorealisTheme();
-if (ext) clrRemIcons();
+if (ext) { if (hadRemIcons) { hadRemIcons = false; clrRemIcons(); } } else hadRemIcons = true;
 const hs = qa(doc, '[data-testid="project-header"][data-project-icon="cloud"],[data-testid="project-header"][data-project-icon="remote_control"]');
 if (!hs.length) return;
 mut(() => {
@@ -1344,7 +1371,7 @@ const sl = qs(h, '[data-testid="project-header-icon"]');
 if (!sl || ga(sl, 'data-ag-br-icon-swapped') === '1') continue;
 const op = ga(h, 'aria-expanded') === 'true', sg = `${k}:${op ? 'open' : 'closed'}`;
 if (ga(sl, 'data-ag-remote-icon-state') === sg && qs(sl, '[data-ag-remote-dual-svg]')) continue;
-for (const c of Array.from(sl.children || [])) { if (ha(c, 'data-ag-remote-dual-svg')) c.remove(); else if (tagU(c) === 'SVG' || ha(c, 'data-ag-remote-orig-hidden')) { sa(c, 'data-ag-remote-orig-hidden', '1'); if (c.style) c.style.display = 'none'; } }
+for (const c of af(sl.children || [])) { if (ha(c, 'data-ag-remote-dual-svg')) c.remove(); else if (tagU(c) === 'SVG' || ha(c, 'data-ag-remote-orig-hidden')) { sa(c, 'data-ag-remote-orig-hidden', '1'); if (c.style) c.style.display = 'none'; } }
 sl.appendChild(mkSvgIcon((k === 'remote_control' ? 'r' : 'c') + (op ? '1' : '0'), 15)); setA(sl, 'data-ag-remote-icon-state', sg);
 }
 });
@@ -1353,7 +1380,7 @@ function syncSidebarOverflowTools() {
 if (isDead() || !doc) return;
 const nav = qs(doc, '[data-testid="sidebar-navigation-items"]');
 if (!nav) return;
-const items = Array.from(nav.children || []).filter((ch) => isElementLike(ch) && !ch.classList?.contains('ag-cs-sb-more-wrap'));
+const items = af(nav.children || []).filter((ch) => isElementLike(ch) && !hc(ch, 'ag-cs-sb-more-wrap'));
 const cfg = getConfig() || {}, on = cfg.sidebarRestyle !== false && cfg.sidebarNavFold === 'on', ov = on ? items.slice(1) : [];
 const AH = 'data-ag-sb-more-hidden', AI = 'data-ag-sb-more-item';
 if (!on || !ov.length) {
@@ -1393,7 +1420,7 @@ for (let d = 0; d < 6 && cur && cur !== card; d++, cur = cur.parentElement) {
 if (qs(cur, Q_EXP)) return null;
 const tid = ga(cur, 'data-testid') || '';
 if (tagU(cur) === 'LI' || (tid.includes('queued-message') && tid !== 'queued-messages-card')) return cur;
-if (Array.from(cur.children || []).some((k) => isElementLike(k) && k !== btn && !k.contains?.(btn) && tagU(k) !== 'BUTTON')) return cur;
+if (af(cur.children || []).some((k) => isElementLike(k) && k !== btn && !k.contains?.(btn) && tagU(k) !== 'BUTTON')) return cur;
 }
 const fb = btn?.parentElement;
 return fb && fb !== card && !qs(fb, Q_EXP) ? fb : null;
@@ -1407,7 +1434,7 @@ const row = findQueuedMessageRow(btn, card);
 if (!row) return false;
 clrT(row._agQueuedActTimer);
 mut(() => setA(row, A_QA, '1'));
-const tid = setTimeout(() => { ndT.delete(tid); row._agQueuedActTimer = 0; if (!isDead() && row.isConnected !== false && ha(row, A_QA)) mut(() => ra(row, A_QA)); }, 220);
+const tid = setTimeout(() => { ndT.delete(tid); row._agQueuedActTimer = 0; if (!isDead() && isLive(row) && ha(row, A_QA)) mut(() => ra(row, A_QA)); }, 220);
 row._agQueuedActTimer = tid; ndT.add(tid); return true;
 }
 function clrOvT(secEl) {
@@ -1424,7 +1451,7 @@ function schOvClr(secEl, btn) {
 clrT(secEl._agOvOpenTimer);
 const tid = setTimeout(() => {
 ndT.delete(tid); secEl._agOvOpenTimer = 0;
-if (isDead() || secEl.isConnected === false || ga(secEl, A_OVC) === '1') return;
+if (isDead() || !isLive(secEl) || ga(secEl, A_OVC) === '1') return;
 mut(() => { for (const ch of secEl.children || []) if (ch && ch !== btn && ga(ch, 'data-ag-ov-sec-anim') === 'open') ra(ch, 'data-ag-ov-sec-anim'); });
 }, 165);
 secEl._agOvOpenTimer = tid; ndT.add(tid);
@@ -1433,7 +1460,7 @@ function hdlOvClick(ev) {
 const btn = cl(ev.target, 'button');
 if (!btn || ga(btn, 'data-testid') === 'overview-panel-customize-trigger' || ga(btn, 'aria-haspopup') === 'menu') return false;
 const secEl = btn.parentElement;
-if (!secEl?.classList?.contains?.('p-1') || secEl.firstElementChild !== btn || !cl(secEl, '[data-testid="overview-panel"]')) return false;
+if (!secEl || !hc(secEl, 'p-1') || secEl.firstElementChild !== btn || !cl(secEl, '[data-testid="overview-panel"]')) return false;
 if (secEl._agOvBypassClick) { secEl._agOvBypassClick = false; return true; }
 if (!shouldAnimateNonDiff()) {
 if (ga(secEl, A_OVC) === '1') { clrOvT(secEl); mut(() => ra(secEl, A_OVC)); setOvAnim(secEl, btn, null); }
@@ -1445,17 +1472,17 @@ if (ga(secEl, A_OVC) === '1') { mut(() => ra(secEl, A_OVC)); if (setOvAnim(secEl
 mut(() => sa(secEl, A_OVC, '1')); setOvAnim(secEl, btn, 'closing');
 const closeTid = setTimeout(() => {
 ndT.delete(closeTid); secEl._agOvCloseTimer = 0;
-if (isDead() || secEl.isConnected === false) return;
+if (isDead() || !isLive(secEl)) return;
 mut(() => clrA(secEl, A_OVC)); setOvAnim(secEl, btn, null); secEl._agOvBypassClick = true;
-try { if (btn.isConnected !== false) btn.click?.(); } finally { secEl._agOvBypassClick = false; }
+try { if (isLive(btn)) btn.click?.(); } finally { secEl._agOvBypassClick = false; }
 }, 130);
 secEl._agOvCloseTimer = closeTid; ndT.add(closeTid); return true;
 }
 clrOvT(secEl);
 const tryOpen = (allowRaf) => {
-if (isDead() || secEl.isConnected === false || ga(secEl, A_OVC) === '1') return;
+if (isDead() || !isLive(secEl) || ga(secEl, A_OVC) === '1') return;
 if ((secEl.children?.length || 0) > 1) { if (setOvAnim(secEl, btn, 'open')) schOvClr(secEl, btn); return; }
-if (allowRaf && typeof win?.requestAnimationFrame === 'function') {
+if (allowRaf && isFn(win?.requestAnimationFrame)) {
 const rid = win.requestAnimationFrame(() => { ovR.delete(rid); if (secEl._agOvOpenRaf === rid) secEl._agOvOpenRaf = 0; tryOpen(false); });
 secEl._agOvOpenRaf = rid; ovR.add(rid);
 }
@@ -1501,29 +1528,36 @@ if (win?.addEventListener) { win.addEventListener('click', onDocClickCapture, tr
 // ── Public Lifecycle API ───────────────────────────────────────────────
 function sync(flags = null) {
 if (isDead()) return;
-try { hostStyleIndex?.sync?.(); } catch {}
 const hasFlags = !!(flags && typeof flags === 'object');
 const isFull = !hasFlags || !!flags.f || (!flags.g && !flags.o && !flags.s && !flags.c && !flags.t && !flags.l && !flags.b && !flags.r);
 const curLang = String(getLang() || ''), langChanged = !!(lastSyncedLang && curLang !== lastSyncedLang);
 lastSyncedLang = curLang;
-const rawRoots = hasFlags && Array.isArray(flags.dirtyAddedRoots) ? flags.dirtyAddedRoots.filter((n) => n && n.isConnected !== false) : [];
-const activeConv = hasFlags && flags.activeConv && flags.activeConv.isConnected !== false ? flags.activeConv : null;
-const scanScopes = isFull || langChanged ? null : rawRoots.length ? rawRoots : activeConv ? [activeConv] : null;
-if (isFull || flags.c || flags.l || flags.r || flags.s) syncCascadeChange(true);
-if (isFull || flags.t || flags.r || flags.l) syncSidecar(false);
-if (isFull || flags.c || flags.l || flags.b || flags.r || flags.t || langChanged) { syncCodeBlocks(scanScopes, activeConv); syncNavRails(); syncFloor(); }
+const rawRoots = hasFlags && Array.isArray(flags.dirtyAddedRoots) ? flags.dirtyAddedRoots.filter(isLive) : [];
+const activeConv = hasFlags && isLive(flags.activeConv) ? flags.activeConv : null;
+const isSc = !isFull && !langChanged && !!(rawRoots.length || activeConv);
+const addSc = rawRoots.length ? rawRoots : null;
+const incG = isSc && !flags.r && !flags.t;
+const needClb = isFull || flags.c || flags.l || flags.b || flags.r || flags.t || langChanged;
+const flClr = needClb ? readFloor(addSc, incG, activeConv) : null;
+if (isFull || flags.r || addSc) cvC = null;
+try { hostStyleIndex?.sync?.(); } catch {}
+const scanScopes = isFull || langChanged ? null : addSc || (activeConv ? [activeConv] : null);
+if (isFull || flags.c || flags.l || flags.r || flags.s) syncCascadeChange(true, activeConv);
+if (isFull || flags.t || flags.r || flags.l) syncSidecar(false, addSc, incG);
+if (needClb) { syncCodeBlocks(scanScopes, activeConv, addSc, incG); syncNavRails(addSc, incG); }
 if (isBorealisTheme()) {
-if (activeOvRun.size || qs(doc, '[data-ag-sub-running],[data-ag-sp-running],[data-ag-sub-sec-running],[data-ag-overview-running]')) syncAmb(true);
-} else if (isFull || flags.o || flags.c || flags.l || flags.b || flags.r || flags.t || langChanged) {
-syncAmb(!!(isFull || flags.o), flags?.o ? null : scanScopes);
+if (hadAmbMarks || activeOvRun.size) syncAmb(true);
+} else if (needClb || flags.o) {
+syncAmb(isFull, flags?.o ? null : scanScopes, !!flags?.o, incG, addSc);
 }
 if (isFull || flags.s || flags.r || flags.t || langChanged) { syncSidebarOverflowTools(); syncNativeRemoteProjectIcons(); }
 if (isFull || flags.s || flags.r || flags.c) syncCloudSummaryStallGuard();
-if (isFull || flags.o || flags.c || flags.b || flags.r) syncPermissionsMenuState();
+if (isFull || flags.o || flags.c || flags.b || flags.r) syncPermissionsMenuState(addSc, isSc && !flags.o && !flags.r);
 if (isFull || flags.g || flags.o || flags.r) syncSettingsDialogChrome(doc, mut, setA);
-if (isFull || flags.c || flags.l || flags.b || flags.r || flags.t || langChanged) {
+if (needClb) {
 try { win?.__agPrismInlineDiff?.sync?.(getConfig(), { t: tFn, getLang, runGuardedMut: mut, setAttrIfChanged: setA, ...(scanScopes ? { scope: scanScopes } : {}) }); } catch {}
 }
+if (flClr?.length && !isDead()) { mut(() => { for (const q of flClr) q.style.minHeight = ''; }); stats.healedScrollFloors += flClr.length; }
 if (langChanged) { refCfLbl(); refOlLoc(); }
 }
 function destroy() {
@@ -1546,7 +1580,7 @@ ifSz = new WeakMap();
 try { iframeRo?.disconnect?.(); } catch {}
 iframeRo = null;
 pruneUnsubs(nrUns, true, bRails);
-olSig = ''; olActI = -1; olActB = null; olBtns.clear(); activeOvRun.clear(); lastOutModRes = lastOutModRail = null;
+olSig = ''; olActI = -1; olActB = null; olBtns.clear(); activeOvRun.clear(); lastOutModRes = lastOutModRail = null; hadAmbMarks = hadRemIcons = true;
 if (doc?.querySelectorAll) {
 mut(() => {
 qa(doc, '.ag-cs-code-fold-btn,.ag-cs-nav-outline-popover,.ag-cs-nav-outline-trigger,.ag-cs-sb-more-wrap').forEach((n) => n.remove());
@@ -1557,7 +1591,8 @@ qa(doc, `[${A_QA}]`).forEach((el) => { ra(el, A_QA); delete el._agQueuedActTimer
 qa(doc, `[${A_OVC}]`).forEach((el) => { ra(el, A_OVC); for (const k of '_agOvBypassClick,_agOvCloseTimer,_agOvOpenTimer,_agOvOpenRaf'.split(',')) delete el[k]; });
 });
 }
-olPop = olInp = olLst = olTit = olFold = sbBtn = actRail = cConv = thSmp = null;
+olPop = olInp = olLst = olTit = olFold = sbBtn = actRail = cConv = thSmp = cvC = cLr = cLc = null;
+cVp = []; cPm = []; cAm = []; hPr.clear(); lAO = 0;
 sidebarMoreExpanded = outlineOpen = false;
 lastCascadeId = cachedAttrKey = '';
 cachedFiberBridge = { activeCount: 0, activeRootIds: [], hasActive: false, updatedAt: 0 };

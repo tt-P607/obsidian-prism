@@ -313,7 +313,7 @@ test('1. #189/PR #193 JS 解耦：data-ag-cs-blur-p 仅在 performance/eco 挂�
 
   // 4) 源码静态校验：叶子 data-ag-cs-rz + teardown.cjs 清理全覆盖 + trackActivePaneFromTarget 前置 !chg 短路
   assert.ok(uiCode.includes("RZ_A = 'data-ag-cs-rz'"), 'ui-runtime 应改用叶子 data-ag-cs-rz');
-  assert.ok(uiCode.includes('if (!chg) return false;'), 'trackActivePaneFromTarget 应包含前置 !chg 短路');
+  assert.ok(uiCode.includes('if (!chg) return flushBlMap(bleedVps, null);'), 'trackActivePaneFromTarget 应包含前置 !chg 短路');
   const rmExpr = REMOVE_EXPRESSION;
   assert.ok(rmExpr.includes('data-ag-cs-blur-p'), 'teardown 必须清理 data-ag-cs-blur-p');
   assert.ok(rmExpr.includes('data-ag-cs-rz'), 'teardown 必须清理 data-ag-cs-rz');
@@ -352,6 +352,11 @@ test('2. MRI Top 5 & Top 1 (host-workbench-enhancer): data-ag-overview-running �
   dot.setAttribute('data-testid', 'conversation-navigator-turn');
   dot.setAttribute('data-base-ui-tooltip-trigger', '');
   rail.appendChild(dot);
+  for (let i = 2; i <= 4; i++) {
+    const d = doc.createElement('button');
+    d.setAttribute('data-testid', 'conversation-navigator-turn');
+    rail.appendChild(d);
+  }
   conv.appendChild(rail);
   doc.body.appendChild(conv);
 
@@ -716,8 +721,8 @@ test('5. PR #180/#188/#192 dom-bus 惰性 pruneOffUnsubs / 单定时器节流 & 
   assert.ok(styleCss.includes(':is(.agy-overlay:not([data-hover-card-popup]),div[role="dialog"]){animation:ag-cs-subtle-in'), 'subtle 档应保留浮层平滑入场动效');
   const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
   assert.ok(uiSrc.includes('cfg.sidebarRestyle !== false && (flags.f || flags.s || flags.r) ? sc.measureSidebarSelectionSnapshot() : null'), 'sidebarRestyle 关闭时应门控 measureSidebarSelectionSnapshot');
-  assert.ok(uiSrc.includes('const cp = isFullSync || flags.c ? measureCrabClearanceAll(sw) : null;'), 'mc 不应触发多余 measureCrabClearanceAll');
-  assert.ok(uiSrc.includes('if (f || c) syncComposers(measured, deferHeavyConvWork);'), 'modelOverlayChanged 不应触发多余 syncComposers');
+  assert.ok(uiSrc.includes('cp = isFullSync || flags.c ? measureCrabClearanceAll(sw) : null;'), 'mc 不应触发多余 measureCrabClearanceAll');
+  assert.ok(uiSrc.includes('if (f || c) syncComposers(measured, dhw);'), 'modelOverlayChanged 不应触发多余 syncComposers');
 });
 
 test('Surgery 3: ui-runtime narrows [role="dialog"] Ch9 trigger to Host Settings dialogs and defers route-jump heavy scans via domBus.scheduleTask', () => {
@@ -784,7 +789,7 @@ test('Surgery 3: ui-runtime narrows [role="dialog"] Ch9 trigger to Host Settings
         const walk = (n) => {
           for (const ch of n.children || []) {
             if (sel === '[role="dialog"]' && ch.getAttribute?.('role') === 'dialog') out.push(ch);
-            else if (sel === 'h2' && ch.tagName === 'H2') out.push(ch);
+            else if (/(?:^|,)h2(?:$|,)/.test(sel) && ch.tagName === 'H2') out.push(ch);
             else if (sel.includes('[data-prism-anchor="appearance"]') && ch.getAttribute?.('data-prism-anchor') === 'appearance') out.push(ch);
             else if (sel.includes('conversation-view') && ch.getAttribute?.('data-testid') === 'conversation-view') out.push(ch);
             else if (sel.includes('.agy-home') && ch.classList?.contains?.('agy-home')) out.push(ch);

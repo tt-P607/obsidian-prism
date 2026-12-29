@@ -378,3 +378,95 @@ export async function handleCustomCssSettingAction(rpc, action, deps = null) {
   }
   return null;
 }
+
+const readFileMtimeSafe = (filePath) => {
+  try { return fs.statSync(filePath).mtimeMs || 0; } catch { return 0; }
+};
+
+function readCustomCssWatchSig(dirPath) {
+  try {
+    const meta = readCustomCssMetadata(dirPath);
+    const mt = meta.filePath ? readFileMtimeSafe(meta.filePath) : 0;
+    return `${meta.status || 'missing'}|${meta.rawBytes || 0}|${mt}|${meta.sha256 || ''}`;
+  } catch {
+    return 'missing|0|0|';
+  }
+}
+
+export function createConfigDirWatchHandler({
+  watchTargetDir,
+  configPath,
+  aiWatchFiles,
+  ch,
+  getCdp,
+  isRunning,
+  scheduleAiReload,
+  debounceMs = 120,
+}) {
+  const configBaseLower = path.basename(configPath).toLowerCase();
+  let lastConfigMtimeMs = readFileMtimeSafe(configPath);
+  let lastCustomCssSig = readCustomCssWatchSig(watchTargetDir);
+  const lastAiMtimes = new Map();
+  for (const name of aiWatchFiles) {
+    lastAiMtimes.set(name, readFileMtimeSafe(path.join(watchTargetDir, name)));
+  }
+  let cssTimer = null;
+  const clearCssTimer = () => {
+    if (cssTimer) { clearTimeout(cssTimer); cssTimer = null; }
+  };
+  const scheduleCustomCssReload = () => {
+    if (!isRunning()) return;
+    clearCssTimer();
+    cssTimer = setTimeout(() => {
+      cssTimer = null;
+      if (!isRunning()) return;
+      const cfg = getCdp?.()?.readConfig?.() || {};
+      if (cfg.customCss !== 'on' && cfg.customCss !== true) return;
+      void ch?.refreshCustomAssetsChannel?.({ forceEval: true })?.catch?.(() => {});
+    }, debounceMs);
+    cssTimer?.unref?.();
+  };
+  const checkCustomCssChanged = () => {
+    const nextSig = readCustomCssWatchSig(watchTargetDir);
+    if (nextSig === lastCustomCssSig) return false;
+    lastCustomCssSig = nextSig;
+    scheduleCustomCssReload();
+    return true;
+  };
+  const checkAiFilesChanged = () => {
+    let changed = false;
+    for (const name of aiWatchFiles) {
+      const mt = readFileMtimeSafe(path.join(watchTargetDir, name));
+      if (mt !== lastAiMtimes.get(name)) {
+        lastAiMtimes.set(name, mt);
+        changed = true;
+      }
+    }
+    return changed;
+  };
+  return {
+    handleNonDev(baseLower) {
+      if (baseLower && aiWatchFiles.has(baseLower)) {
+        lastAiMtimes.set(baseLower, readFileMtimeSafe(path.join(watchTargetDir, baseLower)));
+        scheduleAiReload();
+        return false;
+      }
+      if (baseLower === CUSTOM_CSS_FILENAME) {
+        checkCustomCssChanged();
+        return false;
+      }
+      if (!baseLower) {
+        if (checkAiFilesChanged()) scheduleAiReload();
+        checkCustomCssChanged();
+        const nextMtime = readFileMtimeSafe(configPath);
+        if (nextMtime === lastConfigMtimeMs && ch.isWatchedConfigUnchangedPeek(configPath)) return false;
+        lastConfigMtimeMs = nextMtime;
+        return !ch.isWatchedConfigUnchangedPeek(configPath);
+      }
+      if (baseLower !== configBaseLower) return false;
+      lastConfigMtimeMs = readFileMtimeSafe(configPath);
+      return !ch.isWatchedConfigUnchangedPeek(configPath);
+    },
+    dispose: clearCssTimer,
+  };
+}

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
-import { OmniServer, OMNI_BINDING } from '../../vendor/omni-viewer/omni-server.mjs';
+import { OmniServer } from '../../vendor/omni-viewer/omni-server.mjs';
 import { copyUpdatedRuntimeFromRepo } from '../platform/repo-sync.cjs';
 import {
   DEFAULT_ROOT_DIR,
@@ -12,6 +12,7 @@ import {
   THOUGHT_BINDING,
   USAGE_BINDING,
   INLINE_DIFF_BINDING,
+  OMNI_BINDING,
   SIDEBAR_BINDING,
   WALLPAPER_BINDING,
   SUGGESTER_BINDING,

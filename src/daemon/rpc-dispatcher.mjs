@@ -1,27 +1,18 @@
 // Binding RPC table dispatcher & main-frame host context guard (Tier 2)
 import { createRequire } from 'node:module';
-import { OMNI_BINDING } from '../../vendor/omni-viewer/omni-server.mjs';
 import { sanitizeSecretText } from '../../sidecars/daemon/redact.mjs';
 import {
-  METRICS_BINDING, REPO_BINDING, THOUGHT_BINDING, USAGE_BINDING, INLINE_DIFF_BINDING,
+  METRICS_BINDING, REPO_BINDING, THOUGHT_BINDING, USAGE_BINDING, INLINE_DIFF_BINDING, OMNI_BINDING,
   SIDEBAR_BINDING, WALLPAPER_BINDING, SUGGESTER_BINDING, PROMPT_ENHANCER_BINDING, COMPOSER_DRAFTS_BINDING, PARTITIONS_BINDING, PRISM_DOCK_BINDING, CODEX_MEDIA_BINDING, VISUAL_CAPTURE_BINDING,
   WALLPAPER_MAX_PAYLOAD_BYTES, WALLPAPER_ALLOWED_ACTIONS, SUGGESTER_MAX_PAYLOAD_BYTES, SUGGESTER_ALLOWED_ACTIONS,
   THEME_ASSET_BINDING, MEDIA_ORIGIN_BINDING,
 } from './constants.mjs';
 import { serializeJsonForEval, formatJsonArgForEval } from './fs-atomic.mjs';
 import { isAutomatedTestRuntime } from './pid-lock.mjs';
-import { handleInlineDiffRpcBinding } from './inline-diff-rpc.mjs';
 import { deliverPeriodicPickerFullToEntry } from './channel-sync-engine.mjs';
 import { buildMetricsBindingReply } from './metrics-delta.mjs';
-import { handleProjectPartitionsBinding } from './project-partitions-rpc.mjs';
-import { handlePromptEnhancerBinding } from './prompt-enhancer-rpc.mjs';
-import { handleComposerDraftsBinding } from './composer-drafts-rpc.mjs';
-import { handleCodexMediaBinding } from './codex-media-rpc.mjs';
-import { handleVisualCaptureRpcBinding } from './visual-capture-rpc.mjs';
-import { handleThemeAssetRpcBinding } from './theme-asset-rpc.mjs';
 import { createPrismDockDispatcher } from './rpc-dock-dispatch.mjs';
-import { handlePrismDockBinding, REFRESH_DOCK_AI, refreshLlmCacheFromLegacy } from './prism-dock-rpc.mjs';
-import { handleMediaOriginBinding } from './media-origin-rpc.mjs';
+import { REFRESH_DOCK_AI, refreshLlmCacheFromLegacy } from './prism-dock-legacy-sync.mjs';
 
 const require = createRequire(import.meta.url);
 const { applyLegacyMascotTogglePatch } = require('../config/schema.cjs');
@@ -322,13 +313,16 @@ async function handleUsageBinding(rpc, entry, payload, executionContextId) {
   const tel = rpc.telemetrySubsystem;
   const cfg = rpc.getCdp?.()?.readConfig?.() || {};
   let result = { ok: true, disabled: true, usage: null };
-  if (cfg.telemetryModule !== 'off' && cfg.telemetryModule !== false && !tel.isDisabled?.(cfg)) {
+  const telOff = cfg.telemetryModule === 'off' || cfg.telemetryModule === false || Boolean(tel.isDisabled?.(cfg));
+  const homeOk = (cfg.homeLayout || cfg.homeMode || 'studio') === 'studio' || (typeof cfg.themeId === 'string' && cfg.themeId !== '' && cfg.themeId !== 'classic');
+  const action = parsed.action || 'fetch-batch';
+  if (!telOff || (homeOk && (action === 'list-summaries' || action === 'fetch-batch'))) {
     tel.beginActivity();
     try {
       const scopeKey = typeof parsed.scopeKey === 'string' ? parsed.scopeKey.trim() : '';
-      const action = parsed.action || 'fetch-batch';
       result = await tel.fetchUsageRollupBatch(parsed.items, {
         action, includeSummaries: Boolean(parsed.includeSummaries), entry,
+        ...(telOff ? { localHistoryOnly: true } : {}),
         ...(action !== 'list-summaries' ? { cachedOnly: parsed.allowRemoteFetch !== true } : {}),
         ...(scopeKey ? { scopeKey } : {}),
       });
@@ -343,8 +337,41 @@ async function handleUsageBinding(rpc, entry, payload, executionContextId) {
   }
 }
 
-const handleInlineDiffBinding = (rpc, entry, payload, executionContextId) =>
-  handleInlineDiffRpcBinding(rpc, entry, payload, executionContextId, PARTITIONS_RPC_HELPERS);
+function createLazyBindingHandler(loader, exportName, extraArgs = []) {
+  let cachedFn = null;
+  let loadingPromise = null;
+  const load = () => {
+    if (cachedFn) return Promise.resolve(cachedFn);
+    if (!loadingPromise) {
+      loadingPromise = loader()
+        .then((mod) => {
+          const fn = mod?.[exportName];
+          if (typeof fn !== 'function') throw new Error(`Missing lazy RPC export: ${exportName}`);
+          cachedFn = fn;
+          return fn;
+        })
+        .catch((err) => {
+          loadingPromise = null;
+          throw err;
+        });
+    }
+    return loadingPromise;
+  };
+  return async (rpc, entry, payload, executionContextId) => {
+    let fn;
+    try {
+      fn = await load();
+    } catch (err) {
+      const msg = sanitizeSecretText(err?.message || 'rpc_handler_load_failed');
+      rpc?.channelOrchestrator?.log?.(`[!] lazy RPC load failed (${exportName}): ${msg}`);
+      return { ok: false, error: msg };
+    }
+    return fn(rpc, entry, payload, executionContextId, ...extraArgs);
+  };
+}
+
+const PARTITIONS_RPC_HELPERS = Object.freeze({ isTrustedHostContext, resolveTrustedBroadcastContextId, sendFireAndForgetEval });
+const handleInlineDiffBinding = createLazyBindingHandler(() => import('./inline-diff-rpc.mjs'), 'handleInlineDiffRpcBinding', [PARTITIONS_RPC_HELPERS]);
 
 async function handleOmniBinding(rpc, entry, payload, executionContextId) {
   if (typeof payload !== 'string' || payload.length > 65536) return;
@@ -365,7 +392,7 @@ async function handleOmniBinding(rpc, entry, payload, executionContextId) {
   } else {
     try {
       const srv = await rpc.channelOrchestrator.ensureOmniServer();
-      result = await srv.handleRpcAction(action, mergedParams);
+      result = await srv.handleRpcAction(action, mergedParams, { entry });
     } catch (err) {
       result = { ok: false, error: sanitizeSecretText(err?.message || err) };
     }
@@ -535,15 +562,15 @@ async function handleSuggesterBinding(rpc, entry, payload, executionContextId) {
   return result;
 }
 
-const PARTITIONS_RPC_HELPERS = Object.freeze({ isTrustedHostContext, resolveTrustedBroadcastContextId, sendFireAndForgetEval });
-const dispatchProjectPartitionsBinding = (rpc, entry, payload, ctxId) => handleProjectPartitionsBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
-const dispatchPromptEnhancerBinding = (rpc, entry, payload, ctxId) => handlePromptEnhancerBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
-const dispatchComposerDraftsBinding = (rpc, entry, payload, ctxId) => handleComposerDraftsBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
-const dispatchCodexMediaBinding = (rpc, entry, payload, ctxId) => handleCodexMediaBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
-const dispatchVisualCaptureBinding = (rpc, entry, payload, ctxId) => handleVisualCaptureRpcBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
-const dispatchThemeAssetBinding = (rpc, entry, payload, ctxId) => handleThemeAssetRpcBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
-const dispatchPrismDockBinding = createPrismDockDispatcher(handlePrismDockBinding, PARTITIONS_RPC_HELPERS);
-const dispatchMediaOriginBinding = (rpc, entry, payload, ctxId) => handleMediaOriginBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
+const dispatchProjectPartitionsBinding = createLazyBindingHandler(() => import('./project-partitions-rpc.mjs'), 'handleProjectPartitionsBinding', [PARTITIONS_RPC_HELPERS]);
+const dispatchPromptEnhancerBinding = createLazyBindingHandler(() => import('./prompt-enhancer-rpc.mjs'), 'handlePromptEnhancerBinding', [PARTITIONS_RPC_HELPERS]);
+const dispatchComposerDraftsBinding = createLazyBindingHandler(() => import('./composer-drafts-rpc.mjs'), 'handleComposerDraftsBinding', [PARTITIONS_RPC_HELPERS]);
+const dispatchCodexMediaBinding = createLazyBindingHandler(() => import('./codex-media-rpc.mjs'), 'handleCodexMediaBinding', [PARTITIONS_RPC_HELPERS]);
+const dispatchVisualCaptureBinding = createLazyBindingHandler(() => import('./visual-capture-rpc.mjs'), 'handleVisualCaptureRpcBinding', [PARTITIONS_RPC_HELPERS]);
+const dispatchThemeAssetBinding = createLazyBindingHandler(() => import('./theme-asset-rpc.mjs'), 'handleThemeAssetRpcBinding', [PARTITIONS_RPC_HELPERS]);
+const lazyPrismDockBinding = createLazyBindingHandler(() => import('./prism-dock-rpc.mjs'), 'handlePrismDockBinding', [PARTITIONS_RPC_HELPERS]);
+const dispatchPrismDockBinding = createPrismDockDispatcher(lazyPrismDockBinding, PARTITIONS_RPC_HELPERS);
+const dispatchMediaOriginBinding = createLazyBindingHandler(() => import('./media-origin-rpc.mjs'), 'handleMediaOriginBinding', [PARTITIONS_RPC_HELPERS]);
 
 const STATIC_BINDING_TABLE = Object.freeze({
   [REPO_BINDING]: handleRepoBinding, [METRICS_BINDING]: handleMetricsBinding, [THOUGHT_BINDING]: handleThoughtBinding,

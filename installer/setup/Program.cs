@@ -707,14 +707,8 @@ namespace AgyClaudeStyle.Installer
             };
             if (!string.IsNullOrEmpty(hostCfgDir) && Directory.Exists(hostCfgDir) && !IsReparsePoint(hostCfgDir))
             {
-                string[] exactFiles = new string[] {
-                    "obsidian-prism-config.backup.json", "obsidian-prism-thought.json", "obsidian-prism-thought-cache.json",
-                    "obsidian-prism-usage-rollup-cache.json", "obsidian-prism-storage-guard-state.json",
-                    "obsidian-prism-sidebar.json", "obsidian-prism-sidebar.json.lock", "obsidian-prism-wallpaper.json",
-                    "obsidian-prism-suggester.json", "llm-profiles.json", "project-partitions.json",
-                    "obsidian-prism-proxy.json", "obsidian-prism-network-proxy.json", "obsidian-prism-we-props.json",
-                };
-                foreach (string f in exactFiles) SafeDeleteFileNoReparsePoint(Path.Combine(hostCfgDir, f));
+                // SSOT: GeneratedSsot.PurgeDataFiles (generated from src/platform/install-manifest.cjs; includes obsidian-prism-thought.json, obsidian-prism-storage-guard-state.json, obsidian-prism-drafts.json, obsidian-prism-mascot-bond.json)
+                foreach (string f in GeneratedSsot.PurgeDataFiles) SafeDeleteFileNoReparsePoint(Path.Combine(hostCfgDir, f));
                 try { foreach (string f in Directory.GetFiles(hostCfgDir, "obsidian-prism-sidebar.json.v1*.bak")) SafeDeleteFileNoReparsePoint(f); } catch { }
 
                 string sidecarPluginDir = !string.IsNullOrEmpty(geminiRoot) ? Path.Combine(geminiRoot, "antigravity", "sidecar_data", "obsidian-prism") : null;
@@ -762,6 +756,7 @@ namespace AgyClaudeStyle.Installer
                     {
                         AssertNoReparsePointChain(overrideParent, usageCacheStopRoot);
                         SafeDeleteFileNoReparsePoint(overrideFile);
+                        SafeDeleteFileNoReparsePoint(overrideFile + ".wal.jsonl");
                     }
                 }
                 catch { }
@@ -1415,7 +1410,7 @@ namespace AgyClaudeStyle.Installer
                     ),
                     RegistryValueKind.String
                 );
-                key.SetValue("DisplayVersion", version ?? "1.1.3", RegistryValueKind.String);
+                key.SetValue("DisplayVersion", version ?? "1.1.7-beta.2", RegistryValueKind.String);
                 key.SetValue("Publisher", "Obsidian Prism Contributors", RegistryValueKind.String);
                 key.SetValue("InstallLocation", installDir, RegistryValueKind.String);
                 key.SetValue("DisplayIcon", exePath + ",0", RegistryValueKind.String);

@@ -1,4 +1,4 @@
-// Obsidian Prism — 3D Periodic Picker 9-Locale Detail Dictionary (UMD, sliceable per target locale)
+// Obsidian Prism — 3D Periodic Picker 12-Locale Detail Dictionary (UMD, sliceable per target locale)
 (function (root, factory) {
   var api = factory();
   if (typeof module === 'object' && module && typeof module.exports === 'object') module.exports = api;
@@ -9,7 +9,7 @@
   'use strict';
 
   var GRP_K = ['nonmetal', 'noble', 'alkali', 'alkaline', 'metalloid', 'halogen', 'post-transition', 'transition', 'lanthanoid', 'actinoid'];
-  var EFF_K = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+  var EFF_K = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'ultra', 'max'];
   var AUX_K = ['orchestrator', 'flash', 'claude-opus', 'claude-sonnet', 'gpt-oss', 'blind'];
   var EL_K = ['1', '2', '6', '10', '18', 'fallback'];
 
@@ -42,7 +42,7 @@
   var PACKS = {
     'zh-CN': mkLocale(
       ['活泼非金属', '稀有气体', '碱金属', '碱土金属', '类金属', '卤素', '后过渡金属', '过渡金属', '镧系稀土', '锕系元素'],
-      '关闭|极低|低思考|中思考|高思考|超高|极高',
+      '无|极低|低|中|高|极高|极致|最大',
       [
         '第 1 族非金属 · 轻量高吞吐并发推理',
         '第 18 族稀有气体 · 501.6nm 翡翠青碧高速执行核',
@@ -71,7 +71,7 @@
     ),
     'zh-TW': mkLocale(
       ['活潑非金屬', '稀有氣體', '鹼金屬', '鹼土金屬', '類金屬', '鹵素', '後過渡金屬', '過渡金屬', '鑭系稀土', '錒系元素'],
-      '關閉|極低|低思考|中思考|高思考|超高|極高',
+      '無|極低|低|中|高|極高|極致|最大',
       [
         '第 1 族非金屬 · 輕量高吞吐並發推理',
         '第 18 族稀有氣體 · 501.6nm 翡翠青碧高速執行核',
@@ -100,7 +100,7 @@
     ),
     en: mkLocale(
       ['Reactive Nonmetal', 'Noble Gas', 'Alkali Metal', 'Alkaline Earth Metal', 'Metalloid', 'Halogen', 'Post-Transition Metal', 'Transition Metal', 'Lanthanoid Series', 'Actinoid Series'],
-      'Off|Minimal|Low|Medium|High|Extra|Max',
+      'Off|Minimal|Low|Medium|High|Extra|Ultra|Max',
       [
         'Group 1 Nonmetal · Lightweight High-Throughput Reasoning',
         'Group 18 Noble Gas · Speed & Efficiency Execution Core',
@@ -129,7 +129,7 @@
     ),
     ja: mkLocale(
       ['非金属元素', '希ガス', 'アルカリ金属', 'アルカリ土類金属', '半金属', 'ハロゲン', '貧金属', '遷移金属', 'ランタノイド', 'アクチノイド'],
-      'オフ|極低|低|中|高|超高|最大',
+      'オフ|極低|低|中|高|超高|ウルトラ|最大',
       [
         '第 1 族非金属 · 軽量・高スループット並列推論',
         '第 18 族希ガス · 高速・高効率な実行タスク核',
@@ -158,7 +158,7 @@
     ),
     ko: mkLocale(
       ['비금속', '비활성 기체', '알칼리 금속', '알칼리 토금속', '준금속', '할로젠', '전이후 금속', '전이 금속', '란타넘족', '악티늄족'],
-      '끔|최소|낮음|보통|높음|초고|최대',
+      '끔|최소|낮음|보통|높음|초고|울트라|최대',
       [
         '1족 비금속 · 경량 고속 병렬 추론',
         '18족 비활성 기체 · 고속 고효율 실행 코어',
@@ -187,7 +187,7 @@
     ),
     es: mkLocale(
       ['No metal', 'Gas noble', 'Metal alcalino', 'Metal alcalinotérreo', 'Metaloide', 'Halógeno', 'Metal de post-transición', 'Metal de transición', 'Serie de los lantánidos', 'Serie de los actínidos'],
-      'Apag.|Mín.|Bajo|Medio|Alto|Extra|Máx.',
+      'Apag.|Mín.|Bajo|Medio|Alto|Extra|Ultra|Máx.',
       [
         'Grupo 1 No metal · Razonamiento ágil de alto rendimiento',
         'Grupo 18 Gas noble · Ejecución rápida y eficiente',
@@ -216,7 +216,7 @@
     ),
     fr: mkLocale(
       ['Non-métal', 'Gaz noble', 'Métal alcalin', 'Métal alcalino-terreux', 'Métalloïde', 'Halogène', 'Métal pauvre', 'Métal de transition', 'Série des lanthanides', 'Série des actinides'],
-      'Arrêt|Min.|Bas|Moyen|Haut|Extra|Max',
+      'Arrêt|Min.|Bas|Moyen|Haut|Extra|Ultra|Max',
       [
         'Groupe 1 Non-métal · Raisonnement agile à haut débit',
         'Groupe 18 Gaz noble · Exécution rapide et efficace',
@@ -245,7 +245,7 @@
     ),
     de: mkLocale(
       ['Nichtmetall', 'Edelgas', 'Alkalimetall', 'Erdalkalimetall', 'Halbmetall', 'Halogen', 'Nachübergangsmetall', 'Übergangsmetall', 'Lanthanoid-Reihe', 'Actinoid-Reihe'],
-      'Aus|Min.|Niedrig|Mittel|Hoch|Extra|Max',
+      'Aus|Min.|Niedrig|Mittel|Hoch|Extra|Ultra|Max',
       [
         'Gruppe 1 Nichtmetall · Flinkes Schlussfolgern mit hohem Durchsatz',
         'Gruppe 18 Edelgas · Schneller, effizienter Ausführungskern',
@@ -274,7 +274,7 @@
     ),
     tr: mkLocale(
       ['Ametal', 'Soygaz', 'Alkali Metal', 'Toprak Alkali Metal', 'Yarı Metal', 'Halojen', 'Geçiş Sonrası Metal', 'Geçiş Metali', 'Lantanit Serisi', 'Aktinit Serisi'],
-      'Kapalı|Min|Düşük|Orta|Yüksek|Ekstra|Maks',
+      'Kapalı|Min|Düşük|Orta|Yüksek|Ekstra|Ultra|Maks',
       [
         'Grup 1 Ametal · Çevik yüksek verimli akıl yürütme',
         'Grup 18 Soygaz · Hızlı ve verimli yürütme çekirdeği',
@@ -303,7 +303,7 @@
     ),
     vi: mkLocale(
       ['Phi kim', 'Khí hiếm', 'Kim loại kiềm', 'Kim loại kiềm thổ', 'Á kim', 'Halogen', 'Kim loại hậu chuyển tiếp', 'Kim loại chuyển tiếp', 'Họ Lantan', 'Họ Actini'],
-      'Tắt|Tối thiểu|Thấp|Vừa|Cao|Rất cao|Tối đa',
+      'Tắt|Tối thiểu|Thấp|Vừa|Cao|Rất cao|Ultra|Tối đa',
       [
         'Nhóm 1 Phi kim · Suy luận nhanh thông lượng cao',
         'Nhóm 18 Khí hiếm · Lõi thực thi nhanh và hiệu quả',
@@ -332,7 +332,7 @@
     ),
     'pt-BR': mkLocale(
       ['Não metal', 'Gás nobre', 'Metal alcalino', 'Metal alcalinoterroso', 'Semimetal', 'Halogênio', 'Metal pós-transição', 'Metal de transição', 'Série dos lantanídeos', 'Série dos actinídeos'],
-      'Deslig.|Mín.|Baixo|Médio|Alto|Extra|Máx.',
+      'Deslig.|Mín.|Baixo|Médio|Alto|Extra|Ultra|Máx.',
       [
         'Grupo 1 Não metal · Raciocínio ágil de alta vazão',
         'Grupo 18 Gás nobre · Execução rápida e eficiente',
@@ -358,6 +358,35 @@
         'Espaço reservado 2x3 · Tecla auxiliar',
       ],
       ['Plano dual|Roteamento|Delegação', 'Busca rápida|Triagem|Paralelo', 'Auditoria|Depuração|Redação', 'UI|Iteração|Ferramentas', 'Algoritmos|Backend|Lógica', 'Reservado|Auxiliar|AUX-06']
+    ),
+    ru: mkLocale(
+      ['Неметалл', 'Благородный газ', 'Щелочной металл', 'Щёлочноземельный металл', 'Металлоид', 'Галоген', 'Постпереходный металл', 'Переходный металл', 'Лантаноиды', 'Актиноиды'],
+      'Выкл.|Мин.|Низк.|Сред.|Выс.|Экстра|Ультра|Макс.',
+      [
+        'Группа 1 · Неметалл · Лёгкое быстрое рассуждение',
+        'Группа 18 · Благородный газ · Быстрое и эффективное ядро выполнения',
+        'Группа 14 · Углерод · Глубокий синтез и архитектура',
+        'Группа 18 · Благородный газ · Мультимодальность и UI с низкой задержкой',
+        'Группа 18 · Благородный газ · Визуальный контроль и сбалансированная точность',
+        'Серия элементов Google · Нативный длинный контекст',
+      ],
+      [
+        'Группа 1 · Неметалл · Лёгкое рассуждение с высокой пропускной способностью',
+        'Группа 18 · Благородный газ · Скорость и эффективность выполнения',
+        'Группа 14 · Углерод · Глубокий синтез и инженерия',
+        'Группа 18 · Благородный газ · Мультимодальный отклик с низкой задержкой',
+        'Группа 18 · Благородный газ · Точность и визуальная проверка',
+      ],
+      ['Быстрый поиск|Длинный контекст|Параллельно', 'Быстрый запуск|512K быстро|Гибкий поток', 'Рассуждение|Архитектура|Генерация кода', 'Живой код|Мультимодальность|UI', 'Визуальный QA|Аудит|Точность', 'Рассуждение|Генерация кода|Длинный контекст'],
+      [
+        'Двойной режим · Планировщик + лёгкая разгрузка',
+        'Модель с низкой задержкой · Быстрый поиск и разбор кода',
+        'Глубокое рассуждение · Аудит кода, архитектура и тексты',
+        'Сбалансированный код · UI-компоненты и вызов инструментов',
+        'Логическое рассуждение · Проверка бэкенда и математика',
+        'Резервный слот панели 2x3 · Дополнительная клавиша',
+      ],
+      ['Двойной план|Маршрутизация|Разгрузка', 'Быстрый поиск|Разбор логов|Параллельно', 'Аудит кода|Отладка|Тексты', 'Сборка UI|Итерации|Инструменты', 'Алгоритмы|Бэкенд|Логика', 'Резерв|Доп. клавиша|AUX-06']
     ),
   };
 
@@ -396,7 +425,7 @@
       '(function(g){var D=' + esc + '.split("\\n"),m=function(k,v){var o={};k.split(",").forEach(function(x,i){o[x]=v[i];});return o;},' +
       'eK="1,2,6,10,18,fallback",aK="orchestrator,flash,claude-opus,claude-sonnet,gpt-oss,blind",l5=D[3].split("|"),' +
       'P={groups:m("nonmetal,noble,alkali,alkaline,metalloid,halogen,post-transition,transition,lanthanoid,actinoid",D[0].split("|")),' +
-      'eff:m("off,minimal,low,medium,high,xhigh,max",D[1].split("|")),elTag:m(eK,D[2].split("|")),elLore:{1:l5[0],2:l5[1],6:l5[2],10:l5[3],18:l5[4]},' +
+      'eff:m("off,minimal,low,medium,high,xhigh,ultra,max",D[1].split("|")),elTag:m(eK,D[2].split("|")),elLore:{1:l5[0],2:l5[1],6:l5[2],10:l5[3],18:l5[4]},' +
       'elScenes:m(eK,D[4].split("|").map(function(s){return s.split("~");})),auxTag:m(aK,D[5].split("|")),' +
       'auxScenes:m(aK,D[6].split("|").map(function(s){return s.split("~");}))}' + twPart + ',' +
       'L=' + JSON.stringify(target) + ',O={};O[L]=P;var A={PACKS:O,toZhTwElement:function(z){return M[z]||z;},getPack:function(l){return O[l]||null;}};' +

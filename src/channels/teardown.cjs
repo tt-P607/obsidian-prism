@@ -14,6 +14,7 @@ const PURGE_DATA_FILES = Object.freeze([
   'obsidian-prism-thought.json',
   'obsidian-prism-thought-cache.json',
   'obsidian-prism-usage-rollup-cache.json',
+  'obsidian-prism-usage-rollup-cache.json.wal.jsonl',
   'obsidian-prism-storage-guard-state.json',
   'obsidian-prism-sidebar.json',
   'obsidian-prism-sidebar.json.lock',
@@ -57,9 +58,10 @@ ${Object.values(channelTeardowns.CHANNEL_TEARDOWN_MAP).map((expr) => `  try { ${
   for (const b of ['__agPrismRepoBridge', '__agPrismThoughtBridge', '__agPrismUsageBridge']) {
     try { window[b]?.dispose?.(); } catch {}
   }
+  try { (window.__agHostBridge || globalThis.__agHostBridge)?.dispose?.(); } catch {}
   delete globalThis.__agCsUiMain;
   for (const k of [
-    '__agPrism', '__agClaudeStyle', '__agCsI18n', '__agSP', '__agM', '__agCsLocales',
+    '__agPrism', '__agPrismBootCore', '__agClaudeStyle', '__agCsI18n', '__agSP', '__agM', '__agCsLocales',
     '__agPrismRendererRpc', '__agPrismLazyQuota', '__agPrismMetricsLast', '__agPrismMetricsInflight',
     '__agPrismMetricsResolve', '__agPrismRepoBridge', '__agPrismRepoResolve',
     '__agPrismThoughtBridge', '__agPrismThoughtOnChunk', '__agPrismThoughtResolve',
@@ -71,7 +73,7 @@ ${Object.values(channelTeardowns.CHANNEL_TEARDOWN_MAP).map((expr) => `  try { ${
     '__agMotionEngine', '__agAnimatedIcons', '__agCsRippleCore', '__agCsUsageCore', '__agCsI18nCore',
     '__agPrismDomBus', '__agPrismPerfCaps', '__agPrismReducedMotion', '__agPrismApplyIgnoreReducedMotion',
     '__agPrismReducedMotionGuard', '__agPrismBatteryPowerGuard', '__agPrismFontCustomizer', '__agPrismStrictInputFocus', '__agPrismThirdPartyGuard', '__agPrismCompatSeededDone', '__agPrismI18nExtBeta4', '__agPrismT2OwnIg',
-    '__agPrismSettingsExtBeta4', '__agPrismSettingsPanel', '__agSettingsReady', '__agOpenSettings', '__agToggleSettings', '__agPrismRippleWorker', '__agPrismThemeToggle', '__agPrismToggleTheme', '__agPrismHostLsBridge', '__agPrismAnnotationBasket',
+    '__agPrismSettingsExtBeta4', '__agPrismSettingsPanel', '__agSettingsReady', '__agOpenSettings', '__agToggleSettings', '__agPrismRippleWorker', '__agPrismThemeToggle', '__agPrismToggleTheme', '__agPrismHostLsBridge', '__agPrismAnnotationBasket', '__agHostBridge', '__agPrismStoreRef', '__agPrismSyncSnowEnh',
   ]) {
     try { delete window[k]; } catch {}
     try { delete globalThis[k]; } catch {}
@@ -82,7 +84,7 @@ ${Object.values(channelTeardowns.CHANNEL_TEARDOWN_MAP).map((expr) => `  try { ${
       'data-ag-prism', 'data-ag-cs-style', 'data-ag-cs-theme', 'data-ag-cs-palette', 'data-ag-cs-light-preset',
       'data-ag-cs-motion', 'data-ag-cs-battery-saving', 'data-ag-cs-ignore-rm', 'data-ag-cs-perf-mode', 'data-ag-perf-busy', 'data-ag-cs-stream-active',
       'data-ag-cs-target-fps', 'data-ag-cs-telemetry', 'data-ag-cs-telemetry-quota', 'data-ag-cs-effort-slider', 'data-ces-slider-ready',
-      'data-ag-cs-thought-translate', 'data-ag-prism-thought-owner', 'data-ag-cs-home', 'data-ag-cs-composer',
+      'data-ag-cs-thought-translate', 'data-ag-prism-thought-owner', 'data-ag-cs-home', 'data-ag-cs-composer', 'data-ag-cs-prism-rim', 'data-ag-cs-spinner-tone', 'data-ag-cs-tb-icon-blend',
       'data-ag-cs-logo-ink', 'data-ag-cs-sidebar', 'data-ag-cs-sidebar-compact', 'data-ag-cs-sidebar-collapsed',
       'data-ag-cs-sb-fold', 'data-ag-cs-has-crab', 'data-ag-cs-model-menu', 'data-ag-cs-takeover-open', 'data-ag-cs-lang',
       'data-ag-prism-lang', 'data-ag-prism-lang-owned', 'data-ag-cs-cjk', 'data-ag-cs-effort-accent',
@@ -99,7 +101,7 @@ ${Object.values(channelTeardowns.CHANNEL_TEARDOWN_MAP).map((expr) => `  try { ${
       'data-ag-cs-side-panel-vertical-tabs', 'data-ag-cs-ui-font', 'data-ag-cs-terminal-font', 'data-ag-prism-custom-css',
       'data-ag-prism-prompt-enhancer', 'data-ag-cs-telemetry-speed-card', 'data-ag-cs-telemetry-card-order', 'data-ag-cs-telemetry-metrics', 'data-ag-cs-telemetry-vial-mode', 'data-ag-cs-telemetry-vial',
       'data-ag-prism-side-stage', 'data-ag-prism-native-skin',
-      'data-ag-hp-blur', 'data-ag-hp-hidden', 'data-ag-cs-codex-flow', 'data-ag-prism-codex-flow',
+      'data-ag-hp-blur', 'data-ag-hp-hidden', 'data-ag-cs-codex-flow', 'data-ag-prism-codex-flow', 'data-ag-cs-ctx-open',
     ].forEach((attr) => root.removeAttribute(attr));
     if (root.attributes && typeof root.attributes.length === 'number') {
       Array.from(root.attributes).forEach((attr) => {
@@ -188,9 +190,12 @@ ${Object.values(channelTeardowns.CHANNEL_TEARDOWN_MAP).map((expr) => `  try { ${
     'data-ces-orch-row',
     'data-ces-model-selected',
     'data-ag-cs-row-running',
+    'data-ag-cs-row-camp',
+    'data-ag-cs-pane-camp',
     'data-ag-row-stagger',
     'data-ces-orch-b',
     'data-ces-orch-tunable',
+    'data-ces-panel-host',
     'data-pv-warn',
     'data-ag-inline-diff-open',
     'data-ag-inline-diff-host',

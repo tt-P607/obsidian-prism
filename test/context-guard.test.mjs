@@ -304,17 +304,17 @@ test('Ch24 3 safety blockers (pending-approval, streaming, host-compacting) wait
   ctrl.destroy();
 });
 
-test('Ch24 11 locales complete, non-CJK zero Han chars, yue mapped cleanly, files obey <=800 lines / 40KB / LF / pure-ASCII CSS', () => {
-  const expectedIndices = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+test('Ch24 12 locales complete, non-CJK zero Han chars, yue mapped cleanly, files obey <=800 lines / 40KB / LF / pure-ASCII CSS', () => {
+  const expectedIndices = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
   assert.deepEqual([...new Set(Object.values(cgI18n.LOCALE_MAP))].sort((a, b) => a - b), expectedIndices);
-  for (const tag of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+  for (const tag of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']) {
     const idx = cgI18n.resolveLocaleIdx(tag);
-    assert.ok(idx >= 0 && idx < 11, `Unresolved locale ${tag}`);
+    assert.ok(idx >= 0 && idx < 12, `Unresolved locale ${tag}`);
   }
   assert.equal(cgI18n.resolveLocaleIdx('yue-HK'), 0);
   for (const [key, vals] of Object.entries(cgI18n.COPY)) {
-    assert.equal(vals.length, 11, `COPY.${key} missing locales`);
-    for (const i of [2, 4, 5, 6, 7, 8, 9, 10]) {
+    assert.equal(vals.length, 12, `COPY.${key} missing locales`);
+    for (const i of [2, 4, 5, 6, 7, 8, 9, 10, 11]) {
       assert.equal(/[\u4e00-\u9fff]/.test(vals[i]), false, `Han char leaked in COPY.${key}[${i}]`);
     }
   }

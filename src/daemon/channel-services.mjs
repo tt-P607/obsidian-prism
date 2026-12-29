@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { OmniServer } from '../../vendor/omni-viewer/omni-server.mjs';
 import { PKG_VERSION, SIDEBAR_BINDING } from './constants.mjs';
 import { detectActiveThemeFromConfig } from './wallpaper-theme-rpc.mjs';
 import registry from '../channels/registry.cjs';
@@ -46,6 +45,7 @@ export class ChannelServiceManager {
 
     this.omniServer = null;
     this._omniServerPromise = null;
+    this._omniStopEpoch = 0;
     this.sidebarService = sidebarService;
     this._sidebarServicePromise = null;
     this._sidebarStopped = false;
@@ -385,9 +385,16 @@ export class ChannelServiceManager {
   async ensureOmniServer() {
     if (this.omniServer && this.omniServer.running) return this.omniServer;
     if (this._omniServerPromise) return this._omniServerPromise;
+    const stopEpoch = this._omniStopEpoch;
     this._omniServerPromise = (async () => {
+      const { OmniServer } = await import('../../vendor/omni-viewer/omni-server.mjs');
+      if (this._omniStopEpoch !== stopEpoch) return null;
       const srv = new OmniServer({ rootDir: this._rootDir, execHooks: this._omniExecHooks });
       await srv.start();
+      if (this._omniStopEpoch !== stopEpoch) {
+        await srv.stop?.().catch?.(() => {});
+        return null;
+      }
       this.omniServer = srv;
       this._onOmniServerStarted?.(srv);
       return srv;
@@ -400,6 +407,8 @@ export class ChannelServiceManager {
   }
 
   async stopOmniServer() {
+    this._omniStopEpoch += 1;
+    await this._omniServerPromise?.catch(() => null);
     if (!this.omniServer) return;
     const oldSrv = this.omniServer;
     this.omniServer = null;

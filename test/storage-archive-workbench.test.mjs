@@ -17,8 +17,8 @@ const settingsPanel = require(path.join(ROOT, 'settings-panel.js'));
 const i18nLocales = require(path.join(ROOT, 'i18n-locales.js'));
 const i18nCore = require(path.join(ROOT, 'i18n-core.js'));
 
-const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-const NON_CJK_4 = ['en', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
+const NON_CJK_4 = ['en', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
 const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/;
 
 function makeTempDir(prefix) {
@@ -1598,11 +1598,12 @@ test('PR #206: isWindowsHostSidecarJobObject uses path.win32.basename cross-plat
         detectHost: async () => ({ pid: 0, exePath: '' }),
       }
     );
-    assert.equal(restoreRes.ok, false);
-    assert.equal(restoreRes.code, 'WATCHER_REQUIRED_WIN32_SIDECAR');
-    assert.equal(restoreRes.watcherRequired, true);
-    assert.equal(restoreRes.method, 'watcher-required');
-    assert.equal(restoreRes.error, storageMsgs.getStorageMessage('watcherRequiredWin32Sidecar', 'tr'));
+    // Missing watcherExePath on async handleRestoreArchiveAction / handleStorageAction now seamlessly falls back to online lock-safe mode
+    assert.equal(restoreRes.ok, true);
+    assert.equal(restoreRes.scheduled, false);
+    assert.equal(restoreRes.onlineRestore, true);
+    assert.equal(restoreRes.relaunched, false);
+    assert.equal(restoreRes.method, 'online-lock-safe');
 
     const archiveActionRes = await handleStorageAction(
       fakeUpd,
@@ -1624,10 +1625,11 @@ test('PR #206: isWindowsHostSidecarJobObject uses path.win32.basename cross-plat
       { confirm: true, lang: 'zh-CN' }
     );
     assert.equal(archiveActionRes.ok, false);
-    assert.equal(archiveActionRes.code, 'WATCHER_REQUIRED_WIN32_SIDECAR');
-    assert.equal(archiveActionRes.watcherRequired, true);
-    assert.equal(archiveActionRes.method, 'watcher-required');
-    assert.equal(archiveActionRes.error, storageMsgs.getStorageMessage('watcherRequiredWin32Sidecar', 'zh-CN'));
+    assert.equal(archiveActionRes.code, 'NO_CATALOG_INDEX');
+    assert.equal(archiveActionRes.scheduled, false);
+    assert.equal(archiveActionRes.onlineArchive, true);
+    assert.equal(archiveActionRes.relaunched, false);
+    assert.equal(archiveActionRes.method, 'online-lock-safe');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }

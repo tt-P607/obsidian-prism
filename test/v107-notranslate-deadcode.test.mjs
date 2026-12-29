@@ -439,8 +439,9 @@ test('3) host-workbench-enhancer.js marks fold button and nav outline popover on
   convView.appendChild(viewport);
 
   const navRail = env.createElement('div', { 'data-testid': 'conversation-navigator' });
-  const dot = env.createElement('button', { 'aria-label': 'Turn 1' });
+  const dot = env.createElement('button', { 'data-testid': 'conversation-navigator-turn', 'aria-label': 'Turn 1' });
   navRail.appendChild(dot);
+  for (let i = 2; i <= 4; i++) navRail.appendChild(env.createElement('button', { 'data-testid': 'conversation-navigator-turn', 'aria-label': `Turn ${i}` }));
   convView.appendChild(navRail);
   env.body.appendChild(convView);
 
@@ -458,7 +459,7 @@ test('3) host-workbench-enhancer.js marks fold button and nav outline popover on
     assert.equal(foldBtn.getAttribute('data-ag-no-i18n'), '');
 
     navRail.dispatchEvent({ type: 'pointerenter', target: navRail });
-    const pop = convView.querySelector('.ag-cs-nav-outline-popover');
+    const pop = env.doc.querySelector('.ag-cs-nav-outline-popover') || convView.querySelector('.ag-cs-nav-outline-popover');
     assertHasAllNoTranslateAttrs(pop, 'host-workbench-enhancer .ag-cs-nav-outline-popover');
     assert.equal(pop.getAttribute('data-ag-no-i18n'), '');
 

@@ -2,11 +2,23 @@
 // 关闭态严格 0 编译 / 0 注入 / 0 常驻内存（返回 ''），支持工厂装配与独立直调双模式
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
-const { serializeJsonForEval } = require('../utils/fs-safe.cjs');
+const vm = require('vm');
+const { getFileSig, computeHash, serializeJsonForEval } = require('../utils/fs-safe.cjs');
 const { DEFAULT_CONFIG, reconcileConfigAliases } = require('../config/schema.cjs');
-const { readCompiledChannelAssets, unwrapConfigAndOpts, buildBootConfigSlice } = require('./channel-assets.cjs');
-const { minifySingleSource } = require('../compiler/js-string-pool.cjs');
+const { unwrapConfigAndOpts, buildBootConfigSlice } = require('./channel-assets.cjs');
+const { resolveBundleCachePathOption } = require('../compiler/cache-validate.cjs');
+const { tokenizeJs } = require('../compiler/js-tokenizer.cjs');
+const { mangleSafeLocals } = require('../compiler/js-mangler.cjs');
+const { packTextJsExpr } = require('../compiler/js-serializer.cjs');
+const { desugarInterpolatedTemplateTokens, foldStaticCssConstTokens } = require('../compiler/part-preprocess.cjs');
+const {
+  minifyJs,
+  minifySingleSource,
+  scanModulePoolCandidates,
+  applyModulePoolReplacements,
+} = require('../compiler/js-string-pool.cjs');
 const { CHANNEL_MAIN_FRAME_HOST_GUARD } = require('./host-guard.cjs');
 const { tagChannelExpressionHash } = require('./channel-spec.cjs');
 
@@ -47,95 +59,102 @@ function shouldEnableComposerDrafts(cfg) {
 
 const WRAPPED_TEMPLATE_CACHE = new Map();
 
+// 合并 Ch25 wrapper + dom + client 统一做 mangle + 别名 + 成员属性/字符串池 LZ 压缩（0 eval / 0 解码器 overhead）
+function compileCh25MergedTemplate(baseRootDir, bundleCache, opts) {
+  const fileEntries = CH25_FILES
+    .map((rel) => ({ rel, fullPath: path.join(baseRootDir, ...rel.split('/')) }))
+    .filter((e) => fs.existsSync(e.fullPath));
+  if (fileEntries.length !== CH25_FILES.length) return { minRuntime: '', codeHash: '' };
+  const sig = `v3|${fileEntries.map((f) => `${f.rel}:${getFileSig(f.fullPath)}`).join('|')}`;
+  const cachePath = resolveBundleCachePathOption(opts);
+  const hasCache = Boolean(bundleCache && typeof bundleCache.getChannelMemCache === 'function' && typeof bundleCache.resolveChannelAssetsWithDiskCache === 'function');
+  const curMem = hasCache ? bundleCache.getChannelMemCache('composerDrafts') : STANDALONE_MEM_CACHE.get(`${baseRootDir}\0${sig}`);
+  if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) return curMem;
+
+  const compileFn = () => {
+    const raw = fileEntries.map((f) => fs.readFileSync(f.fullPath, 'utf8')).join(';\n');
+    const codeHash = computeHash(raw);
+    const wrap = getMinifiedCh25Wrapper({
+      channelName: 'composerDrafts',
+      globalKey: '__agPrismComposerDrafts',
+      factoryKey: '__agPrismComposerDraftsFactory',
+      pendingKey: '__agPrismComposerDraftsPending',
+      liveCheckExpr: `(c)=>Boolean(c&&(c.composerDrafts==='on'||c.composerDrafts===!0))`,
+      cleanupBody: COMPOSER_DRAFTS_CLEANUP_SNIPPET,
+    });
+    const full = wrap.replace('__RAW_BODY__', () => raw);
+    const baseline = minifyJs(full);
+    let minRuntime = baseline;
+    try {
+      const tokens = desugarInterpolatedTemplateTokens(mangleSafeLocals(foldStaticCssConstTokens(tokenizeJs(full))));
+      const used = new Set(), prevSig = new Array(tokens.length).fill(null), nextSig = new Array(tokens.length).fill(null);
+      let last = null;
+      for (let i = 0; i < tokens.length; i++) {
+        prevSig[i] = last;
+        if (tokens[i].type !== 'ws' && tokens[i].type !== 'nl') { last = tokens[i]; used.add(tokens[i].val); }
+      }
+      last = null;
+      for (let i = tokens.length - 1; i >= 0; i--) {
+        nextSig[i] = last;
+        if (tokens[i].type !== 'ws' && tokens[i].type !== 'nl') last = tokens[i];
+      }
+      const nA = !used.has('_N') ? '_N' : '', eA = !used.has('_E') ? '_E' : '', gA = !used.has('_G') ? '_G' : '';
+      const nI = [], eI = [], gI = [];
+      for (let i = 0; i < tokens.length; i++) {
+        const t = tokens[i], p = prevSig[i], nx = nextSig[i];
+        if (nA && t.type === 'id' && t.val === 'null' && (!p || !'.?.{,'.includes(p.val)) && nx?.val !== ':') nI.push(i);
+        else if (gA && t.type === 'id' && t.val === 'globalThis' && (!p || (p.val !== '.' && p.val !== '?.' && p.val !== 'typeof' && !['let', 'const', 'var', 'function', 'class', '{', ','].includes(p.val))) && (!nx || !':==>'.includes(nx.val))) gI.push(i);
+        else if (eA && t.type === 'lit' && (t.val === "''" || t.val === '""') && nx?.val !== ':' && nx?.val !== '(' && !['import', 'from', 'get', 'set', 'async', 'case'].includes(p?.val)) eI.push(i);
+      }
+      if (nI.length > 2) for (const idx of nI) tokens[idx].val = nA;
+      if (gI.length > 2) for (const idx of gI) tokens[idx].val = gA;
+      if (eI.length > 6) for (const idx of eI) { tokens[idx].type = 'id'; tokens[idx].val = eA; }
+      const occ = scanModulePoolCandidates(tokens, true), sel = [];
+      for (const [strVal, rawList] of occ.entries()) {
+        if (strVal === '__BC__' || strVal === '__TH__') continue;
+        const list = rawList.filter((x) => x.origBytes > (x.kind === 'str' ? 2 : 4));
+        const save = list.reduce((s, x) => s + x.origBytes - (x.kind === 'str' ? 2 : 4), 0);
+        if (list.length && save > 3 + 0.7 * (Buffer.byteLength(strVal, 'utf8') + 1)) sel.push({ strVal, list, totalOrig: save });
+      }
+      if (sel.length > 0) {
+        sel.sort((a, b) => b.list.length - a.list.length || b.totalOrig - a.totalOrig);
+        const al = [];
+        if (nI.length > 2) al.push(`${nA}=null`);
+        if (gI.length > 2) al.push(`${gA}=globalThis`);
+        if (eI.length > 6) al.push(`${eA}=""`);
+        const packed = applyModulePoolReplacements(tokens, sel, (items, body) => {
+          const sorted = [...items].sort((a, b) => (a.strVal < b.strVal ? -1 : a.strVal > b.strVal ? 1 : 0));
+          const joined = sorted.map((x) => x.strVal).join('\x7f');
+          return `{const[${sorted.map((x) => x.varName).join(',')}]=${packTextJsExpr(joined, 760)}.split("\\x7f")${al.length ? ',' + al.join(',') : ''};${body}}`;
+        });
+        if (packed && packed.includes('__BC__') && packed.includes('__TH__') && Buffer.byteLength(packed, 'utf8') + 20 < Buffer.byteLength(baseline, 'utf8')) {
+          new vm.Script(packed.replace(/__BC__|__TH__/g, '0'), { filename: 'composer-drafts-bundle.js' });
+          minRuntime = packed;
+        }
+      }
+    } catch {}
+    return { minRuntime, codeHash };
+  };
+
+  if (hasCache) {
+    return bundleCache.resolveChannelAssetsWithDiskCache({
+      channelName: 'composerDrafts', sig, fileEntries, extraTag: 'ch25-v3', opts, compileFn,
+    });
+  }
+  const built = { sig, ...compileFn() };
+  if (STANDALONE_MEM_CACHE.size >= MAX_STANDALONE_CACHE_ENTRIES) {
+    STANDALONE_MEM_CACHE.delete(STANDALONE_MEM_CACHE.keys().next().value);
+  }
+  STANDALONE_MEM_CACHE.set(`${baseRootDir}\0${sig}`, built);
+  return built;
+}
+
 function getMinifiedCh25Wrapper({ channelName, globalKey, factoryKey, pendingKey, liveCheckExpr, cleanupBody }) {
   const cacheKey = `${channelName}\0${globalKey}\0${factoryKey}\0${pendingKey}\0${liveCheckExpr}\0${cleanupBody}`;
   const cached = WRAPPED_TEMPLATE_CACHE.get(cacheKey);
   if (cached) return cached;
-  const wrapperTemplate = `(() => {
-  try {
-${CHANNEL_MAIN_FRAME_HOST_GUARD}
-    const rootWin = typeof window !== 'undefined' ? window : globalThis;
-    const isChannelOn = ${liveCheckExpr};
-    const cleanupChannel = () => {${cleanupBody}};
-    const getLiveCfg = () => {
-      try {
-        const api = rootWin.__agPrism || rootWin.__agClaudeStyle || globalThis.__agPrism || globalThis.__agClaudeStyle;
-        const st = api?.getState?.();
-        return st && st.cfg && typeof st.cfg === 'object' ? st.cfg : null;
-      } catch {
-        return null;
-      }
-    };
-    const bootCfg = __BC__;
-    const targetHash = __TH__;
-    const mountOrReuse = () => {
-      if (needDomMarkerOnReady && !hasDomMarker() && (isPlainHttpLocalhost || !/\\bantigravity\\b/i.test(String(document.title || '')))) {
-        return { ok: false, status: 'skipped-non-host' };
-      }
-      const liveCfg = getLiveCfg();
-      const effectiveCfg = liveCfg ? Object.assign({}, bootCfg, liveCfg) : bootCfg;
-      if (liveCfg && !isChannelOn(effectiveCfg)) {
-        cleanupChannel();
-        return { ok: true, status: 'off', skippedByLiveCfg: true };
-      }
-      const resolvedLang = effectiveCfg.language || effectiveCfg.lang || 'auto';
-      const syncOpts = Object.assign({}, effectiveCfg, { enabled: true, lang: resolvedLang, language: resolvedLang });
-      const existing = rootWin.${globalKey} || globalThis.${globalKey};
-      if (existing && !existing.getDebugState?.()?.destroyed && existing.getStatus?.()?.status !== 'destroyed' && existing.__prismCodeHash === targetHash) {
-        try { existing.sync?.(syncOpts); } catch { return { ok: false, status: 'reuse-sync-failed', codeHash: targetHash }; }
-        try { existing.retryPendingLoad?.(); } catch {}
-        return { ok: true, reused: true, codeHash: targetHash };
-      }
-      cleanupChannel();
-      __RAW_BODY__;
-      let mounted = rootWin.${globalKey} || globalThis.${globalKey};
-      const factory = rootWin.${factoryKey} || globalThis.${factoryKey};
-      if (!mounted && typeof factory === 'function') {
-        try {
-          mounted = factory({ window: rootWin, document, config: syncOpts });
-        } catch {
-          mounted = null;
-        }
-      }
-      if (!mounted || typeof mounted !== 'object') {
-        cleanupChannel();
-        return { ok: false, status: 'mount-failed', codeHash: targetHash };
-      }
-      mounted.__prismCodeHash = targetHash;
-      try { rootWin.${globalKey} = mounted; } catch {}
-      try { globalThis.${globalKey} = mounted; } catch {}
-      try { mounted.sync?.(syncOpts); } catch {
-        cleanupChannel();
-        return { ok: false, status: 'sync-failed', codeHash: targetHash };
-      }
-      return { ok: true, status: 'mounted', codeHash: targetHash };
-    };
-    if ((needDomMarkerOnReady || !document.documentElement) && typeof document.addEventListener === 'function') {
-      let cancelled = false;
-      const cancelPending = () => {
-        cancelled = true;
-        try { document.removeEventListener?.('DOMContentLoaded', onReady); } catch {}
-        try { if (rootWin.${pendingKey} === cancelPending) delete rootWin.${pendingKey}; } catch {}
-        try { if (globalThis.${pendingKey} === cancelPending) delete globalThis.${pendingKey}; } catch {}
-      };
-      const onReady = () => {
-        if (cancelled) return;
-        cancelPending();
-        try { mountOrReuse(); } catch {}
-      };
-      try { (rootWin.${pendingKey} || globalThis.${pendingKey})?.(); } catch {}
-      try { rootWin.${pendingKey} = cancelPending; } catch {}
-      try { globalThis.${pendingKey} = cancelPending; } catch {}
-      document.addEventListener('DOMContentLoaded', onReady, { once: true });
-      return { ok: true, status: 'deferred', codeHash: targetHash };
-    }
-    return mountOrReuse();
-  } catch (err) {
-    return __ERR_BND__(err);
-  }
-})()`;
-  const minWrap = minifySingleSource(wrapperTemplate, { allowMemberProps: false })
-    .replace(/__ERR_BND__\(([^)]+)\)/, (_, errVar) => `{ ok: false, status: 'error', channel: '${channelName}', error: String(${errVar} && ${errVar}.message || ${errVar}).slice(0, 300), stack: String(${errVar} && ${errVar}.stack || '').slice(0, 600) }`);
+  const wrapperTemplate = `(()=>{try{${CHANNEL_MAIN_FRAME_HOST_GUARD}const w=typeof window!=='undefined'?window:globalThis,g=globalThis,isOn=${liveCheckExpr},clr=()=>{${cleanupBody}},gL=()=>{try{const s=(w.__agPrism||w.__agClaudeStyle||g.__agPrism||g.__agClaudeStyle)?.getState?.();return s?.cfg&&typeof s.cfg==='object'?s.cfg:null}catch{return null}},bC=__BC__,tH=__TH__,m=()=>{if(needDomMarkerOnReady&&!hasDomMarker()&&(isPlainHttpLocalhost||!/\\bantigravity\\b/i.test(String(document.title||''))))return{ok:!1,status:'skipped-non-host'};const lC=gL(),eC=lC?Object.assign({},bC,lC):bC;if(lC&&!isOn(eC)){clr();return{ok:!0,status:'off',skippedByLiveCfg:!0}}const lg=eC.language||eC.lang||'auto',sO=Object.assign({},eC,{enabled:!0,lang:lg,language:lg}),ex=w.${globalKey}||g.${globalKey};if(ex&&!ex.getDebugState?.()?.destroyed&&ex.getStatus?.()?.status!=='destroyed'&&ex.__prismCodeHash===tH){try{ex.sync?.(sO)}catch{return{ok:!1,status:'reuse-sync-failed',codeHash:tH}}try{ex.retryPendingLoad?.()}catch{}return{ok:!0,reused:!0,codeHash:tH}}clr();__RAW_BODY__;let md=w.${globalKey}||g.${globalKey};const fa=w.${factoryKey}||g.${factoryKey};if(!md&&typeof fa==='function')try{md=fa({window:w,document,config:sO})}catch{md=null}if(!md||typeof md!=='object'){clr();return{ok:!1,status:'mount-failed',codeHash:tH}}md.__prismCodeHash=tH;try{w.${globalKey}=md}catch{}try{g.${globalKey}=md}catch{}try{md.sync?.(sO)}catch{clr();return{ok:!1,status:'sync-failed',codeHash:tH}}return{ok:!0,status:'mounted',codeHash:tH}};if((needDomMarkerOnReady||!document.documentElement)&&typeof document.addEventListener==='function'){let cx=0;const cp=()=>{cx=1;try{document.removeEventListener?.('DOMContentLoaded',rd)}catch{}try{if(w.${pendingKey}===cp)delete w.${pendingKey}}catch{}try{if(g.${pendingKey}===cp)delete g.${pendingKey}}catch{}},rd=()=>{if(cx)return;cp();try{m()}catch{}};try{(w.${pendingKey}||g.${pendingKey})?.()}catch{}try{w.${pendingKey}=cp}catch{}try{g.${pendingKey}=cp}catch{}document.addEventListener('DOMContentLoaded',rd,{once:!0});return{ok:!0,status:'deferred',codeHash:tH}}return m()}catch(e){return{ok:!1,status:'error',channel:'${channelName}',error:String(e&&e.message||e).slice(0,300),stack:String(e&&e.stack||'').slice(0,600)}}})()`;
+  const minWrap = minifyJs(wrapperTemplate);
   WRAPPED_TEMPLATE_CACHE.set(cacheKey, minWrap);
   return minWrap;
 }
@@ -187,14 +206,7 @@ function createComposerDraftsBuilders({ rootDir = DEFAULT_ROOT_DIR, readConfig =
     const cfg = resolveCfg(resolvedCfg);
     if (!shouldEnableComposerDrafts(cfg)) return '';
 
-    const { minRuntime, codeHash } = readCompiledChannelAssets({
-      standalone: STANDALONE_MEM_CACHE, limit: MAX_STANDALONE_CACHE_ENTRIES,
-      channelName: 'composerDrafts',
-      relFiles: CH25_FILES,
-      baseRootDir: rootDir,
-      bundleCache,
-      opts: resolvedOpts,
-    });
+    const { minRuntime, codeHash } = compileCh25MergedTemplate(rootDir, bundleCache, resolvedOpts);
     if (!minRuntime || !codeHash) return '';
 
     const lang = cfg.language || cfg.lang || 'auto';
@@ -203,19 +215,11 @@ function createComposerDraftsBuilders({ rootDir = DEFAULT_ROOT_DIR, readConfig =
       language: lang,
       lang,
     });
-
-    return wrapChannelRuntimeIife({
-      channelName: 'composerDrafts',
-      globalKey: '__agPrismComposerDrafts',
-      factoryKey: '__agPrismComposerDraftsFactory',
-      pendingKey: '__agPrismComposerDraftsPending',
-      liveCheckExpr: `(c) => Boolean(c && (c.composerDrafts === 'on' || c.composerDrafts === true))`,
-      cleanupBody: COMPOSER_DRAFTS_CLEANUP_SNIPPET,
-      bootCfgJson: serializeJsonForEval(bootCfg),
-      codeHash,
-      hashJson: serializeJsonForEval(codeHash),
-      minRuntime,
-    });
+    const slots = { __BC__: serializeJsonForEval(bootCfg), __TH__: serializeJsonForEval(codeHash) };
+    return tagChannelExpressionHash(
+      minRuntime.replace(/__BC__|__TH__/g, (tok) => slots[tok]),
+      codeHash
+    );
   }
 
   function clearComposerDraftsMemCacheBound() {

@@ -17,7 +17,7 @@ export const DEFAULT_SUGGESTER_CONFIG = Object.freeze({ version: 1, enabled: fal
 const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const SIMP_RE = /[这们个说请让给对发会时过还开关验证设档实际显处点线与为么仅没记认种现动页选闭体国语]/g;
 const TRAD_RE = /[這們個說請讓給對發會時過還開關驗證設檔實際顯處點線與為麼僅沒記認種現動頁選閉體國語]/g;
-const KNOWN_LANG_RE = /^(?:yue|zh|ja|jp|ko|kr|es|fr|de|tr|vi|pt|en)(?:\b|-)|^(?:tw|hant|türkçe|japanese|korean|spanish|french|german|turkish|vietnamese|tiếng việt|tieng viet|portuguese|português|portugues|english)$/;
+const KNOWN_LANG_RE = /^(?:yue|zh|ja|jp|ko|kr|es|fr|de|tr|vi|pt|ru|en)(?:\b|-)|^(?:tw|hant|türkçe|japanese|korean|spanish|french|german|turkish|vietnamese|tiếng việt|tieng viet|portuguese|português|portugues|russian|русский|russkiy|english)$/;
 const LANG_RULES = [
   ['tr', /[ğışİĞŞ]/g, 3, /[çğıİöşüÇĞÖŞÜ]/g, 2, /\b(?:ve|bir|bu|için|ile|nasıl|nedir|lütfen|hata|düzelt|yap|oldu|olarak|çalıştır|dosya|kontrol|devam|tamam|şimdi|neden|ama|çok|evet|hayır)\b/gi],
   ['vi', /[đĐăĂơƠưƯạảấầậẩẫắằặẳẵẹẻếềệểễịỉọỏốồộổỗớờợởỡụủứừựửữỳỵỷ]/gi, 3, /[âêôàáèéìíòóùúýãõ]/gi, 1, /\b(?:và|của|cho|với|trong|này|không|được|tôi|bạn|hãy|lỗi|kiểm tra|chạy|tệp|tiếp tục|sửa|xem|giúp|về|thử)\b/gi],
@@ -63,7 +63,7 @@ const extractDedupTokens = (s) => {
     if (run.length === 1) { set.add(`c:${run}`); continue; }
     for (let i = 0; i < run.length - 1; i++) set.add(run.slice(i, i + 2));
   }
-  const enWords = lower.match(/[a-z0-9]{2,}/g) || [];
+  const enWords = lower.match(/[a-z\u0400-\u04ff0-9]{2,}/g) || [];
   for (let w of enWords) {
     if (EN_STOP_WORDS.has(w)) continue;
     if (w.length > 4 && w.endsWith('s') && !w.endsWith('ss')) w = w.slice(0, -1);
@@ -85,7 +85,7 @@ const isHomogeneous = (tokens, seenTokens) => {
 };
 const JSON_FRAG_RE = /^[\[{]|^[\]}]+$|^["']?(?:suggestions?|output|items|next)["']?\s*:/i;
 const INJECT_TAG_RE = /<\/?(?:current_draft|workspace_context|changed_files|conversation_transcript|conversation_turn|conversation_context|thought_source|system_instruction|raw_prompt|recent_context)\b[^>]*>/gi;
-const LANG_LABELS = { 'zh-CN': 'Simplified Chinese (简体中文)', 'zh-TW': 'Traditional Chinese (繁體中文)', en: 'English', ja: 'Japanese', ko: 'Korean', es: 'Spanish', fr: 'French', de: 'German', tr: 'Turkish', vi: 'Vietnamese', 'pt-BR': 'Brazilian Portuguese' };
+const LANG_LABELS = { 'zh-CN': 'Simplified Chinese (简体中文)', 'zh-TW': 'Traditional Chinese (繁體中文)', en: 'English', ja: 'Japanese', ko: 'Korean', es: 'Spanish', fr: 'French', de: 'German', tr: 'Turkish', vi: 'Vietnamese', 'pt-BR': 'Brazilian Portuguese', ru: 'Russian (Русский)' };
 
 export const ALLOWED_SUGGESTER_ACTIONS = new Set(['get-config', 'save-config', 'fetch-models', 'test-connection', 'suggest', 'cancel', 'clear-cache']);
 export { curateChatModelList, sanitizeConversationTurns };
@@ -104,6 +104,7 @@ export function detectConversationLang(turns = [], fallbackLang = 'en') {
     if (!sample) continue;
     if ((sample.match(/[\u3040-\u30ff]/g) || []).length >= 2) return 'ja';
     if ((sample.match(/[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]/g) || []).length >= 2) return 'ko';
+    if ((sample.match(/[\u0400-\u04FF]/g) || []).length >= 2) return 'ru';
     if ((sample.match(/[\u4e00-\u9fff]/g) || []).length >= 2) {
       const simp = (sample.match(SIMP_RE) || []).length, trad = (sample.match(TRAD_RE) || []).length;
       return (trad >= 2 && trad > simp * 2) ? 'zh-TW' : simp >= 1 ? 'zh-CN' : (fb === 'zh-TW' ? 'zh-TW' : 'zh-CN');
@@ -113,7 +114,7 @@ export function detectConversationLang(turns = [], fallbackLang = 'en') {
         code, (uRe ? (sample.match(uRe) || []).length * uW : 0) + (sample.match(dRe) || []).length * dW + (sample.match(wRe) || []).length,
       ]).sort((a, b) => b[1] - a[1]);
       if (top[0][1] >= 2) return top[0][1] > top[1][1] ? top[0][0] : (fb === top[0][0] || fb === top[1][0] ? fb : top[0][0]);
-      return /^(?:es|fr|de|tr|vi|pt-BR)$/.test(fb) ? fb : 'en';
+      return /^(?:es|fr|de|tr|vi|pt-BR|ru)$/.test(fb) ? fb : 'en';
     }
   }
   return fb;

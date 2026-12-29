@@ -12,7 +12,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : window, function () {
   'use strict';
 
-  const LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+  const LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']);
   const LOCALE_INDEX = Object.freeze(Object.fromEntries(LOCALES.map((l, i) => [l, i])));
 
   // 列序严格对齐 LOCALES：[zh-CN, zh-TW, en, ja, ko, es, fr, de, tr, vi, pt-BR]
@@ -29,6 +29,7 @@
       'Performans Modu',
       'Chế độ hiệu năng',
       'Modo de Desempenho',
+      "Режим производительности",
     ],
     setPerformanceModeDesc: [
       '无损调节运行期帧率上限、渲染分辨率与瞬态模糊，不改写您的动效、波纹或宠物设置，随时切回原样恢复。',
@@ -42,6 +43,7 @@
       'Hareket, dalga veya maskot ayarlarınızı değiştirmeden çalışma zamanı FPS sınırını, DPR ve yoğun bulanıklığı kayıpsız ayarlar; istediğiniz zaman geri dönebilirsiniz.',
       'Giới hạn mềm FPS, DPR kết xuất và hiệu ứng mờ nặng mà không làm thay đổi cài đặt chuyển động, sóng hay linh vật; chuyển lại bất cứ lúc nào để khôi phục.',
       'Limita FPS, DPR e desfoque pesado em tempo de execução sem alterar suas configurações de animação, ondas ou mascotes; volte quando quiser.',
+      "Без потерь ограничивает активный FPS, DPR рендеринга и тяжёлое размытие без изменения настроек анимации, волн или маскотов.",
     ],
     optPerfPerformance: [
       '极速省电',
@@ -55,6 +57,7 @@
       'Performans',
       'Hiệu năng',
       'Desempenho',
+      "Производительность",
     ],
     optPerfBalanced: [
       '均衡',
@@ -68,6 +71,7 @@
       'Dengeli',
       'Cân bằng',
       'Equilibrado',
+      "Баланс",
     ],
     optPerfQuality: [
       '全效',
@@ -81,6 +85,7 @@
       'Kalite',
       'Chất lượng',
       'Qualidade',
+      "Качество",
     ],
     setIgnoreReducedMotionTitle: [
       '忽略系统减弱动效',
@@ -94,6 +99,7 @@
       'Sistem Azaltılmış Hareketini Yoksay',
       'Bỏ qua giảm chuyển động hệ thống',
       'Ignorar Redução de Movimento do Sistema',
+      "Игнорировать системное снижение анимации",
     ],
     setIgnoreReducedMotionDesc: [
       '关闭 Windows/macOS 系统动画时，仍允许 Prism 按所选动效档位播放；「动效关闭」仍完全禁用全部动效。',
@@ -107,6 +113,7 @@
       'İşletim sistemi animasyonları kapalı olsa bile Prism animasyonlarının seçilen hareket düzeyinde oynatılmasına izin verir. "Kapalı" düzeyi her zaman tüm animasyonları devre dışı bırakır.',
       'Cho phép hiệu ứng Prism chạy theo mức đã chọn ngay cả khi hệ điều hành tắt hiệu ứng. Mức "Tắt" luôn vô hiệu hóa mọi hiệu ứng.',
       'Permite reproduzir as animações do Prism no nível escolhido mesmo com animações do sistema desativadas. O nível "Desativado" sempre desliga todas as animações.',
+      "Разрешает анимациям Prism работать по выбранному уровню, даже если в ОС анимации выключены. Уровень «Выкл» всегда отключает все анимации.",
     ],
     setChatFontTitle: [
       '会话正文字体',
@@ -120,6 +127,7 @@
       'Sohbet Metni Yazı Tipi',
       'Font chữ nội dung chat',
       'Fonte do Texto do Chat',
+      "Шрифт текста чата",
     ],
     setChatFontDesc: [
       '自定义会话消息正文与输入框字体，不干扰代码等宽字体与界面图标，缺失字形自动回退系统字体。',
@@ -133,6 +141,7 @@
       'Eş aralıklı kod bloklarını veya arayüz simgelerini etkilemeden sohbet metni ve giriş kutusu yazı tipini özelleştirir. Eksik glifler otomatik olarak sistem yazı tipine döner.',
       'Tùy chỉnh font chữ tin nhắn và khung nhập mà không ảnh hưởng khối mã hay biểu tượng giao diện. Ký tự thiếu tự động lùi về font hệ thống.',
       'Personaliza a fonte do texto das mensagens e da caixa de entrada sem afetar blocos de código ou ícones. Glifos ausentes usam fallback automático.',
+      "Настраивает шрифт сообщений и ввода без влияния на код и иконки. Недостающие глифы подставляются автоматически.",
     ],
     optChatFontDefault: [
       '宿主默认',
@@ -146,6 +155,7 @@
       'Ana Varsayılan',
       'Mặc định gốc',
       'Padrão do App',
+      "Как в приложении",
     ],
     optChatFontSystemSans: [
       '系统无衬线',
@@ -159,6 +169,7 @@
       'Sistem Sans',
       'Sans hệ thống',
       'Sans do Sistema',
+      "Системный гротеск",
     ],
     optChatFontNotoSans: [
       '思源黑体 (Noto Sans)',
@@ -172,6 +183,7 @@
       'Noto Sans',
       'Noto Sans',
       'Noto Sans',
+      "Noto Sans",
     ],
     optChatFontInter: [
       'Inter',
@@ -185,6 +197,7 @@
       'Inter',
       'Inter',
       'Inter',
+      "Inter",
     ],
     optChatFontHarmony: [
       '鸿蒙黑体 (HarmonyOS Sans)',
@@ -198,6 +211,7 @@
       'HarmonyOS Sans',
       'HarmonyOS Sans',
       'HarmonyOS Sans',
+      "HarmonyOS Sans",
     ],
     optFontCustom: [
       '自定义',
@@ -211,6 +225,7 @@
       'Özel',
       'Tùy chỉnh',
       'Personalizada',
+      "Свой",
     ],
     chatFontCustomPlaceholder: [
       '输入字体名称，多个以逗号分隔（如 LXGW WenKai, PingFang SC）',
@@ -224,6 +239,7 @@
       'Virgülle ayrılmış yazı tipi adları (örn. Inter, Segoe UI)',
       'Tên font chữ cách nhau bằng dấu phẩy (vd. Inter, Segoe UI)',
       'Nomes de fontes separados por vírgula (ex.: Inter, Segoe UI)',
+      "Названия шрифтов через запятую (напр. Inter, Segoe UI)",
     ],
     codeFontCustomPlaceholder: [
       '输入等宽字体名，逗号分隔（如 Maple Mono, Fira Code）',
@@ -237,6 +253,7 @@
       'Virgülle ayrılmış eş aralıklı yazı tipleri (örn. Maple Mono, Fira Code)',
       'Tên font monospace cách nhau bằng dấu phẩy (vd. Maple Mono, Fira Code)',
       'Fontes monoespaçadas separadas por vírgula (ex.: Maple Mono, Fira Code)',
+      "Моноширинные шрифты через запятую (напр. Maple Mono, Fira Code)",
     ],
     btnLoadLocalFonts: [
       '读取本机字体',
@@ -250,6 +267,7 @@
       'Yerel Yazı Tiplerini Yükle',
       'Tải font máy tính',
       'Carregar Fontes Locais',
+      "Загрузить локальные шрифты",
     ],
     btnResetFontDefault: [
       '恢复默认',
@@ -263,6 +281,7 @@
       'Varsayılana Sıfırla',
       'Đặt lại mặc định',
       'Restaurar Padrão',
+      "Сбросить по умолчанию",
     ],
     fontLocalLoading: [
       '正在读取本机字体…',
@@ -276,6 +295,7 @@
       'Yerel yazı tipleri yükleniyor...',
       'Đang tải font máy tính...',
       'Carregando fontes locais...',
+      "Загрузка локальных шрифтов...",
     ],
     fontLocalLoaded: [
       '已加载 {n} 个本机字体，可在输入框下拉选择',
@@ -289,6 +309,7 @@
       'Otomatik tamamlama için {n} yerel yazı tipi yüklendi',
       'Đã tải {n} font trên máy để gợi ý tự động',
       '{n} fontes locais carregadas para autocompletar',
+      "Загружено {n} локальных шрифтов для автодополнения",
     ],
     fontLocalUnsupported: [
       '当前宿主不支持读取本机字体，请直接手动输入字体名称',
@@ -302,6 +323,7 @@
       'Bu ortamda yerel yazı tipi listeleme kullanılamıyor; yazı tipi adlarını el ile girin',
       'Môi trường này không hỗ trợ liệt kê font máy; hãy nhập tên font thủ công',
       'A listagem de fontes locais não está disponível aqui; digite os nomes manualmente',
+      "Список локальных шрифтов здесь недоступен; введите названия вручную",
     ],
     fontLocalDenied: [
       '未授权访问本机字体，已回退为手动输入',
@@ -315,6 +337,7 @@
       'Yazı tipi izni reddedildi; yazı tipi adlarını el ile girmeye devam edebilirsiniz',
       'Quyền đọc font bị từ chối; bạn vẫn có thể nhập tên font thủ công',
       'Permissão de fontes negada; você ainda pode digitar os nomes manualmente',
+      "Доступ к шрифтам отклонён; вы можете ввести названия вручную",
     ],
     fontSanitizedNotice: [
       '已自动过滤不安全字符，仅保留有效字体名',
@@ -328,6 +351,7 @@
       'Güvenli olmayan karakterler temizlendi; yalnızca geçerli yazı tipi adları uygulandı',
       'Đã lọc ký tự không an toàn; chỉ áp dụng các tên font hợp lệ',
       'Caracteres inseguros foram removidos; apenas nomes de fontes válidos são aplicados',
+      "Небезопасные символы удалены; применены только допустимые имена шрифтов",
     ],
     setTelemetryQuotaModeTitle: [
       '底栏配额显示',
@@ -341,6 +365,7 @@
       'Alt Çubuk Kota Görünümü',
       'Hiển thị quota thanh đáy',
       'Exibição de Cota no Rodapé',
+      "Показ квоты в нижней панели",
     ],
     setTelemetryQuotaModeDesc: [
       '控制输入框底部栏配额槽位：紧凑单槽仅显示更吃紧的窗口（5h 或周），悬停或点击即可查看全部详情；双槽模式在宽度充裕时同时显示 5h 与周。',
@@ -354,6 +379,7 @@
       'Alt çubuktaki kota yuvalarını denetler: Kompakt yalnızca daha sıkışık pencereyi (5s veya Haftalık) gösterir ve üzerine gelince/tıklayınca tüm ayrıntıları açar; İkisi birden yer varsa 5s ve Haftalık değerlerini yan yana gösterir.',
       'Điều chỉnh ô quota ở chân khung nhập: Gọn chỉ hiện khung sát ngưỡng hơn (5h hoặc Tuần), di chuột/nhấp để xem chi tiết; Cả hai hiện đồng thời 5h và Tuần khi đủ rộng.',
       'Controla os indicadores de cota no rodapé: Compacto mostra apenas a janela mais apertada (5 h ou Semanal) com detalhes ao passar/clicar; Ambos exibe 5 h e Semanal lado a lado quando houver espaço.',
+      "Компактный режим показывает более узкое окно (5 ч или неделя) с деталями при наведении; «Оба» показывает 5 ч и неделю рядом.",
     ],
     optQuotaCompact: [
       '紧凑单槽',
@@ -367,6 +393,7 @@
       'Kompakt',
       'Gọn',
       'Compacto',
+      "Компактно",
     ],
     optQuotaBoth: [
       '5h + 周双槽',
@@ -380,6 +407,7 @@
       'İkisi (5s + Hf)',
       'Cả hai (5h + Tuần)',
       'Ambos (5h + Sem)',
+      "Оба (5 ч + нед.)",
     ],
     setHomeGlowTitle: [
       '首页底部光晕',
@@ -393,6 +421,7 @@
       'Ana Sayfa Alt Parıltısı',
       'Ánh sáng chân trời trang chủ',
       'Brilho do Horizonte Inicial',
+      "Сияние горизонта на главной",
     ],
     setHomeGlowDesc: [
       '首页底部的柔和棱镜地平线光晕，可独立于字符点阵波纹单独开启。',
@@ -406,6 +435,7 @@
       'Ana ekranın altındaki yumuşak prizmatik ufuk parıltısı; karakter matrisi dalgasından bağımsız çalışır.',
       'Ánh sáng chân trời lăng kính dịu nhẹ ở đáy màn hình trang chủ; hoạt động độc lập với sóng ma trận ký tự.',
       'Brilho prismático suave na base da tela inicial; funciona independentemente da onda matricial de caracteres.',
+      "Мягкое призматическое свечение внизу главного экрана; работает независимо от волн символов.",
     ],
     setProjectPartitionsLabel: [
       '项目分区',
@@ -419,6 +449,7 @@
       'Proje Bölümleri',
       'Phân vùng dự án',
       'Partições de Projetos',
+      "Разделы проектов",
     ],
     setProjectPartitionsDesc: [
       '在项目菜单中支持归类到自定义分区，并在侧边栏与 Projects 同级展开三级目录。',
@@ -432,6 +463,7 @@
       'Projeleri kenar çubuğunda Projects ile aynı düzeyde 3 katmanlı özel bölümlerde gruplar.',
       'Nhóm dự án vào các phân vùng tùy chỉnh ở thanh bên ngang cấp Projects với cấu trúc 3 tầng.',
       'Agrupa projetos em partições personalizadas na barra lateral ao lado de Projects com visualização em 3 níveis.',
+      "Группирует проекты в пользовательские разделы боковой панели с трёхуровневой вложенностью.",
     ],
     setPeriodicPickerDesc: [
       '长按底部模型选择器开启标准元素周期表（默认），可选高占用 3D 机械键盘；短按仍开原生列表。',
@@ -445,6 +477,7 @@
       'Standart periyodik tablo (varsayılan) veya isteğe bağlı yüksek yüklü 3D mekanik klavye için alttaki model seçiciye uzun basın; kısa tıklama yerleşik listeyi açar.',
       'Nhấn giữ bộ chọn mô hình bên dưới để mở bảng tuần hoàn chuẩn (mặc định) hoặc bàn phím cơ 3D tải cao; nhấp ngắn vẫn mở danh sách gốc.',
       'Segure o seletor de modelo inferior para abrir a tabela periódica padrão ou o teclado mecânico 3D opcional; clique rápido abre a lista nativa.',
+      "Удерживайте кнопку выбора модели для 2D-таблицы (по умолчанию) или опциональной 3D-клавиатуры; короткий клик открывает нативный список.",
     ],
     optPeriodicOff: [
       '关闭',
@@ -458,6 +491,7 @@
       'Kapalı',
       'Tắt',
       'Desativado',
+      "Выкл",
     ],
     optPeriodicStandard: [
       '标准（默认）',
@@ -471,6 +505,7 @@
       'Standart (Varsayılan)',
       'Tiêu chuẩn (Mặc định)',
       'Padrão',
+      "Стандарт (по умолч.)",
     ],
     optPeriodic3d: [
       '3D 键盘（高占用）',
@@ -484,6 +519,7 @@
       '3D Klavye (Yüksek Yük)',
       'Bàn phím 3D (Tải cao)',
       'Teclado 3D (Alta Carga)',
+      "3D-клавиатура (нагрузка)",
     ],
   });
 
@@ -500,6 +536,7 @@
     if (raw === 'tr' || raw.startsWith('tr-') || raw === 'turkish' || raw === 'türkçe' || raw === 'turkce') return 'tr';
     if (raw === 'vi' || raw.startsWith('vi-') || raw === 'vietnamese' || raw === 'tiếng việt' || raw === 'tieng viet') return 'vi';
     if (raw === 'pt' || raw.startsWith('pt-') || raw === 'portuguese' || raw === 'português' || raw === 'portugues') return 'pt-BR';
+    if (raw === 'ru' || raw.startsWith('ru-') || raw === 'russian' || raw === 'русский' || raw === 'russkiy') return 'ru';
     return 'en';
   }
 

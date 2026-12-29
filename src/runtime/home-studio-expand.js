@@ -24,6 +24,7 @@
         'tr|İki sütunlu görünümü genişlet|Kompakt görünüme daralt|Canlı Kotalar|Yenile|İncele|Canlı kota bekleniyor…|Etkin kota havuzu yok|5s|Hf.|{n} havuz',
         'vi|Mở rộng hai cột|Thu gọn một cột|Hạn mức trực tiếp|Đồng bộ|Chi tiết|Đang chờ hạn mức trực tiếp…|Không có nhóm hạn mức hoạt động|5g|Tuần|{n} nhóm',
         'pt-BR|Expandir duas colunas|Recolher vista compacta|Cotas ao vivo|Sincronizar|Detalhes|Aguardando cota ao vivo…|Sem cotas ativas|5h|Sem.|{n} grupos',
+        'ru|Открыть в две колонки|Свернуть в компактный вид|Живые квоты|Обновить|Подробнее|Ожидание снимка квот…|Нет активных пулов квот|5ч|Нед.|{n} пулов',
       ].map((row) => {
         const [locale, expand, collapse, pools, sync, inspect, loading, empty, fiveHour, weekly, poolCount] = row.split('|');
         return [locale, Object.freeze({ expand, collapse, pools, sync, inspect, loading, empty, fiveHour, weekly, poolCount })];
@@ -42,6 +43,7 @@
     const low = raw.toLowerCase();
     if (/^(?:zh|yue)/.test(low)) return /[-_](?:tw|hant|hk|mo)/.test(low) ? 'zh-TW' : 'zh-CN';
     if (/^pt(?:$|-)|^portugu/.test(low)) return 'pt-BR';
+    if (/^ru(?:$|-)|^(?:russian|русский)$/.test(low)) return 'ru';
     const match = low.match(/^(ja|ko|es|fr|de|tr|vi)(?:$|-)/);
     return match ? match[1] : 'en';
   };

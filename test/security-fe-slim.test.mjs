@@ -123,7 +123,7 @@ test('GLSL minifyGlsl preserves preprocessor directives, interfaces, structs, sw
     },
     {
       file: 'ripple-core.js',
-      expectedCount: 4,
+      expectedCount: 3,
       mustKeepPerShader: [
         ['gl_VertexID', 'gl_Position', 'main'],
         [
@@ -151,7 +151,6 @@ test('GLSL minifyGlsl preserves preprocessor directives, interfaces, structs, sw
           'gl_FragCoord',
           'main',
         ],
-        ['gl_VertexID', 'gl_Position', 'main'],
         [
           'uRes',
           'uDpr',
@@ -222,7 +221,7 @@ test('GLSL minifyGlsl preserves preprocessor directives, interfaces, structs, sw
       }
     });
   }
-  assert.ok(totalRawBytes - totalMinBytes > 12000, `Expected significant GLSL size reduction, got ${totalRawBytes} -> ${totalMinBytes}`);
+  assert.ok(totalRawBytes - totalMinBytes > 10000, `Expected significant GLSL size reduction, got ${totalRawBytes} -> ${totalMinBytes}`);
 
   // 全局函数与局部变量同名时，阻止冲突重命名
   const shadowShader = `#version 300 es

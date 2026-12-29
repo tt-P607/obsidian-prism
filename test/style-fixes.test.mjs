@@ -307,30 +307,26 @@ test('#392: style.css logoInk & sidebar spark target app-logo-menu-trigger>svg:f
 
   const animSrc = fs.readFileSync(path.join(ROOT, 'animated-icons.js'), 'utf8');
   assert.ok(animSrc.includes('|app-logo-menu-trigger|'), 'animated-icons.js tid regex must exclude app-logo-menu-trigger');
-  assert.ok(animSrc.includes("if (cl(btn, '[data-testid=\"app-logo-menu-trigger\"]')) return '';"), 'animated-icons.js must guard ancestor app-logo-menu-trigger');
+  assert.ok(animSrc.includes('cl(b, `[data-testid="app-logo-menu-trigger"]'), 'animated-icons.js must guard ancestor app-logo-menu-trigger');
 });
 
-test('Hotfix Bug 1: ::before-decoupled overlays never get body background/backdrop-filter, honor [data-ag-ext-plugin="1"], and crop ag-ov-br::after to 76px', () => {
+test('Hotfix Bug 1 & #535: overview-shell keeps ::before decoupling while scrollable popup overlays paint frosted glass directly on container', () => {
   const decoupledTokens = [
     '[data-ag-cs-overview-shell="1"]',
     '.animate-overview-panel',
-    '[data-testid="permissions-menu"]',
-    '[data-testid="context-menu-popup"]',
-    '[data-testid="context-menu-submenu-popup"]',
   ];
+  const isNotExcluded = (sel, tok) => {
+    const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return sel.includes(tok) && !new RegExp(`:not\\([^)]*${escaped}`).test(sel);
+  };
   for (const r of flatRules) {
     const isBeforeOrAfter = r.selector.includes('::before') || r.selector.includes('::after');
     if (isBeforeOrAfter) continue;
-    const targetsDecoupled =
-      decoupledTokens.some((tok) => r.selector.includes(tok) && !r.selector.includes(`:not(${tok})`)) ||
-      (r.selector.includes('.agy-overlay:not([data-hover-card-popup]):not([data-testid="model-selector-panel"])') &&
-        !r.selector.includes(':not(.agy-overlay)') &&
-        !r.selector.includes(' [role="menu"]'));
+    const targetsDecoupled = decoupledTokens.some((tok) => isNotExcluded(r.selector, tok));
     if (!targetsDecoupled) continue;
     // Ignore sub-rules targeting child elements inside those containers
     const tail = r.selector.split(',').find((part) =>
-      decoupledTokens.some((tok) => part.includes(tok) && !part.includes(`:not(${tok})`)) ||
-      (part.includes('.agy-overlay:not([data-hover-card-popup]):not([data-testid="model-selector-panel"])') && !part.includes(' [role="menu"]'))
+      decoupledTokens.some((tok) => isNotExcluded(part, tok))
     ) || '';
     if (/\s/.test(tail.replace(/^.*?:is\([^)]*\)\s*/, '').trim())) continue;
     // Only check container-level rules (not descendant selectors)
@@ -338,14 +334,41 @@ test('Hotfix Bug 1: ::before-decoupled overlays never get body background/backdr
     assert.equal(
       /backdrop-filter\s*:\s*blur\(/i.test(r.body),
       false,
-      `Decoupled overlay container rule must not apply backdrop-filter:blur on container itself: ${r.selector}`
+      `Decoupled overview container rule must not apply backdrop-filter:blur on container itself: ${r.selector}`
     );
     assert.equal(
       /background(?:-color|-image)?\s*:\s*(?!0\s+0|none|transparent)/i.test(r.body) &&
         !r.selector.includes('[data-ag-overview-running="1"]'),
       false,
-      `Decoupled overlay container rule must not paint opaque/translucent background on container itself: ${r.selector}`
+      `Decoupled overview container rule must not paint opaque/translucent background on container itself: ${r.selector}`
     );
+  }
+
+  // Issue #535: scrollable popup overlays (.agy-overlay / permissions-menu / context-menu-*) MUST paint
+  // background & backdrop-filter directly on container and NEVER host a scrolling ::before frosted glass backdrop.
+  const directOverlayTokens = [
+    '.agy-overlay:not([data-hover-card-popup]):not([data-testid="model-selector-panel"])',
+    '[data-testid="permissions-menu"]',
+    '[data-testid="context-menu-popup"]',
+    '[data-testid="context-menu-submenu-popup"]',
+  ];
+  for (const tok of directOverlayTokens) {
+    const directGlassRule = flatRules.find(
+      (r) =>
+        !r.selector.includes('::before') &&
+        !r.selector.includes('::after') &&
+        r.selector.includes(tok) &&
+        /backdrop-filter\s*:\s*blur\(16px\)/i.test(r.body) &&
+        /background-color\s*:\s*var\(--ag-cs-menu-bg/i.test(r.body)
+    );
+    assert.ok(directGlassRule, `Issue #535: ${tok} must paint background & backdrop-filter:blur(16px) directly on container`);
+    const badBeforeRule = flatRules.find(
+      (r) =>
+        r.selector.includes('::before') &&
+        r.selector.includes(tok) &&
+        (/backdrop-filter\s*:\s*blur\(/i.test(r.body) || /background-color\s*:\s*var\(--ag-cs-menu-bg/i.test(r.body))
+    );
+    assert.equal(badBeforeRule, undefined, `Issue #535: ${tok} must NOT attach a scrolling ::before frosted backdrop`);
   }
 
   const ovDecoupleDark = flatRules.find(
@@ -370,7 +393,8 @@ test('Hotfix Bug 1: ::before-decoupled overlays never get body background/backdr
 
   const ovBrAfter = flatRules.find(
     (r) =>
-      r.selector.includes('[data-ag-cs-overview-shell="1"][data-ag-overview-running="1"]::after') &&
+      r.selector.includes('[data-ag-overview-running="1"]') &&
+      r.selector.includes('::after') &&
       r.body.includes('ag-ov-br')
   );
   assert.ok(ovBrAfter, 'ag-ov-br::after rule must exist');
@@ -389,4 +413,154 @@ test('Hotfix Bug 1: ::before-decoupled overlays never get body background/backdr
       r.body.includes('display:none!important')
   );
   assert.ok(hideHostSvg, 'CSS must hide non-.ag-anim-icon host SVGs inside [data-ag-cs-icon-injected] buttons even if React resets data-ag-cs-orig-svg');
+
+  // [TH-011] / Issue #545: interactive approval takeover card exempt from 58vh comp-overflow clip
+  const compOvRule = flatRules.find(
+    (r) => r.selector === '[data-ag-cs-comp-overflow="1"]' && r.body.includes('max-height:min(58vh,calc(100% - 96px))!important')
+  );
+  assert.ok(compOvRule, '[TH-011] must preserve non-takeover 58vh comp-overflow guard');
+  const compTkWrap = flatRules.find(
+    (r) =>
+      r.selector.includes('html [data-ag-cs-comp-takeover="1"]') &&
+      !r.selector.includes('interaction-takeover-card') &&
+      r.body.includes('max-height:calc(100% - 32px)!important') &&
+      r.body.includes('overflow-y:auto!important')
+  );
+  assert.ok(compTkWrap, '[TH-011] #545: html [data-ag-cs-comp-takeover="1"] must relax wrapper max-height to calc(100% - 32px)');
+  const compTkCard = flatRules.find(
+    (r) =>
+      r.selector.includes('html [data-ag-cs-comp-takeover="1"]') &&
+      r.selector.includes('[data-testid="interaction-takeover-card"]') &&
+      r.selector.includes('.agy-takeover-frame') &&
+      r.body.includes('max-height:min(78vh,calc(100vh - 120px))!important') &&
+      r.body.includes('overflow-y:auto!important')
+  );
+  assert.ok(compTkCard, '[TH-011] #545: takeover card inside comp-takeover must cap at min(78vh,calc(100vh - 120px)) with overflow-y:auto');
+});
+
+test('[TH-011] Issue #545: ui-runtime measureConvPin/syncConvPin exempts interaction-takeover-card from 58vh comp-overflow in Classic & external themes', async () => {
+  const vm = (await import('node:vm')).default;
+  const makeEl = (tag, attrs = {}) => {
+    const map = new Map(Object.entries(attrs));
+    const el = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      children: [],
+      parentElement: null,
+      isConnected: true,
+      hidden: false,
+      clientHeight: 0,
+      scrollHeight: 0,
+      scrollTop: 0,
+      style: { setProperty() {}, removeProperty() {}, getPropertyValue: () => '' },
+      classList: { contains: (c) => String(map.get('class') || '').split(/\s+/).includes(c), add() {}, remove() {} },
+      get className() { return map.get('class') || ''; },
+      set className(v) { map.set('class', String(v || '')); },
+      getAttribute: (k) => (map.has(k) ? map.get(k) : null),
+      setAttribute: (k, v) => map.set(k, String(v)),
+      removeAttribute: (k) => map.delete(k),
+      hasAttribute: (k) => map.has(k),
+      appendChild(c) { c.parentElement = el; el.children.push(c); return c; },
+      removeChild(c) { el.children = el.children.filter((x) => x !== c); c.parentElement = null; return c; },
+      contains(t) { let cur = t; while (cur) { if (cur === el) return true; cur = cur.parentElement; } return false; },
+      closest(sel) {
+        const matchOne = (n, s) => s.split(',').some((p) => {
+          const t = p.trim();
+          if (t.startsWith('[data-testid="')) return n.getAttribute('data-testid') === t.slice(14, -2);
+          if (t.startsWith('.')) return n.classList.contains(t.slice(1));
+          return false;
+        });
+        for (let cur = el; cur; cur = cur.parentElement) if (matchOne(cur, sel)) return cur;
+        return null;
+      },
+      querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const ch of n.children) {
+            if (sel.split(',').some((p) => {
+              const t = p.trim();
+              if (t.startsWith('[data-testid="')) return ch.getAttribute('data-testid') === t.slice(14, -2);
+              if (t.startsWith('.')) return ch.classList.contains(t.slice(1));
+              if (t.startsWith('[') && t.endsWith(']')) return ch.hasAttribute(t.slice(1, -1));
+              return false;
+            })) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(el);
+        return out;
+      },
+    };
+    return el;
+  };
+
+  for (const themeId of ['classic', 'borealis']) {
+    const html = makeEl('html', themeId === 'classic' ? {} : { 'data-ag-theme-id': themeId });
+    const body = makeEl('body');
+    html.appendChild(body);
+    const conv = makeEl('div', { 'data-testid': 'conversation-view', 'data-cascade-id': 'cid-545' });
+    conv.clientHeight = 700;
+    conv.scrollHeight = 820;
+    const compWrap = makeEl('div', { class: 'relative w-full' });
+    compWrap.scrollHeight = 520; // > 62% of 700 (434) -> would trigger 58vh overflow if not exempted
+    const tkCard = makeEl('div', { 'data-testid': 'interaction-takeover-card' });
+    const ib = makeEl('div', { 'data-testid': 'agent-input-box' });
+    compWrap.appendChild(tkCard);
+    compWrap.appendChild(ib);
+    conv.appendChild(compWrap);
+    body.appendChild(conv);
+
+    const doc = {
+      documentElement: html,
+      body,
+      hidden: false,
+      hasFocus: () => true,
+      getElementById: () => null,
+      createElement: (t) => makeEl(t),
+      querySelector: (s) => html.querySelector(s),
+      querySelectorAll: (s) => html.querySelectorAll(s),
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    const sb = {
+      document: doc,
+      window: null,
+      globalThis: null,
+      location: { pathname: '/c/cid-545' },
+      navigator: { language: 'en-US' },
+      performance: { now: () => 1000 },
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      setTimeout,
+      clearTimeout,
+      setInterval: () => 1,
+      clearInterval() {},
+      requestAnimationFrame: () => 0,
+      cancelAnimationFrame() {},
+      Map, Set, WeakMap, WeakSet, Array, Object, Math, Number, String, Boolean, JSON, Promise, RegExp, Date,
+    };
+    sb.window = sb;
+    sb.globalThis = sb;
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8'), sb);
+    sb.__agCsUiMain({ themeId });
+
+    assert.equal(compWrap.getAttribute('data-ag-cs-comp-overflow'), null, `[${themeId}] takeover compWrap must NEVER get 58vh comp-overflow`);
+    assert.equal(compWrap.getAttribute('data-ag-cs-comp-takeover'), '1', `[${themeId}] takeover compWrap must get data-ag-cs-comp-takeover="1"`);
+
+    // Removing takeover card restores normal comp-overflow guard for tall non-takeover composers
+    compWrap.removeChild(tkCard);
+    sb.window.__agPrism.sync();
+    assert.equal(compWrap.getAttribute('data-ag-cs-comp-takeover'), null, `[${themeId}] closing takeover must clear data-ag-cs-comp-takeover`);
+    assert.equal(compWrap.getAttribute('data-ag-cs-comp-overflow'), '1', `[${themeId}] tall non-takeover compWrap must still get comp-overflow="1"`);
+
+    // Re-add .agy-takeover-frame variant and verify destroy() clears both attributes
+    const tkFrame = makeEl('div', { class: 'agy-takeover-frame' });
+    compWrap.appendChild(tkFrame);
+    sb.window.__agPrism.sync();
+    assert.equal(compWrap.getAttribute('data-ag-cs-comp-takeover'), '1', `[${themeId}] .agy-takeover-frame must also exempt compWrap`);
+    assert.equal(compWrap.getAttribute('data-ag-cs-comp-overflow'), null);
+    sb.window.__agPrism.destroy();
+    assert.equal(compWrap.getAttribute('data-ag-cs-comp-takeover'), null, `[${themeId}] destroy() must clear data-ag-cs-comp-takeover`);
+    assert.equal(compWrap.getAttribute('data-ag-cs-comp-overflow'), null, `[${themeId}] destroy() must clear data-ag-cs-comp-overflow`);
+  }
 });

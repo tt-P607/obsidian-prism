@@ -700,3 +700,190 @@ test('Ch14 (effortSlider) hosts crystal-prism-core.js with late-arrival syncMP, 
     assert.equal(ch1Expr.includes('__agCrystalPrismCore = factory'), false);
   }
 });
+
+test('[TH-009] stream-choreography breaks 2.43.1 V4b fake-history lock, supports .gap-y-3 RO, viewport-shift bridge, and 0ms keyboard abort', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'stream-choreography.js'), 'utf8');
+  const rafs = [];
+  const timers = new Map();
+  let nextTimerId = 1;
+  let now = 1000;
+  const roInstances = [];
+  const vpListeners = new Map();
+  const docListeners = new Map();
+
+  let notifyProgCalls = 0;
+  let forceBottomCalls = 0;
+  const innerList = { tagName: 'DIV', nodeType: 1, isConnected: true, className: 'relative flex flex-col gap-y-3' };
+  const vp = {
+    tagName: 'DIV',
+    nodeType: 1,
+    isConnected: true,
+    clientHeight: 600,
+    scrollHeight: 5000,
+    scrollTop: 2000,
+    firstElementChild: { tagName: 'DIV', nodeType: 1, isConnected: true, className: 'mx-auto w-full' },
+    getAttribute: (k) => (k === 'data-testid' ? 'autoscroll-viewport' : null),
+    querySelector: (s) => (s.includes('.gap-y-3') ? innerList : null),
+    addEventListener(type, fn) {
+      if (!vpListeners.has(type)) vpListeners.set(type, new Set());
+      vpListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) { vpListeners.get(type)?.delete(fn); },
+  };
+  vp.__reactFiber$test = {
+    return: {
+      memoizedProps: {
+        autoScrollRef: {
+          current: {
+            notifyProgrammaticScroll() { notifyProgCalls++; },
+            forceScrollToBottom() { forceBottomCalls++; },
+          },
+        },
+      },
+      return: null,
+    },
+  };
+
+  const convEl = {
+    tagName: 'DIV',
+    nodeType: 1,
+    isConnected: true,
+    getAttribute: (k) => (k === 'data-testid' ? 'conversation-view' : null),
+    querySelector: (s) => (s.includes('autoscroll-viewport') ? vp : null),
+  };
+
+  const fakeDoc = {
+    documentElement: { getAttribute: () => 'ultra' },
+    body: {},
+    activeElement: null,
+    querySelectorAll: () => [],
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) { docListeners.get(type)?.delete(fn); },
+  };
+
+  class FakeResizeObserver {
+    constructor(cb) { this.cb = cb; this.observed = []; this.disconnected = false; roInstances.push(this); }
+    observe(el) { this.observed.push(el); }
+    disconnect() { this.disconnected = true; this.cb = null; }
+  }
+
+  const sb = {
+    document: fakeDoc,
+    window: {},
+    performance: { now: () => now },
+    requestAnimationFrame: (fn) => { rafs.push(fn); return rafs.length; },
+    cancelAnimationFrame: (id) => { if (id > 0 && rafs[id - 1]) rafs[id - 1] = null; },
+    setTimeout: (fn, ms) => { const id = nextTimerId++; timers.set(id, { fn, due: now + (ms || 0) }); return id; },
+    clearTimeout: (id) => { timers.delete(id); },
+    ResizeObserver: FakeResizeObserver,
+    Map, Set, WeakMap, WeakSet, Array, Object, Math, Number, String, Boolean, Date, RegExp,
+  };
+  sb.window = sb;
+  sb.globalThis = sb;
+  vm.runInNewContext(src, sb);
+
+  let destroyed = false;
+  const ctl = sb.__agPrismStreamChoreography.createStreamChoreographyController({
+    isDestroyed: () => destroyed,
+    isMotionStandardOrUltra: () => true,
+    isMotionUltra: () => true,
+    isConvRunning: () => false,
+    isThoughtIsolatedNode: () => false,
+    isThoughtMutationRecord: () => false,
+    isManagedThoughtPanel: () => false,
+    setAttrIfChanged: (el, k, v) => el.setAttribute(k, v),
+    runGuardedMut: (fn) => fn(),
+  });
+
+  const advance = (ms) => {
+    now += ms;
+    for (const [id, item] of [...timers.entries()]) {
+      if (item.due <= now) { timers.delete(id); item.fn(); }
+    }
+  };
+  const flushRafs = () => { while (rafs.length) { const fn = rafs.shift(); if (typeof fn === 'function') fn(); } };
+
+  assert.equal(typeof sb.window.__agPrismNotifyViewportShift, 'function', 'Must publish window.__agPrismNotifyViewportShift');
+
+  // 1) Genuine idle mid-history reading (wasFollowingBottomAtIdle:false, no new steps) must NOT jump to bottom
+  vp.scrollTop = 2000;
+  assert.equal(
+    ctl.armConvEntryBottomPin(convEl, {
+      running: false,
+      curSteps: 12,
+      sp: { scrollTop: 2000, wasFollowingBottomAtIdle: false, totalStepsLength: 12 },
+    }),
+    false,
+    'Genuine idle mid-history reading must preserve scroll position'
+  );
+  assert.equal(vp.scrollTop, 2000);
+
+  // 2) Running conversation with stale V4b mid-history scrollTop MUST force bottom-pin, sync autoScrollRef, and beat 100ms V4b pullback
+  assert.equal(
+    ctl.armConvEntryBottomPin(convEl, {
+      running: true,
+      curSteps: 12,
+      sp: { scrollTop: 2000, wasFollowingBottomAtIdle: false, totalStepsLength: 12 },
+    }),
+    true,
+    'Running conversation must break V4b fake-history lock'
+  );
+  assert.equal(vp.scrollTop, 4400);
+  assert.ok(notifyProgCalls >= 1 && forceBottomCalls >= 1, 'Must call host autoScrollRef notifyProgrammaticScroll + forceScrollToBottom');
+  assert.equal(roInstances.at(-1).observed.includes(vp.firstElementChild), true);
+  assert.equal(roInstances.at(-1).observed.includes(innerList), true, 'Must observe .gap-y-3 inner turn container too');
+
+  // Simulate host 100ms V4b pullback -> defeated by 140ms & 340ms follow-ups
+  advance(100);
+  vp.scrollTop = 2000;
+  advance(50); // t+150ms (past 140ms)
+  assert.equal(vp.scrollTop, 4400, '140ms follow-up must counter 100ms host V4b pullback');
+  vp.scrollTop = 2100;
+  advance(210); // t+360ms (past 340ms)
+  assert.equal(vp.scrollTop, 4400, '340ms second follow-up must counter delayed host V4b pullback');
+
+  // External theme delayed hydration shift notification keeps bottom pinned & extends window up to 2400ms
+  vp.scrollHeight = 5600;
+  assert.equal(sb.window.__agPrismNotifyViewportShift({ viewport: vp, deltaY: 600, followBottom: true }), true);
+  assert.equal(vp.scrollTop, 5000);
+
+  // 3) Idle conversation whose background steps grew (curSteps > sp.totalStepsLength) MUST also force bottom-pin
+  vp.scrollHeight = 6000;
+  vp.scrollTop = 1800;
+  assert.equal(
+    ctl.armConvEntryBottomPin(convEl, {
+      running: false,
+      curSteps: 18,
+      sp: { scrollTop: 1800, wasFollowingBottomAtIdle: false, totalStepsLength: 12 },
+    }),
+    true,
+    'Idle conversation with new background steps must force bottom-pin'
+  );
+  assert.equal(vp.scrollTop, 5400);
+
+  // 4) Keyboard PageUp inside editable composer does NOT abort pin; non-editable PageUp aborts 0ms
+  const editableTarget = { closest: (s) => (s.includes('contenteditable') ? {} : null) };
+  for (const fn of [...(docListeners.get('keydown') || [])]) fn({ key: 'PageUp', target: editableTarget });
+  assert.equal(ctl.isConvEntryPinActive(vp), true, 'PageUp inside editable composer must not abort pin');
+
+  const scrollTarget = { closest: () => null };
+  for (const fn of [...(docListeners.get('keydown') || [])]) fn({ key: 'PageUp', target: scrollTarget });
+  assert.equal(ctl.isConvEntryPinActive(vp), false, 'Non-editable PageUp must abort pin in 0ms');
+  assert.equal(docListeners.get('keydown')?.size || 0, 0, 'Must detach document keydown listener on abort');
+  vp.scrollTop = 2300;
+  advance(400);
+  flushRafs();
+  assert.equal(vp.scrollTop, 2300, 'Aborted pin must cancel pending V4b timers and never yank scroll back');
+
+  // 5) Post-pin viewport shift compensates mid-history deltaY cleanly without jumping to bottom
+  assert.equal(sb.window.__agPrismNotifyViewportShift({ viewport: vp, deltaY: 120 }), true);
+  assert.equal(vp.scrollTop, 2420);
+
+  // 6) Destroy cleans up window.__agPrismNotifyViewportShift
+  destroyed = true;
+  ctl.clearTransientTimers();
+  assert.equal(sb.window.__agPrismNotifyViewportShift, undefined, 'Destroy must remove window.__agPrismNotifyViewportShift');
+});

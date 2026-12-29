@@ -55,6 +55,10 @@ const WORDS = Object.freeze({
     failed: (id) => `Falha na operação do DLC ${id}`, locked: 'Os arquivos ainda estão em uso por um processo em execução', untrusted: 'O pacote do motor ou arquivo nativo falhou na verificação de assinatura', extension: 'Uma extensão de arquivo não é permitida para este tipo de pacote', security: 'O conteúdo do pacote falhou na verificação estática de segurança', undeclared: 'O pacote contém um arquivo ausente da lista de integridade', integrity: 'A lista de integridade está ausente ou um arquivo falhou na verificação', kind: 'O tipo de pacote não está registrado',
     action: 'Pare o processo relacionado e tente novamente, ou verifique a origem do pacote e as permissões da pasta',
   },
+  ru: {
+    failed: (id) => `Сбой операции DLC ${id}`, locked: 'Файлы всё ещё заняты запущенным процессом', untrusted: 'Пакет движка или нативный файл не прошёл проверку подписи', extension: 'Расширение файла не разрешено для этого типа пакета', security: 'Содержимое пакета не прошло статическую проверку безопасности', undeclared: 'В пакете найден файл, не указанный в списке целостности', integrity: 'Список целостности отсутствует или файл не прошёл проверку', kind: 'Тип пакета не зарегистрирован',
+    action: 'Остановите связанный процесс и повторите, либо проверьте источник пакета и права доступа',
+  },
 });
 
 export function humanError(code, id, locale = 'en') {

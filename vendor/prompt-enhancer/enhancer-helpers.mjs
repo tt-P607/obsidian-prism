@@ -436,6 +436,16 @@ export function stripRejectedParams(body, baseUrl, model) {
   return body;
 }
 
+function gemThinkCfg(model) {
+  const m = String(model || '').trim().toLowerCase().replace(/^models\//, '');
+  if (!m || /(?:^|[-/])gemini-(?:1\.5|2\.0)(?:[-_.]|$)/.test(m)) return null;
+  if (/(?:^|[-/])gemini-3(?:\.\d+)?-flash/.test(m)) return { includeThoughts: false, thinkingLevel: 'MINIMAL' };
+  if (/(?:^|[-/])gemini-(?:4|helium)(?:[-_.]|$)|(?:^|[-/])gemini-3(?:\.\d+)?-pro/.test(m)) return { includeThoughts: false, thinkingLevel: 'LOW' };
+  if (/(?:^|[-/])gemini-2\.5-pro/.test(m)) return { includeThoughts: false, thinkingBudget: 128 };
+  if (/(?:^|[-/])gemini-2\.5-/.test(m)) return { includeThoughts: false, thinkingBudget: 0 };
+  return null;
+}
+
 export function buildChatReq({ baseUrl, apiKey = '', protocol = 'openai-compat', model, systemPrompt = '', messages = [], temperature = 0.3, topP, maxTokens = 2048, extraBody = null }) {
   const b = normUrl(baseUrl), proto = inferProto(protocol, b), reason = isReasoningModel(model), h = applyProviderCompatHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }, b);
   const msgs = (Array.isArray(messages) ? messages : []).filter((m) => m && typeof m.content === 'string' && m.role !== 'system').map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }));
@@ -446,8 +456,8 @@ export function buildChatReq({ baseUrl, apiKey = '', protocol = 'openai-compat',
   }
   if (proto === 'gemini') {
     if (apiKey) h['x-goog-api-key'] = apiKey;
-    const gc = { ...(maxTokens !== undefined && { maxOutputTokens: maxTokens }), ...(!reason && temperature !== undefined && { temperature }), ...(!reason && topP !== undefined && { topP }) };
-    const gemId = String(model || '').trim().replace(/^models\//i, '');
+    const gemId = String(model || '').trim().replace(/^models\//i, ''), tc = gemThinkCfg(gemId);
+    const gc = { ...(maxTokens !== undefined && { maxOutputTokens: maxTokens }), ...(!reason && temperature !== undefined && { temperature }), ...(!reason && topP !== undefined && { topP }), ...(tc && { thinkingConfig: tc }) };
     const body = stripRejectedParams({ ...(systemPrompt && { systemInstruction: { parts: [{ text: systemPrompt }] } }), contents: msgs.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })), ...(Object.keys(gc).length && { generationConfig: gc }) }, b, model);
     return { protocol: proto, headers: h, url: /\/models\/[^/]+:generateContent$/i.test(b) ? b : `${/\/v\d+(?:alpha|beta)?$/i.test(b) ? b : `${b}/v1beta`}/models/${encodeURIComponent(gemId)}:generateContent`, body };
   }
@@ -487,6 +497,10 @@ export function adaptBody(body, proto, errText, extraKeys = []) {
   }
   if (!ch && /不支持关闭思考|始终思考/i.test(e)) del(nx, 'reasoning_effort');
   if (proto === 'gemini' && nx.generationConfig && typeof nx.generationConfig === 'object') {
+    if (nx.generationConfig.thinkingConfig && (gen || /thinking|minimal|budget|level/i.test(e))) {
+      if (nx.generationConfig.thinkingConfig.thinkingLevel === 'MINIMAL' && /minimal/i.test(e)) { nx.generationConfig.thinkingConfig = { includeThoughts: false, thinkingLevel: 'LOW' }; ch = true; }
+      else del(nx.generationConfig, 'thinkingConfig');
+    }
     if (/maxoutputtokens|max_output_tokens/i.test(e) || gen) del(nx.generationConfig, 'maxOutputTokens');
     if (/topk|top_k/i.test(e) || gen) del(nx.generationConfig, 'topK');
     if (!Object.keys(nx.generationConfig).length) del(nx, 'generationConfig');

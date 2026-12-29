@@ -312,13 +312,14 @@ function render(ct,x){
     ]);
     add(fBody,[ttB,togBlk('suggester','dock.ai.promptSuggester','toggle-suggester',sgExtras),peB]);
   };
-  let loadLlm=()=>{};
+  let loadLlm=()=>{},pfP=null,pfErr=0;
   const rProf=(force)=>{
     if(!force&&hasEd())return;
     if(llmErr&&!st.profiles.length&&!pCard.__agAiEditor?.isDirty?.()){cln(pCard);add(pCard,[E('h3','dock-card-title',t('dock.ai.profilesTitle')),Fn(K.loadErrCard)?K.loadErrCard(ux,llmErr,()=>void loadLlm(),'prism-ai-load-error','prism-ai-load-retry'):/* CH20_ELIDE_START */E('div','dock-human-error','',{role:'alert','data-testid':'prism-ai-load-error'},[E('div','err-what',t('loadFailed'))])/* CH20_ELIDE_END */]);return;}
     const m=pMod();
-    if(Fn(m?.renderProfilesGroup))m.renderProfilesGroup(pCard,x,st,{isStale:stale,modalContainer:ct,onStateChange:(n)=>{mutSeq++;if(n)applySt(n);rAll(true);},onProfileMutated:onMut});
-    else /* CH20_ELIDE_START */{cln(pCard);add(pCard,[E('h3','dock-card-title',t('dock.ai.profilesTitle')),E('p','dock-muted',t('dock.ai.profilesUnavailable'))]);}/* CH20_ELIDE_END */
+    if(Fn(m?.renderProfilesGroup)){m.renderProfilesGroup(pCard,x,st,{isStale:stale,modalContainer:ct,onStateChange:(n)=>{mutSeq++;if(n)applySt(n);rAll(true);},onProfileMutated:onMut});return;}
+    cln(pCard);add(pCard,[E('h3','dock-card-title',t('dock.ai.profilesTitle')),E('p','dock-muted',t(pfErr?'dock.ai.profilesUnavailable':'dock.sys.loadingModules'))]);
+    if(!pfErr&&!pfP){pfP=Promise.resolve(callD(x,'ai-profiles-open',{})).then((r)=>{pfP=null;pfErr=r&&r.ok!==false&&Fn(pMod()?.renderProfilesGroup)?0:1;if(!stale())rProf(true);},()=>{pfP=null;pfErr=1;if(!stale())rProf(true);});}
   };
   const rAll=(force)=>{if(!stale()){syncAiStatus();rProf(force);rFeat();}};
   clrB.addEventListener('click',()=>{

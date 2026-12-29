@@ -39,7 +39,7 @@ function resolveDefaultPluginVersion(sourceDir = ROOT_DIR) {
     const pkg = JSON.parse(fs.readFileSync(path.join(sourceDir || ROOT_DIR, "package.json"), "utf8"));
     if (pkg && typeof pkg.version === "string" && pkg.version.trim()) return pkg.version.trim();
   } catch {}
-  return PLUGIN_VERSION || "1.1.3";
+  return PLUGIN_VERSION || "1.1.7-beta.2";
 }
 
 function isAutomatedTestRuntime() {
@@ -1614,6 +1614,16 @@ async function installPlugin(opts = {}) {
 
   const effectivePlatform = opts.platformOverride || process.platform;
   const isDefaultTarget = pathsEqual(targetDir, getDefaultPluginTargetDir(), effectivePlatform);
+  let watcherSynced = false;
+  if (
+    effectivePlatform === "win32" &&
+    opts.syncWatcher !== false &&
+    (opts.watcherDir || (isDefaultTarget && !isAutomatedTestRuntime()))
+  ) {
+    try {
+      watcherSynced = syncStandaloneWatcherExe({ sourceDir, watcherDir: opts.watcherDir, platformOverride: effectivePlatform }).synced;
+    } catch {}
+  }
   const hasExplicitShortcutScope = Boolean(opts.shortcutSearchDirs || opts.shortcutAdapter);
   const shouldSyncShortcuts =
     opts.syncShortcuts !== undefined
@@ -1829,6 +1839,7 @@ async function installPlugin(opts = {}) {
     preservedConfig,
     restoredFromBackup,
     registrySynced,
+    watcherSynced,
     shortcuts,
     launcher,
     deferredRelaunchHost,
@@ -2032,6 +2043,10 @@ async function uninstallPlugin(opts = {}) {
         if (safeUnlinkNoSymlink(usageCacheOverride, "obsidian-prism-usage-rollup-cache.json")) {
           purgedPaths.push(usageCacheOverride);
         }
+        const usageWalOverride = `${usageCacheOverride}.wal.jsonl`;
+        if (safeUnlinkNoSymlink(usageWalOverride, "obsidian-prism-usage-rollup-cache.json.wal.jsonl")) {
+          purgedPaths.push(usageWalOverride);
+        }
       } catch {}
     }
 
@@ -2081,6 +2096,11 @@ async function uninstallPlugin(opts = {}) {
     backedUpConfig,
     purgedPaths,
   };
+}
+
+const { syncStandaloneWatcherExe: syncWatcherExeCore } = require(path.join(ROOT_DIR, "src", "platform", "watcher-exe-sync.cjs"));
+function syncStandaloneWatcherExe(opts = {}) {
+  return syncWatcherExeCore(opts, { assertNotSymbolicLink, isProtectedUserDataPath, safeUnlinkNoSymlink, isTransientFsError });
 }
 
 function isStandaloneWatcherInstalled(opts = {}) {
@@ -2347,6 +2367,7 @@ module.exports = {
   uninstallPlugin,
   verifyLiveWindowAttach,
   getPluginInstallStatus,
+  syncStandaloneWatcherExe,
   isStandaloneWatcherInstalled,
   detectBareAntigravityRunningSync,
   formatInstallSelfCheckSummary,

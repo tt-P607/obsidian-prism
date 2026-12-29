@@ -29,7 +29,7 @@
 - **Core Focus / 核心聚焦**:
   1. **Optical Craft & Motion Order**: 4 dark & daylight themes, damped spring choreography, lightweight WebGL2 optical accents, and isolated Shadow DOM / `#ag-prism-overlay-portal` overlays. *(光学质感与动效秩序：4 套深浅配色、弹簧动效与隔离浮层)*
   2. **Zero-Degradation Lightweight Performance**: Keep 300Hz fluidity and frosted glass intact in default tiers via compile-time flattening, on-demand channels (`0 B` when off), `OffscreenCanvas` workers, and hot-path pruning. *(性能轻量与零负优化：默认档坚守 300Hz 与毛玻璃质感，关闭态 0 B)*
-  3. **11-Locale First-Class Support**: Full-stack synchronized coverage across `en` / `zh-CN` / `zh-TW` / `ja` / `ko` / `es` / `fr` / `de` / `tr` / `vi` / `pt-BR` (`0` CJK characters in non-CJK locales). *(11 语种一等公民体验，非 CJK 语种 0 汉字)*
+  3. **12-Locale First-Class Support**: Full-stack synchronized coverage across `en` / `zh-CN` / `zh-TW` / `ja` / `ko` / `es` / `fr` / `de` / `tr` / `vi` / `pt-BR` / `ru` (`0` CJK characters in non-CJK locales). *(12 语种一等公民体验，非 CJK 语种 0 汉字)*
   4. **Telemetry & Core Workbench Interaction**: 512K context vial, dual-window quota forecasts, effort slider, 2D/3D periodic model picker, Omni viewer, thought translator, slash commands, and workbench enhancements. *(上下文遥测与核心工作台增效)*
 
 - **Non-Goals / 明确不做的事** (Proposals crossing these boundaries stay outside the main repository; downstream `GPL-3.0-only` forks or independent companion tools are welcome):
@@ -61,8 +61,8 @@
 
 To prevent channel collisions and core bundle bloat, every injected module is governed by [`src/channels/registry.cjs`](../src/channels/registry.cjs) as the single source of truth and enforced by [`test/gates/bundle-budget.test.mjs`](../test/gates/bundle-budget.test.mjs):
 
-- **Core Entry `Ch1` (Core Runtime)**: Hard ceiling **`< 450,000 B`** across `auto` + all 11 locales (per [`ADR-008`](./adr/ADR-008-budget-headroom-and-anti-obfuscation.md) and [`ADR-010`](./adr/ADR-010-11-locales-gate-admission.md), live ceiling verified by [`test/gates/bundle-budget.test.mjs`](../test/gates/bundle-budget.test.mjs); `crystal-prism-core.js` resides in `Ch14`). Non-first-paint heavy modules must never be added to `Ch1`. *(主入口硬上限 `< 450,000 B`，以 `bundle-budget.test.mjs` 实测为准，严禁塞入非首屏重模块)*
-- **Allocated On-Demand / Deferred Channels (30 active + 1 deferred (31 registered) in [`src/channels/registry.cjs`](../src/channels/registry.cjs), spanning `Ch2–Ch31`, including `Ch30 themePack` and `Ch31 convReorder`; live budgets enforced by `npm run test:gates`)**:
+- **Core Entry `Ch1` (Core Runtime)**: Hard ceiling **`< 450,000 B`** across `auto` + all 12 locales (per [`ADR-008`](./adr/ADR-008-budget-headroom-and-anti-obfuscation.md), [`ADR-010`](./adr/ADR-010-11-locales-gate-admission.md), and [`ADR-014`](./adr/ADR-014-12-locales-russian-gate-admission.md), live ceiling verified by [`test/gates/bundle-budget.test.mjs`](../test/gates/bundle-budget.test.mjs); `crystal-prism-core.js` resides in `Ch14`). Non-first-paint heavy modules must never be added to `Ch1`. *(主入口硬上限 `< 450,000 B`，以 `bundle-budget.test.mjs` 实测为准，严禁塞入非首屏重模块)*
+- **Allocated On-Demand / Deferred Channels (31 active + 1 deferred (32 registered) in [`src/channels/registry.cjs`](../src/channels/registry.cjs), spanning `Ch2–Ch32`, including `Ch30 themePack`, `Ch31 convReorder`, and `Ch32 holidaySnow`; live budgets enforced by `npm run test:gates`)**:
 
 | Channel | ID | Module Label | Tier | Primary Config Keys | Budget (`budgetBytes`) | Default State |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -97,6 +97,7 @@ To prevent channel collisions and core bundle bloat, every injected module is go
 | `Ch29` | `nativeSkin` | Native Zone Theme Skin | `runtime` | `nativeSkin`, `palette`, `themeOverride`, `lightPreset`, `accentTone`, `cornerStyle` | `49,152 B` (`48 KB`) | `on` (`0 B` when `off`) |
 | `Ch30` | `themePack` | Theme Pack Engine (Borealis & Declarative Themes) | `addon` | `themeId`, `borealisHomePreset`, `themeOverride`, `language`, `motionLevel`, `performanceMode` | `1,966,080 B` (`1,920 KB`) | `off` for `classic` (`0 B`) |
 | `Ch31` | `convReorder` | Sidebar Conversation Drag-to-Reorder | `addon` | `convReorder` | `24,576 B` (`24 KB`) | `on` (`0 B` when `off`) |
+| `Ch32` | `holidaySnow` | Holiday Snow Enhancer | `runtime` | `themeId`, `motionLevel` | `24,576 B` (`24 KB`) | `on` for `classic` (`0 B` when `off` / ext theme) |
 
 ### `Ch18+` Reserved Channel Slot Registry / `Ch18+` 预留通道槽位表 & 准入规则
 
@@ -118,7 +119,8 @@ To prevent channel slot collisions across parallel backlog PRs and upcoming arch
 | `Ch29` | `nativeSkin` | Core Team (`Allocated / Active`, [PR #529](https://github.com/RMvdesi/obsidian-prism/pull/529)) | Native zone theme skinning (`vendor/native-skin/*`); default `on` (`0 B` when `off`), radio-group card framing refined via PR #529 *(原生区换肤通道，默认 `on`，关闭态 `0 B`)* |
 | `Ch30` | `themePack` | Core Team (`Allocated / Active`, ADR-013) | Declarative CSS themes including official Ed25519-signed `theme-borealis` (`RMvdesi/prism-borealis-console`, dynamically assembled via signed `manifest.entry`); default `classic` compiles to `0 B` |
 | `Ch31` | `convReorder` | Core Team (`Allocated / Active`) | Drag-to-reorder sidebar conversations (`vendor/conv-reorder/conv-reorder-client.js`); default `on` (`0 B` when `off`) *(侧边栏会话拖拽排序按需通道，默认 `on`，关闭态 `0 B`)* |
-| `Ch32+` | *TBD / 待议* | Queue / New RFCs | Reserved for future approved RFC channel reservations *(预留给后续已对齐 RFC 领号，待议)* |
+| `Ch32` | `holidaySnow` | Core Team (`Allocated / Active`) | Holiday snow overlay enhancer extracted from `Ch1` (`src/runtime/holiday-snow-enhancer.js`); active on `classic` theme with motion enabled, `0 B` when `motionLevel: 'off'` or external theme *(从 `Ch1` 抽离的节日雪效增强按需通道，默认仅 `classic` 且动效开启时挂载，关闭或外置主题态 `0 B`)* |
+| `Ch33+` | *TBD / 待议* | Queue / New RFCs | Reserved for future approved RFC channel reservations *(预留给后续已对齐 RFC 领号，待议)* |
 
 1. **Issue / RFC First**: Any proposal touching **> 3 files** or adding a **`Ch18+` on-demand channel** **MUST first submit a GitHub Issue / RFC** to align on product necessity, Non-Goals, config keys, and byte budget before implementation, and receive an assigned channel slot from maintainers (see [Discussions #205](https://github.com/RMvdesi/obsidian-prism/discussions/205)). *(先领号，再开工：>3 文件新功能或新增 `Ch18+` 通道须先提 Issue/RFC 对齐并领号)*
 2. **Pause Policy for Unaligned Large PRs**: Large feature PRs opened without prior direction alignment and slot reservation will be paused without a review schedule to protect architecture hygiene and maintainer bandwidth. *(未对齐大 PR 暂停评审且不承诺排期)*

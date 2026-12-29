@@ -14,6 +14,7 @@
     { id: 'tr', label: 'Türkçe', htmlLang: 'tr', intl: 'tr-TR' },
     { id: 'vi', label: 'Tiếng Việt', htmlLang: 'vi', intl: 'vi-VN' },
     { id: 'pt-BR', label: 'Português (Brasil)', htmlLang: 'pt-BR', intl: 'pt-BR' },
+    { id: 'ru', label: 'Русский', htmlLang: 'ru', intl: 'ru-RU' },
   ]);
 
   const SUPPORTED_LANG_IDS = Object.freeze(LANG_OPTIONS.map((opt) => opt.id));
@@ -43,6 +44,7 @@
     if (clean === 'tr' || clean.startsWith('tr-') || clean === 'turkish' || clean === 'türkçe' || clean === 'turkce') return 'tr';
     if (clean === 'vi' || clean.startsWith('vi-') || clean === 'vietnamese' || clean === 'tiếng việt' || clean === 'tieng viet') return 'vi';
     if (clean === 'pt' || clean.startsWith('pt-') || clean === 'portuguese' || clean === 'português' || clean === 'portugues') return 'pt-BR';
+    if (clean === 'ru' || clean.startsWith('ru-') || clean === 'russian' || clean === 'русский' || clean === 'russkiy') return 'ru';
     if (clean === 'yue' || clean.startsWith('yue-') || clean === 'zh-yue' || clean.includes('cantonese')) {
       return 'zh-CN';
     }

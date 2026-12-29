@@ -14,7 +14,7 @@ Multi-theme cover gallery · Classic & Borealis flagship themes · Codex-grade c
 
 <p>
   <a href="https://github.com/RMvdesi/obsidian-prism/releases"><img src="https://img.shields.io/github/v/release/RMvdesi/obsidian-prism?style=flat-square&color=3186ff&label=Release" alt="Latest Release" /></a>
-  <img src="https://img.shields.io/badge/Version-1.1.3-0f172a?style=flat-square" alt="Version 1.1.3" />
+  <img src="https://img.shields.io/badge/Version-1.1.7--beta.2-0f172a?style=flat-square" alt="Version 1.1.7-beta.2" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20Universal%20%7C%20Linux-1e293b?style=flat-square" alt="Platform" />
   <a href="https://github.com/RMvdesi/obsidian-prism/actions"><img src="https://img.shields.io/github/actions/workflow/status/RMvdesi/obsidian-prism/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-2563eb?style=flat-square" alt="License: GPL-3.0" /></a>
@@ -24,7 +24,7 @@ Multi-theme cover gallery · Classic & Borealis flagship themes · Codex-grade c
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/hero-dark.webp" />
   <source media="(prefers-color-scheme: light)" srcset="assets/screenshots/hero-light.webp" />
-  <img src="assets/screenshots/hero-dark.webp" width="100%" alt="Obsidian Prism v1.1.3 showcase" />
+  <img src="assets/screenshots/hero-dark.webp" width="100%" alt="Obsidian Prism v1.1.7-beta.2 showcase" />
 </picture>
 
 <sub>Footage is rendered frame by frame by an offline stage that runs this repository's front-end source directly. All workspaces and conversations shown are fictional.</sub>
@@ -112,7 +112,7 @@ Multi-theme cover gallery · Classic & Borealis flagship themes · Codex-grade c
 - **2D Periodic Model Picker & Optional 3D Keyboard**: Defaults to a featherweight flat 2D periodic table (supporting the latest **`Gemini Helium`**), with the tactile **3D mechanical keyboard** available as a clean install/uninstall official DLC.
 - **Static, Video & Steam Scene Wallpapers**: Mix curated worlds, local read-only images (JPG/PNG/WebP/GIF/AVIF) & MP4/WebM loops, or live Steam Workshop scenes with a **conversation scrim slider (`0%–100%`)** that pauses silently when unfocused.
 - **Pixel Companions (Beta) & Optional Chat Mode (Beta)**: Drag and stack companions five high beside 11 day/night habitat props with winter knit hat/scarf decor and typing snow-shedding (off under Borealis). Flip on optional **Chat Mode** anytime for everyday folders and custom instructions, plus a built-in side-pane browser and large-file streaming viewer.
-- **11 languages & worry-free Windows hygiene**: Full UI coverage in `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `tr`, `vi`, and `pt-BR`. Runs with **zero resident Windows Watcher processes** (waking only on demand so strict antivirus stays quiet), a **3-tier memory watermark shield + safe offline conversation archiving**, and native **Windows NTFS Junction** support.
+- **12 languages & worry-free Windows hygiene**: Full UI coverage in `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `es`, `fr`, `de`, `tr`, `vi`, `pt-BR`, and `ru`. Runs with **zero resident Windows Watcher processes** (waking only on demand so strict antivirus stays quiet), a **3-tier memory watermark shield + lock-safe online & offline conversation archiving**, and native **Windows NTFS Junction** support.
 
 > Every optional module and official DLC (`theme-borealis`, `wallpaper-scene-engine`, `periodic-keyboard-3d`) installs and toggles independently — turn something off and it drops to **`0 B`** overhead.
 
@@ -121,7 +121,7 @@ Multi-theme cover gallery · Classic & Borealis flagship themes · Codex-grade c
 <details>
 <summary><strong>Technical details: architecture, performance, security & telemetry (click to expand)</strong></summary>
 
-**Obsidian Prism (`v1.1.3`)** delivers Classic (4 palettes) & Borealis (4×2 ceramic theme DLC) with a multi-theme cover gallery, the unified right-hand Prism Dock, host workbench & inline diff enhancements, a built-in side-pane browser and streaming multi-format file viewer, live quota telemetry, chain-of-thought translation, static/video/scene wallpapers, and 3 official DLC extensions with signature or SHA-256 verification for the Antigravity desktop client through a modular on-demand local plugin architecture — without altering host business logic or conflicting with external plugins:
+**Obsidian Prism (`v1.1.7-beta.2`)** delivers Classic (4 palettes) & Borealis (4×2 ceramic theme DLC) with a multi-theme cover gallery, the unified right-hand Prism Dock, host workbench & inline diff enhancements, a built-in side-pane browser and streaming multi-format file viewer, live quota telemetry, chain-of-thought translation, static/video/scene wallpapers, and 3 official DLC extensions with signature or SHA-256 verification for the Antigravity desktop client through a modular on-demand local plugin architecture — without altering host business logic or conflicting with external plugins:
 
 - **Classic (4 Palettes), Borealis (4×2 Ceramic DLC) & Multi-Theme Cover Gallery**: Includes Classic dark palettes (**Obsidian Dark** & **Warm Charcoal**) and porcelain daylight presets (**Daylight Crystal** & **Warm Alabaster**) with automatic host light/dark tracking and `external` host palette passthrough, unified Smoked Obsidian faceted surfaces, 5 accent tones (Follow Model, Cobalt, Iris, Amber, and Graphite Monochrome `mono`), optional `Ch22` `prism`/`aura` user bubbles & `duotone` permission icons, 3 corner radius scales, 4 code monospace font stacks with ligature toggle, and ambient glow intensity controls — plus the official Ed25519 V2-signed [**Borealis** (`theme-borealis`)](https://github.com/RMvdesi/prism-borealis-console) 4×2 ceramic theme DLC (`terracotta`, `porcelain`, `lilac_mint`, `deep_night` × dark/light + 3D aurora orb) loaded via `Ch30 themePack`, managed inside the **Prism Dock → Theme Gallery** with living covers, in-gallery README previews, standalone recognition, and the global **Theme Auto-Update** toggle (`themeAutoUpdate`, default on).
 - **300Hz Zero-Degradation Pipeline, 5-Step Ink Streaming & `0fps` Semantic Afterglow**: Achieves full `300.0 fps` mouse-sweep responsiveness without stripping frosted glass (`backdrop-filter`) or visual polish: eliminates interactive layout thrashing via scoped `WeakMap` visibility caching and `ResizeObserver`, expands top-level `:is()` selectors at load time (`230 → 0` `universal-via-:is` rules, `-85.93%` total universal rules), isolates `overview-panel` backdrop blur onto a static `::before` layer, uses linear-light `lmix()` + 3-channel TPDF shader dithering to eliminate 8-bit banding, renders streaming responses with `CSS.highlights` **5-step ink fade-in** (zero wrapper nodes, zero forced layout reflow across `34k+`-node sessions), caps steady-state background aurora to `~30fps` while allowing gentle low-frequency dual-harmonic `conv-aura` idle motion in foreground `balanced`/`quality`, and enters `0fps` deep sleep on blur or `performance` mode.
@@ -130,7 +130,7 @@ Multi-theme cover gallery · Classic & Borealis flagship themes · Codex-grade c
 - **Defense-in-Depth Security & Local Isolation**: Enforces top-level main-frame verification on all privileged `__agPrism*` CDP bindings (rejecting sub-`<iframe>` RPC calls); hardens the loopback streaming gateway and background daemon with fail-closed `Host` and cross-site request checks, UNC/NT device-path blocking, `realpath` blocking of sensitive credential files and Google/Antigravity core credential directories (while safely permitting trusted `~/.gemini/{config,antigravity,antigravity-cli}` Windows NTFS junctions per [`#492`](https://github.com/RMvdesi/obsidian-prism/issues/492) / [PR #364](https://github.com/RMvdesi/obsidian-prism/pull/364) and macOS `/var` system links), and in-memory pre-write SHA-256 verification on updates; enforces Git repo boundaries, fail-closed `.git` gitfile/UNC checks, `--literal-pathspecs`, `--no-optional-locks`, and safe `[filter]` downgrade on Inline Diff RPC; isolates local HTML previews with per-directory `HMAC-SHA256` read-only sub-tokens and restricted `sandbox` attributes (without `allow-same-origin`), while preventing cross-origin `apiKey` reuse, disabling upstream redirects, and blocking cloud-metadata/unsafe ports in thought translation requests.
 - **Zero-Stall Telemetry, Dual-Window Quota & 512K Context Vial**: Eliminates 7.2s trajectory reload stalls via incremental state alignment, adds **`Gemini Helium (2He)`** (`501.6nm`) support, **3-tier zero-false-positive model routing**, and **`2.41.3+` manual 60s quota refresh**, verifies local loopback endpoints via strict OS PID-port ownership checks, slices `/btw` (`ephemeralFork`) prefixes without double billing, surfaces live `routedModel` & gray-route badges (`⚡`) plus clickable Latest/Avg cache hit rate toggles, supports paired 5h/weekly quota forecasts with `vendor/pulse-dashboard/` (`ATtacK030130/antigrative-dashboard` `v0.9.1`, MIT), renders a 6-KPI height-aligned Home Studio dual-column view with paired `5h`/`weekly` quota pools, and yields automatically when standalone external plugins are active.
 - **Dual-Mode Thought Translator**: Isolated into an on-demand module (`0 B` injected when off) supporting pre-paint `0ms` hydration (`thought-fast-cache`), zero-config **Machine Translation** and **OpenAI-Compatible Streaming Translation**, zero-dependency async Windows/macOS OS system proxy auto-detection (plus Fake-IP TUN auto-mode) and keyless local endpoints (`localhost` / LAN Ollama, LM Studio, vLLM without requiring an API key); preserves custom relay URL paths without forced `/v1`; safely restores `file://` source paths and `#L` line-number jump pills under a strict `file://`-only protocol allowlist; adds a concurrency-limited (`max = 3`) viewport-priority queue, per-block retry/re-translate controls, **Immersive vs. Stacked Bilingual** view modes, and cache management. API keys and custom prompts are stored locally in `~/.gemini/config/` (`0600` permissions).
-- **Modular 31-Channel Microkernel & 3 Official DLCs**: Splits the runtime into a lean `ui-runtime.js` microkernel and **31 on-demand/deferred channels (`Ch2–Ch31`, 30 active + 1 deferred `Ch29 nativeSkin`)** compiled with zero-`eval` synchronous UTF-16 LZSS compression and a unified disk cache (`.bundle-cache.json`) for fast cold starts, with `< 10 ms` single-flight incremental `refreshConfig` sync, API-key-sanitized JSON export/import, zero-resident Windows Watcher one-shot wake-up, a 3-tier memory watermark / `GOMEMLIMIT` & real-time locked offline archive shield, and an allowlisted Official DLC framework (`src/dlc/dlc-paradigm.mjs` with 1:1 ZIP integrity verification & multi-version SHA-256 trust roots) backing **3 official DLCs**: `theme-borealis` ([`RMvdesi/prism-borealis-console`](https://github.com/RMvdesi/prism-borealis-console), Ed25519 V2 manifest signature), `wallpaper-scene-engine`, and `periodic-keyboard-3d` (pinned SHA-256 + Ed25519 signature), with the global **Theme Auto-Update** toggle (`themeAutoUpdate`, default on).
+- **Modular 32-Channel Microkernel & 3 Official DLCs**: Splits the runtime into a lean `ui-runtime.js` microkernel and **32 on-demand/deferred channels (`Ch2–Ch32`, 31 active + 1 deferred `Ch29 nativeSkin`)** compiled with zero-`eval` synchronous UTF-16 LZSS compression and a unified disk cache (`.bundle-cache.json`) for fast cold starts, with `< 10 ms` single-flight incremental `refreshConfig` sync, API-key-sanitized JSON export/import, zero-resident Windows Watcher one-shot wake-up, a 3-tier memory watermark / `GOMEMLIMIT` & lock-safe online/offline archive shield, and an allowlisted Official DLC framework (`src/dlc/dlc-paradigm.mjs` with 1:1 ZIP integrity verification & multi-version SHA-256 trust roots) backing **3 official DLCs**: `theme-borealis` ([`RMvdesi/prism-borealis-console`](https://github.com/RMvdesi/prism-borealis-console), Ed25519 V2 manifest signature), `wallpaper-scene-engine`, and `periodic-keyboard-3d` (pinned SHA-256 + Ed25519 signature), with the global **Theme Auto-Update** toggle (`themeAutoUpdate`, default on).
 
 </details>
 
@@ -206,7 +206,7 @@ Then click the top-right **Prism Dock** icon (or press `Alt+Shift+P`) to open th
 npm run inject                 # One-shot live injection into running Antigravity windows
 npm run remove                 # Cleanly remove all styles/widgets and restore stock UI
 npm run archive:conversations  # Inspect conversation DB bloat & safely archive old subagent sessions offline (reversible)
-npm run test:gates             # Run all 6 architectural, security, budget, 11-locale & version gates
+npm run test:gates             # Run all 6 architectural, security, budget, 12-locale & version gates
 npm run version:check          # Verify all static version anchors & CHANGELOG hygiene
 npm test                       # Run full zero-dependency security, bundle & regression test suite
 npm run build:installer        # Build standalone Windows installer (.exe)
@@ -216,7 +216,7 @@ npm run build:macos            # Build standalone macOS Universal bundle (.dmg)
 #### Core Repository Layout
 ```text
 obsidian-prism/
-├── plugin.json                         # Antigravity native plugin manifest (obsidian-prism@1.1.3)
+├── plugin.json                         # Antigravity native plugin manifest (obsidian-prism@1.1.7-beta.2)
 ├── LICENSE / NOTICE / CITATION.cff     # GPL-3.0 license, attribution terms & citation metadata
 ├── THIRD_PARTY_NOTICES.md              # Preserved copyright & license notices for MIT upstreams
 ├── assets/                             # Vector plugin icon & documentation screenshots
@@ -224,7 +224,7 @@ obsidian-prism/
 ├── .github/                            # ARCHITECTURE.md, CONTRIBUTING.md, AI_POLICY.md, SECURITY.md, workflows & templates
 ├── cdp.js / inject.js / remove.js      # Zero-eval LZSS compiler, on-demand disk cache & attach/removal
 ├── style.css                           # Four themes, Smoked Obsidian surfaces & workbench styles
-├── i18n-locales.js / i18n-core.js      # 11-locale localization tables (zh-CN/zh-TW/en/ja/ko/es/fr/de/tr/vi/pt-BR)
+├── i18n-locales.js / i18n-core.js      # 12-locale localization tables (zh-CN/zh-TW/en/ja/ko/es/fr/de/tr/vi/pt-BR/ru)
 ├── motion-engine.js / animated-icons.js# 4-tier damped spring physics & animated UI icons
 ├── ripple-core.js / conv-aura.js       # 300Hz split-rate WebGL2 horizon shader & 0fps semantic cues
 ├── smooth-caret.js / dual-mascot-rig.js# Read/write-separated caret tracking & pixel mascot rig
@@ -238,7 +238,7 @@ obsidian-prism/
 ├── prism-rim-canvas.js                 # Controller 5: Cursor-reactive border highlight controller
 ├── host-workbench-enhancer.js          # Controller 6: Extension panel theme bridge, code fold & rail outline
 ├── ui-runtime.js                       # Frontend microkernel: fast config sync & lifecycle orchestration
-├── src/                                # Layered core (L0–L3): config / utils / cdp / compat / compiler / channels (31 on-demand/deferred channels: Ch2–Ch31, 30 active + 1 deferred Ch29 nativeSkin) / dlc / security / runtime (incl. mascotBond Ch10.5, visualAccents Ch22, hostPerf Ch26, codexFlow Ch27, sideStage Ch28, nativeSkin Ch29, themePack Ch30, convReorder Ch31) / platform / daemon
+├── src/                                # Layered core (L0–L3): config / utils / cdp / compat / compiler / channels (32 on-demand/deferred channels: Ch2–Ch32, 31 active + 1 deferred Ch29 nativeSkin) / dlc / security / runtime (incl. mascotBond Ch10.5, visualAccents Ch22, hostPerf Ch26, codexFlow Ch27, sideStage Ch28, nativeSkin Ch29, themePack Ch30, convReorder Ch31, holidaySnow Ch32) / platform / daemon
 ├── sidecars/daemon/                    # Persistent local daemon (settings/metrics/usage/repo/archiver/thought/omni/inline-diff/wallpaper/partitions/dlc)
 ├── vendor/                             # On-demand channel modules: pulse-dashboard (v0.9.1), effort-slider, thought-translator, inline-diff, wallpaper, omni-viewer, sidebar-studio, host-i18n, periodic-picker, clawd-mascot, prompt-suggester, project-partitions (Ch17), side-panel-vtabs (Ch18), custom-assets (Ch19), prism-dock (Ch20), prompt-enhancer (Ch23), context-guard (Ch24), composer-drafts (Ch25), codex-flow (Ch27), side-stage (Ch28), native-skin (Ch29, deferred) & conv-reorder (Ch31)
 │                                       # Note: borealis (Ch30 content) lives in its dedicated official repo RMvdesi/prism-borealis-console and loads dynamically via signed DLC
@@ -271,7 +271,7 @@ Any fork, modification, port, or redistribution must comply with all three requi
   author       = {RMvdesi},
   title        = {{Obsidian Prism: Modular Optical UI, Workbench Enhancements, Omni File Viewer, Quota Telemetry & Thought Translator for Antigravity}},
   year         = {2026},
-  version      = {1.1.3},
+  version      = {1.1.7-beta.2},
   license      = {GPL-3.0-only},
   url          = {https://github.com/RMvdesi/obsidian-prism}
 }

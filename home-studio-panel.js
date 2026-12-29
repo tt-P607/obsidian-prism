@@ -48,12 +48,13 @@ fr|sous-agents|tokens||entr.|sort.|Quota bas|Presque épuisé|Optimal|Que faison
 de|Subagenten|Token||Ein|Aus|Wenig Kontingent|Wird knapp|Reichlich|Was steht als Nächstes an|||Alle|Aktuell|Aktiv|Verlauf|Nur lokal|Nur lokal gespeicherte Sitzungen (ohne Cloud)|Umfasst die Nutzung gelöschter und archivierter Sitzungen für eine fortlaufende Gesamtstatistik|Lokaler Gemini-API-Schlüssel aktiv — Cloud-Modellkontingente sind nicht verfügbar
 tr|alt ajan|token||giriş|çıkış|Düşük Kota|Azalıyor|Yeterli|Sırada ne var|||Tümü|Geçerli|Etkin|Geçmiş|Yalnızca yerel|Yalnızca yerel kayıtlı oturumlar (bulut hariç)|Toplamların sürekliliğini korumak için silinen ve arşivlenen oturumların kullanımını içerir|Yerel Gemini API Anahtarı kullanılıyor — bulut model kotaları kullanılamıyor
 vi|subagent|token||vào|ra|Quota thấp|Sắp cạn|Dồi dào|Tiếp theo làm gì|||Tất cả|Hiện tại|Đang chạy|Lịch sử|Chỉ cục bộ|Chỉ tính phiên lưu cục bộ (không tính đám mây)|Gồm các phiên đã xóa/lưu trữ để giữ tổng liên tục|Đang dùng Gemini API Key cục bộ — hạn mức mô hình đám mây không khả dụng
-pt-BR|subagentes|tokens||entr.|saída|Cota Baixa|Acabando|Saudável|O que vem a seguir|||Todas|Atuais|Ativas|Histórico|Apenas local|Contabiliza só sessões locais salvas (sem nuvem)|Inclui sessões excluídas e arquivadas para manter totais contínuos|Usando Gemini API Key local — as cotas de modelos na nuvem estão indisponíveis`.split('\n').map((s) => { const [lang, ...a] = s.split('|'); a[2] ||= 'Swarm'; a[9] ||= ', '; a[10] ||= '?'; return [lang, a]; })
+pt-BR|subagentes|tokens||entr.|saída|Cota Baixa|Acabando|Saudável|O que vem a seguir|||Todas|Atuais|Ativas|Histórico|Apenas local|Contabiliza só sessões locais salvas (sem nuvem)|Inclui sessões excluídas e arquivadas para manter totais contínuos|Usando Gemini API Key local — as cotas de modelos na nuvem estão indisponíveis
+ru|субагентов|токенов||вх.|исх.|Мало квоты|На исходе|В норме|Что дальше|||Все|Текущие|Активные|История|Только локально|Учитываются только локально сохранённые сессии (без облака)|Включает удалённые и архивные сессии для непрерывности общей статистики|Используется локальный Gemini API Key — облачные квоты моделей недоступны`.split('\n').map((s) => { const [lang, ...a] = s.split('|'); a[2] ||= 'Swarm'; a[9] ||= ', '; a[10] ||= '?'; return [lang, a]; })
   );
   const METRIC_FB = Object.fromEntries(
-    `zh-CN|总计|计费|计费 Token|统计全部 Token 用量（含缓存读取）|不含免计费缓存读取（Cache Read）
-zh-TW|總計|計費|計費 Token|統計全部 Token 用量（含快取讀取）|不含免計費快取讀取（Cache Read）
-en|Total|Billable|Billable tokens|Includes all tokens (including cache reads)|Excludes non-billable cache reads
+    `zh-CN|总计|计费|不含缓存 Token|统计完整真实消耗（新输入 + 缓存命中 + 输出；缓存读取同样计入额度）|仅统计未命中缓存的新输入与输出（不含缓存读取）
+zh-TW|總計|計費|不含快取 Token|統計完整真實消耗（新輸入 + 快取命中 + 輸出；快取讀取同樣計入額度）|僅統計未命中快取的新輸入與輸出（不含快取讀取）
+en|Total|Billable|Billable tokens|Includes all tokens (input + cache read + output; cache reads also consume quota)|Excludes cache reads (new input + output only)
 ja|合計|課金|課金トークン|キャッシュ読込を含む総トークン|無料のキャッシュ読込を除外
 ko|합계|과금|과금 토큰|캐시 읽기 포함 전체 토큰|무료 캐시 읽기 제외
 es|Total|Facturable|Tokens facturables|Incluye lectura de caché|Excluye lecturas de caché gratuitas
@@ -61,7 +62,8 @@ fr|Total|Facturé|Jetons facturés|Inclut la lecture du cache|Exclut les lecture
 de|Gesamt|Berechnet|Berechnete Token|Inklusive Cache-Lesevorgängen|Ohne kostenfreie Cache-Lesevorgänge
 tr|Toplam|Ücretli|Ücretli token|Önbellek okuma dahil tümü|Ücretsiz önbellek okumalarını hariç tutar
 vi|Tổng|Tính phí|Token tính phí|Gồm tất cả token (cả đọc cache)|Không tính lượt đọc cache miễn phí
-pt-BR|Total|Cobrável|Tokens cobráveis|Inclui leituras de cache|Exclui leituras de cache gratuitas`.split('\n').map((s) => { const [lang, ...a] = s.split('|'); return [lang, a]; })
+pt-BR|Total|Cobrável|Tokens cobráveis|Inclui leituras de cache|Exclui leituras de cache gratuitas
+ru|Всего|Оплач.|Оплачиваемые токены|Включая все токены (с чтением кэша)|Без бесплатного чтения кэша`.split('\n').map((s) => { const [lang, ...a] = s.split('|'); return [lang, a]; })
   );
   const hasTok = (r, c) => !!(r?.days && (toNum(r.calls) > 0 || Object.values(r.days).some((d) => d && (toNum(d.total || d.tokens) > 0 || (c && toNum(d.calls) > 0)))));
   const sT = (f, m) => G.setTimeout(f, m), cT = (t) => G.clearTimeout(t);
@@ -638,11 +640,22 @@ pt-BR|Total|Cobrável|Tokens cobráveis|Inclui leituras de cache|Exclui leituras
         const swarmSub = subTok > 0 ? (isFn(ui.swarmSplitSub) ? ui.swarmSplitSub(100 - subPct, subPct) : ui.swarmSplitFmt ? ui.swarmSplitFmt.replace('{0}', 100 - subPct).replace('{1}', subPct) : `Main ${100 - subPct}% · ${uL[2]} ${subPct}%`) : '';
         const sT = `${data.sessions}${subSes > 0 ? ` + ${subSes} ${uL[0]}` : ''}${arSplit ? ` (${arSplit})` : ''}`;
         const sTip = arch > 0 && scL[6] ? `${sT} · ${scL[6]}` : sT;
+        const isCn = lang === 'zh-CN', isTw = lang === 'zh-TW';
+        const tokBreakdown = data.cacheReadTokens > 0
+          ? (isCn ? `新入 ${fmtTok(data.uncachedInput || 0)} + 缓存命中 ${fmtTok(data.cacheReadTokens)} + 输出 ${fmtTok(data.outputTokens || 0)}`
+            : isTw ? `新入 ${fmtTok(data.uncachedInput || 0)} + 快取命中 ${fmtTok(data.cacheReadTokens)} + 輸出 ${fmtTok(data.outputTokens || 0)}`
+            : `In ${fmtTok(data.uncachedInput || 0)} + Cache ${fmtTok(data.cacheReadTokens)} + Out ${fmtTok(data.outputTokens || 0)}`)
+          : '';
+        const cacheTag = metricMode !== 'billable' && data.cacheReadTokens > 0
+          ? (isCn ? `含缓存 ${fmtTok(data.cacheReadTokens)}` : isTw ? `含快取 ${fmtTok(data.cacheReadTokens)}` : `incl. ${fmtTok(data.cacheReadTokens)} cache`)
+          : '';
+        const tokSub = cacheTag && swarmSub ? `${cacheTag} · ${swarmSub}` : cacheTag || swarmSub || scL[4];
+        const tokTip = `${fmtCnt(data.tokens)} ${uL[1]}${tokBreakdown ? ` (${tokBreakdown})` : ''}${swarmSub ? ` · ${swarmSub}` : ''}`;
         const stats = dv(stC + 's');
         for (const [k, lb, vt, tt, stx] of [
           ['sessions', ui.kpiSessions || 'Sessions', fmtCnt(data.sessions), sTip, sS],
           ['calls', ui.kpiCalls || 'Messages', fmtCnt(data.calls), data.calls],
-          ['tokens', metricMode === 'billable' ? (ui.kpiBillableTokens || (METRIC_FB[normStudioLang(lang)] || METRIC_FB.en)[2]) : (ui.kpiTokens || 'Total tokens'), fmtTok(data.tokens), `${fmtCnt(data.tokens)} ${uL[1]}${swarmSub ? ` (${swarmSub})` : ''}`, swarmSub || scL[4]],
+          ['tokens', metricMode === 'billable' ? (METRIC_FB[normStudioLang(lang)] || METRIC_FB.en)[2] : (ui.kpiTokens || 'Total tokens'), fmtTok(data.tokens), tokTip, tokSub],
           ['days', ui.kpiDays || 'Active days', fmtCnt(data.activeDays), data.activeDays],
           ['cache', ui.kpiCacheHit || 'Cache Hit Rate', cacheVal, cacheTitle, scL[4]],
           ['model', ui.kpiFavModel || 'Favorite model', dm, dm],

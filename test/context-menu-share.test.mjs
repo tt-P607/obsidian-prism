@@ -86,19 +86,20 @@ function makeFakeCanvasDoc() {
   return { doc, ops };
 }
 
-test('1. context-menu-i18n supports all 11 locales with 0 Hanzi in 8 non-CJK locales', () => {
+test('1. context-menu-i18n supports all 12 locales with 0 Hanzi in 9 non-CJK locales', () => {
   const sb = loadModuleInVm();
   const i18n = sb.__agPrismContextMenuI18n;
   assert.deepEqual(
     [...i18n.SUPPORTED_LOCALES],
-    ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']
+    ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']
   );
   assert.equal(i18n.normalizeLang('yue-HK'), 'zh-CN');
   assert.equal(i18n.normalizeLang('pt-PT'), 'pt-BR');
   assert.equal(i18n.normalizeLang('vi-VN'), 'vi');
+  assert.equal(i18n.normalizeLang('ru-RU'), 'ru');
 
   const hanRe = /[\u3400-\u4dbf\u4e00-\u9fff]/;
-  const nonCjk = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const nonCjk = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
   for (const loc of i18n.SUPPORTED_LOCALES) {
     for (const k of i18n.KEYS) {
       const val = i18n.DICT[loc][k];

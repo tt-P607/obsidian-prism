@@ -856,7 +856,7 @@ test('style.css covers all 6 Wave-2 config hooks, eliminates double borders & en
     '[data-ag-cs-composer="on"]:not([data-ag-cs-telemetry="off"]) .agy-composer-footer>:is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar]):not([hidden]):not([data-ag-prism-hidden="1"])',
     ':is(.agy-composer-footer,[data-testid="input-box-bottom-toolbar"]){position:relative !important;z-index:32 !important;}',
     ':is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar]):not([data-layout="blocked"]){z-index:36 !important;}',
-    '[data-ag-cs-composer="off"] .surface-composer-card>.ag-cs-prism-rim-cv{display:none !important;',
+    '[data-ag-cs-composer="off"] :is([data-ag-cs-prism-reflect="bottom"],[data-ag-cs-prism-reflect="top"],.agy-scroll-bottom,.surface-composer-card)>.ag-cs-prism-rim-cv{display:none!important;',
     '&:not([data-ag-cs-home="off"]) .agy-home{',
     '[data-ag-cs-sidebar="on"][data-ag-cs-sidebar-compact="on"]',
     '[data-ag-cs-sidebar="on"][data-ag-cs-sidebar-collapsed="1"]',
@@ -1711,7 +1711,7 @@ test('D13: inline diff escapes narrow 255px inner block to full-width 754px step
     assert.ok(css.includes('[data-ag-overview-running="1"]'), 'Overview shell must support subagent running ambient halo');
     assert.ok(css.includes('[data-ag-sub-running="1"]'), 'Running subagent row must support softened nebula ambient wash');
     assert.ok(css.includes('background:var(--_rb) !important'), 'Sidebar running conversation row preserves classic --_rb rail');
-    assert.ok(css.includes('[data-ag-cs-prism-mirror="1"]>.ag-cs-prism-rim-cv'), 'Overview mirror rim canvas selector must exist');
+    assert.ok(css.includes('[data-ag-cs-prism-mirror="1"],[data-testid="step-plan"],.ag-cs-home-panel)>.ag-cs-prism-rim-cv'), 'Overview mirror rim canvas selector must exist');
     assert.ok(css.includes('[data-testid="permissions-sandbox-hint"],& [data-ag-perm-sandbox-sep="1"]'), 'Permissions menu must hide sandbox boilerplate & separator');
 
     // Verify subagent running ambient detection & clean recovery
@@ -2072,7 +2072,7 @@ test('Wave D20: ui-runtime mounts bottom prism-reflect on interaction-takeover-c
     'style.css must define shared [data-ag-cs-prism-reflect="bottom"]>.ag-cs-prism-rim-cv rule'
   );
   assert.ok(
-    css.includes('[data-ag-cs-composer="off"] [data-ag-cs-prism-reflect="bottom"]>.ag-cs-prism-rim-cv'),
+    css.includes('[data-ag-cs-composer="off"] :is([data-ag-cs-prism-reflect="bottom"],'),
     'style.css must hide bottom-reflect prism canvas when composer restyle is off'
   );
 
@@ -2098,21 +2098,19 @@ test('Navigator outline mounts dedicated trigger, yields to Base UI turn tooltip
   const conv = env.createElement('div', { 'data-testid': 'conversation-view' });
   const vp = env.createElement('div', { 'data-testid': 'autoscroll-viewport' });
   vp._rect = { left: 0, top: 0, width: 600, height: 600, right: 600, bottom: 600 };
-  const turn1 = env.createElement('div', { 'data-testid': 'user-input-step' });
-  turn1._rect = { left: 0, top: 40, width: 600, height: 40, right: 600, bottom: 80 };
-  turn1.textContent = 'First turn prompt';
-  const turn2 = env.createElement('div', { 'data-testid': 'user-input-step' });
-  turn2._rect = { left: 0, top: 200, width: 600, height: 40, right: 600, bottom: 240 };
-  turn2.textContent = 'Second turn prompt';
-  vp.appendChild(turn1);
-  vp.appendChild(turn2);
+  for (let tIdx = 1; tIdx <= 4; tIdx++) {
+    const turn = env.createElement('div', { 'data-testid': 'user-input-step' });
+    turn._rect = { left: 0, top: tIdx * 80, width: 600, height: 40, right: 600, bottom: tIdx * 80 + 40 };
+    turn.textContent = `Turn ${tIdx} prompt`;
+    vp.appendChild(turn);
+  }
 
   const rail = env.createElement('div', { 'data-testid': 'conversation-navigator' });
   const gapWrap = env.createElement('div', { class: 'flex shrink-0 items-center' });
   const baseUiDot = env.createElement('button', {
     'data-testid': 'conversation-navigator-turn',
     'data-base-ui-tooltip-trigger': '',
-    'aria-label': 'Turn 1 of 2',
+    'aria-label': 'Turn 1 of 4',
   });
   const groupBtn = env.createElement('button', {
     'data-testid': 'conversation-navigator-group',
@@ -2202,6 +2200,49 @@ test('Navigator outline mounts dedicated trigger, yields to Base UI turn tooltip
   } finally {
     ctl.destroy();
     assert.equal(rail.querySelector('.ag-cs-nav-outline-trigger'), null, 'destroy() must remove .ag-cs-nav-outline-trigger');
+  }
+});
+
+test('A3 regression: .ag-cs-nav-outline-trigger mounts only when turns >= 4 and auto-hides + closes outline when dropping below 4', () => {
+  const env = createMockEnv();
+  const conv = env.createElement('div', { 'data-testid': 'conversation-view' });
+  const vp = env.createElement('div', { 'data-testid': 'autoscroll-viewport' });
+  const rail = env.createElement('div', { 'data-testid': 'conversation-navigator' });
+  const addDot = (n) => {
+    const dot = env.createElement('button', { 'data-testid': 'conversation-navigator-turn', 'aria-label': `Turn ${n}` });
+    rail.appendChild(dot);
+    return dot;
+  };
+  const d1 = addDot(1), d2 = addDot(2), d3 = addDot(3);
+  conv.appendChild(rail);
+  conv.appendChild(vp);
+  env.body.appendChild(conv);
+
+  const ctl = enhancerMod.createHostEnhancerController({ doc: env.doc, win: env.win, getLang: () => 'zh-CN' });
+  try {
+    // 3 turns (< 4): trigger must NOT be mounted
+    ctl.sync();
+    assert.equal(rail.querySelector('.ag-cs-nav-outline-trigger'), null, 'Short conversation (<4 turns) must omit outline trigger');
+
+    // Grow to 4 turns: trigger mounts and opens outline cleanly
+    const d4 = addDot(4);
+    ctl.sync({ c: true, activeConv: conv });
+    const trig = rail.querySelector('.ag-cs-nav-outline-trigger');
+    assert.ok(trig, 'Conversation reaching 4 turns must mount .ag-cs-nav-outline-trigger');
+    trig.dispatchEvent({ type: 'click', target: trig });
+    const pop = env.doc.querySelector('.ag-cs-nav-outline-popover');
+    assert.ok(pop && !pop.hidden && ctl.getDebugState().outlineOpen === true, 'Clicking trigger on >=4 turns must open outline');
+
+    // Drop back to 2 turns while outline is open: trigger removes and outline auto-closes
+    d4.remove();
+    d3.remove();
+    ctl.sync({ c: true, activeConv: conv });
+    assert.equal(rail.querySelector('.ag-cs-nav-outline-trigger'), null, 'Dropping below 4 turns must remove trigger');
+    assert.equal(ctl.getDebugState().outlineOpen, false, 'Dropping below 4 turns must close open outline');
+    assert.equal(pop.hidden, true, 'Outline popover must be hidden when turns drop below 4');
+    assert.ok(d1 && d2);
+  } finally {
+    ctl.destroy();
   }
 });
 

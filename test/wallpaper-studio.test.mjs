@@ -2041,10 +2041,10 @@ test('dispatchWallpaperUiCommand(target=settings) 优先打开 Prism Dock wallpa
   // 校验 9 语种 hud-i18n 与 settings-ui-i18n 无 "Wallpaper Studio" 残留且非 CJK 0 汉字
   const hudI18n = require(path.join(ROOT, 'vendor', 'wallpaper', 'hud-i18n.js'));
   const setI18n = require(path.join(ROOT, 'vendor', 'wallpaper', 'settings-ui-i18n.js'));
-  const locales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-  const nonCjk = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const locales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
+  const nonCjk = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
   for (const [name, dict] of [['hud-i18n', hudI18n.HUD_I18N], ['settings-ui-i18n', setI18n.WALLPAPER_I18N]]) {
-    assert.deepEqual(Object.keys(dict).sort(), [...locales].sort(), `${name} must cover exact 11 locales`);
+    assert.deepEqual(Object.keys(dict).sort(), [...locales].sort(), `${name} must cover exact 12 locales`);
     for (const loc of locales) {
       for (const [k, v] of Object.entries(dict[loc])) {
         assert.ok(typeof v === 'string' && v.trim().length > 0, `${name}[${loc}].${k} must be non-empty`);

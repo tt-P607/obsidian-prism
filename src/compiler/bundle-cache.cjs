@@ -19,6 +19,7 @@ const {
   extractValidChannelsMap,
 } = require('./cache-validate.cjs');
 const { createBundleCacheIo } = require('./bundle-cache-io.cjs');
+const { splitCh1InjectExpressionWithTemplate, patchChannelDiskMetaRecord } = require('./ch1-newdoc-split.cjs');
 const { wrapCompactMediaInject } = require('./compact-media-hook.cjs');
 const { wrapOriginalMediaInject } = require('./original-media-hook.cjs');
 
@@ -72,6 +73,12 @@ function createBundleCache({
   let _warmBaseCache = {
     statSig: '',
     sourceHash: '',
+    codeHash: '',
+    basePrefix: '',
+    baseSuffix: '',
+    baseSha256: '',
+  };
+  let _lastSplitTemplate = {
     codeHash: '',
     basePrefix: '',
     baseSuffix: '',
@@ -484,6 +491,26 @@ function createBundleCache({
     return compiler.compileUnifiedBundle().codeHash;
   }
 
+  function splitCh1InjectExpression(expr) {
+    const tpl = (_warmBaseCache.basePrefix && _warmBaseCache.baseSuffix && _warmBaseCache.baseSha256)
+      ? _warmBaseCache
+      : _lastSplitTemplate;
+    return splitCh1InjectExpressionWithTemplate(expr, tpl);
+  }
+
+  function patchChannelDiskMeta(cachePath, channelName, metaPatch, opts = null) {
+    return patchChannelDiskMetaRecord({
+      io,
+      pendingWrites: _pendingChannelCacheWrites,
+      queueWrite: queuePendingChannelCacheWrite,
+      persistChannels: persistChannelsOnlySync,
+      cachePath,
+      channelName,
+      metaPatch,
+      opts,
+    });
+  }
+
   function buildInjectExpression(customConfig, opts = null) {
     const baseConfig = customConfig ? reconcileConfigAliases(customConfig) : readConfig();
     const config = opts?.force === true ? { ...baseConfig, __forceSingleTilde: true } : baseConfig;
@@ -507,7 +534,8 @@ function createBundleCache({
 
     if (cachePath && deferCacheWrite && _warmBaseCache.basePrefix && _warmBaseCache.statSig) {
       try {
-        if (io.getBundleSourceStatSig() === _warmBaseCache.statSig) {
+        const curStatSig = `${io.getBundleSourceStatSig()}|hb:${templates.getHostBridgeSig?.() || ''}`;
+        if (curStatSig === _warmBaseCache.statSig) {
           const codeHash = _warmBaseCache.codeHash;
           const bootCfgJson = buildBootCfgJson(codeHash);
           const expr = _warmBaseCache.basePrefix + bootCfgJson + _warmBaseCache.baseSuffix;
@@ -574,7 +602,7 @@ function createBundleCache({
           if (lookup.baseTemplate) {
             try {
               _warmBaseCache = {
-                statSig: lookup.statSig || io.getBundleSourceStatSig(),
+                statSig: `${lookup.statSig || io.getBundleSourceStatSig()}|hb:${templates.getHostBridgeSig?.() || ''}`,
                 sourceHash,
                 ...lookup.baseTemplate,
               };
@@ -648,12 +676,21 @@ function createBundleCache({
       stats.lastOutcome = 'compiled';
     }
 
+    if (baseForDisk) {
+      _lastSplitTemplate = {
+        codeHash,
+        basePrefix: baseForDisk.basePrefix,
+        baseSuffix: baseForDisk.baseSuffix,
+        baseSha256: baseForDisk.baseSha256,
+      };
+    }
+
     if (sourceHash && codeHash) {
       _diskCacheLastSource = { sourceHash, codeHash };
       if (baseForDisk) {
         try {
           _warmBaseCache = {
-            statSig: io.getBundleSourceStatSig(),
+            statSig: `${io.getBundleSourceStatSig()}|hb:${templates.getHostBridgeSig?.() || ''}`,
             sourceHash,
             ...baseForDisk,
           };
@@ -710,6 +747,9 @@ function createBundleCache({
     flushPendingBundleCache,
     beginStatEpoch: io.beginStatEpoch,
     endStatEpoch: io.endStatEpoch,
+    statFileSync: io.statFileSync,
+    splitCh1InjectExpression,
+    patchChannelDiskMeta,
     resolveCurrentBundleCodeHash,
     buildInjectExpression,
   };

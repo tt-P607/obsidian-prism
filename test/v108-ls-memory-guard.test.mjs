@@ -1165,8 +1165,8 @@ test('Settings panel 8-locale Memory/DB Guard + GOMEMLIMIT controls and engineer
   ];
   for (const k of newKeys) {
     const row = i18nLocales.UI_TABLE[k];
-    assert.ok(Array.isArray(row) && row.length === 11, `Missing 11-locale row for ${k}`);
-    for (const idx of [2, 5, 6, 7, 8, 9, 10]) {
+    assert.ok(Array.isArray(row) && row.length === 12, `Missing 12-locale row for ${k}`);
+    for (const idx of [2, 5, 6, 7, 8, 9, 10, 11]) {
       assert.equal(CJK_RE.test(row[idx]), false, `CJK leak in ${k}[${idx}]: ${row[idx]}`);
     }
   }
@@ -1891,12 +1891,27 @@ test('Follow-up 2: main.mjs statically imports conversation-archive.mjs, stop() 
     assert.equal(flushedIdx?.entries?.[mainId]?.protectedMain, true, 'stop() must synchronously flush visible main chat protection to catalog index');
     await stopPromise;
 
-    // Negative guards: cleanPageDom=true, _isUninstalling=true, autoArchiveOnExit=false, _sawLiveHost=false must NOT spawn
+    // OS shutdown signal calls stop(true) (cleanPageDom=true) -> MUST still spawn detached auto-exit-archive
+    {
+      const dClean = new PrismDaemon({ rootDir: ROOT, enableStorageGuardTimer: false, enableAutoUpdateTimer: false, silent: true });
+      dClean._sawLiveHost = true;
+      dClean._isUninstalling = false;
+      let called = false;
+      await dClean.stop(true, {
+        convDir,
+        archiveDir,
+        autoArchiveOnExit: true,
+        spawnHook: () => { called = true; return { spawned: true }; },
+      });
+      assert.equal(called, true, 'stop(true) from OS shutdown signal must NOT short-circuit auto-exit-archive');
+    }
+
+    // Negative guards: skipAutoArchive=true, _isUninstalling=true, autoArchiveOnExit=false, _sawLiveHost=false must NOT spawn
     for (const [label, opts] of [
-      ['cleanPageDom=true', { clean: true, saw: true, uninst: false, enabled: true }],
-      ['uninstalling', { clean: false, saw: true, uninst: true, enabled: true }],
-      ['disabled', { clean: false, saw: true, uninst: false, enabled: false }],
-      ['never-saw-host', { clean: false, saw: false, uninst: false, enabled: true }],
+      ['skipAutoArchive=true', { clean: true, skip: true, saw: true, uninst: false, enabled: true }],
+      ['uninstalling', { clean: false, skip: false, saw: true, uninst: true, enabled: true }],
+      ['disabled', { clean: false, skip: false, saw: true, uninst: false, enabled: false }],
+      ['never-saw-host', { clean: false, skip: false, saw: false, uninst: false, enabled: true }],
     ]) {
       const d = new PrismDaemon({ rootDir: ROOT, enableStorageGuardTimer: false, enableAutoUpdateTimer: false, silent: true });
       d._sawLiveHost = opts.saw;
@@ -1906,6 +1921,7 @@ test('Follow-up 2: main.mjs statically imports conversation-archive.mjs, stop() 
         convDir,
         archiveDir,
         autoArchiveOnExit: opts.enabled,
+        skipAutoArchive: opts.skip,
         spawnHook: () => { called = true; return { spawned: true }; },
       });
       assert.equal(called, false, `stop() must NOT spawn auto-exit-archive when ${label}`);

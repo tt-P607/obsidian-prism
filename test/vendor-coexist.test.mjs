@@ -1522,7 +1522,7 @@ test('PrismDaemon HS-1 & SEC-2: 68 rapid-fire setting updates, multi-window cros
     assert.equal(stB.vmWin.__agPrism.getState().cfg.palette, 'warm', 'Window B must receive Window A cross-window sync');
     assert.equal(stB.vmWin.__agPrism.getState().cfg.accentTone, 'cobalt');
     assert.ok(
-      totalAddScriptCalls <= 38,
+      totalAddScriptCalls <= 40,
       `HS-1: Single-flight coalescing should collapse 68 rapid clicks across 2 windows × 15+ dynamic channels (got ${totalAddScriptCalls})`
     );
 

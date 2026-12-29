@@ -104,10 +104,7 @@ function createMockCdpServer() {
       } else if (
         !expr.includes('globalThis.__agCsUiMain') &&
         !expr.includes('"codeHash":') &&
-        (expr.includes("channel: 'telemetry'") ||
-          expr.includes("channel: 'effortSlider'") ||
-          expr.includes("channel: 'workbenchEnhancer'") ||
-          expr.includes("channel: 'contextMenu'"))
+        /channel:\s*['"](?:telemetry|effortSlider|workbenchEnhancer|contextMenu)['"]/.test(expr)
       ) {
         result = {
           result: {
@@ -464,7 +461,7 @@ test('macOS main.swift P1-4: normalizes /tmp & /var system symlink prefixes and 
   assert.equal(setupSwift.startsWith('\uFEFF'), false, 'main.swift must not contain UTF-8 BOM');
 
   // 1) Must normalize macOS system root symlinks (/tmp -> /private/tmp, /var -> /private/var) without loosening user symlinks under /private/tmp
-  const normFnMatch = setupSwift.match(/private static func normalizeSystemRootPrefix\([\s\S]*?\n    \}/);
+  const normFnMatch = setupSwift.match(/(?:private )?static func normalizeSystemRootPrefix\([\s\S]*?\n    \}/);
   assert.ok(normFnMatch, 'main.swift must define normalizeSystemRootPrefix');
   const normFn = normFnMatch[0];
   assert.ok(normFn.includes('if clean == "/tmp" { return "/private/tmp" }'));
@@ -479,7 +476,7 @@ test('macOS main.swift P1-4: normalizes /tmp & /var system symlink prefixes and 
   assert.ok(noSuchMatch[0].includes('NSFileNoSuchFileError'));
   assert.ok(noSuchMatch[0].includes('ENOENT'));
 
-  const isSymMatch = setupSwift.match(/private static func isSymbolicLink\([\s\S]*?\n    \}/);
+  const isSymMatch = setupSwift.match(/(?:private )?static func isSymbolicLink\([\s\S]*?\n    \}/);
   assert.ok(isSymMatch, 'main.swift must define isSymbolicLink');
   const isSymBlock = isSymMatch[0];
   assert.equal(isSymBlock.includes('try? FileManager.default.attributesOfItem'), false, 'isSymbolicLink must not fail-open with try?');
@@ -495,7 +492,7 @@ test('macOS main.swift P1-4: normalizes /tmp & /var system symlink prefixes and 
   assert.ok(resolveMatch[0].includes('"/private/tmp"'));
   assert.equal(resolveMatch[0].includes('"/tmp",'), false, 'allowedRoots must store canonical /private/tmp instead of /tmp symlink');
 
-  const chainMatch = setupSwift.match(/private static func hasSymbolicLinkInChain\([\s\S]*?\n    \}/);
+  const chainMatch = setupSwift.match(/(?:private )?static func hasSymbolicLinkInChain\([\s\S]*?\n    \}/);
   assert.ok(chainMatch, 'main.swift must define hasSymbolicLinkInChain');
   const chainBlock = chainMatch[0];
   assert.ok(chainBlock.includes('var cur = normalizeSystemRootPrefix(targetDir)'));
@@ -508,8 +505,11 @@ test('macOS main.swift P1-4: normalizes /tmp & /var system symlink prefixes and 
   const purgeMatch = setupSwift.match(/private static func purgeUserPluginData\([\s\S]*?\n    \}/);
   assert.ok(purgeMatch, 'main.swift must define purgeUserPluginData');
   assert.ok(purgeMatch[0].includes('!hasSymbolicLinkInChain(parentDir, stopRoot: allowed.stopRoot)'));
-  assert.ok(purgeMatch[0].includes('!isSymbolicLink(allowed.path)'));
-  assert.ok(purgeMatch[0].includes('isRegularFileNoSymlink(allowed.path)'));
+  assert.ok(
+    (purgeMatch[0].includes('!isSymbolicLink(allowed.path)') && purgeMatch[0].includes('isRegularFileNoSymlink(allowed.path)')) ||
+      (purgeMatch[0].includes('for t in [allowed.path, allowed.path + ".wal.jsonl"]') &&
+        purgeMatch[0].includes('!isSymbolicLink(t) && isRegularFileNoSymlink(t)'))
+  );
   assert.ok(purgeMatch[0].includes('normalizeSystemRootPrefix(envTel)'), 'telemetry override must also normalize /tmp -> /private/tmp');
 
   // 5) Semantic equivalence check for /tmp/sub vs /tmp/evil-link & non-ENOENT fail-closed state machine
@@ -1047,13 +1047,18 @@ test('macOS lossless wrapper launcher: sandbox creation, Info.plist/marker/scrip
 test('macOS Swift Setup lossless launcher & Issue #37 100% bilingual i18n contracts across Setup, Watcher, CdpClient, and LaunchGuard', () => {
   const cdpSwift = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'CdpClient.swift'), 'utf8');
   const launchGuardSwift = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'LaunchGuard.swift'), 'utf8');
+  const generatedSsotSwift = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'GeneratedSsot.g.swift'), 'utf8');
   const setupSwift = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Setup', 'main.swift'), 'utf8');
+  const setupLauncherSwift = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Setup', 'LosslessLauncher.swift'), 'utf8');
+  const setupCombinedSwift = setupSwift + '\n' + setupLauncherSwift;
   const watcherSwift = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Watcher', 'main.swift'), 'utf8');
 
-  // 1) Pure LF & no UTF-8 BOM on all four Swift sources
+  // 1) Pure LF & no UTF-8 BOM on all Swift sources
   for (const [name, src] of [
+    ['Common/GeneratedSsot.g.swift', generatedSsotSwift],
     ['CdpClient.swift', cdpSwift],
     ['LaunchGuard.swift', launchGuardSwift],
+    ['Setup/LosslessLauncher.swift', setupLauncherSwift],
     ['Setup/main.swift', setupSwift],
     ['Watcher/main.swift', watcherSwift],
   ]) {
@@ -1061,18 +1066,18 @@ test('macOS Swift Setup lossless launcher & Issue #37 100% bilingual i18n contra
     assert.equal(src.startsWith('\uFEFF'), false, `${name} must not have UTF-8 BOM`);
   }
 
-  // 2) Swift Setup lossless launcher contracts
+  // 2) Swift Setup lossless launcher contracts (split into Setup/LosslessLauncher.swift)
   assert.ok(setupSwift.includes('var createLauncher = true'), 'InstallerOptions defaults createLauncher to true');
   assert.ok(setupSwift.includes('"--create-launcher"'), 'Setup supports --create-launcher CLI flag');
   assert.ok(setupSwift.includes('"--no-launcher"'), 'Setup supports --no-launcher CLI flag');
   assert.ok(setupSwift.includes('NSButton(\n            checkboxWithTitle:'), 'Setup GUI adds default-checked checkbox for lossless launcher');
   assert.ok(setupSwift.includes('创建无损启动器（~/Applications/Antigravity Prism.app，可拖进 Dock 一键开启）'), 'Setup GUI checkbox has Chinese label');
   assert.ok(setupSwift.includes('Create lossless launcher (~/Applications/Antigravity Prism.app, pin to Dock)'), 'Setup GUI checkbox has English label');
-  assert.ok(setupSwift.includes('O_NOFOLLOW'), 'Swift launcher uses O_NOFOLLOW atomic writes');
-  assert.ok(setupSwift.includes('io.github.rmvdesi.obsidian-prism.launcher'), 'Swift launcher uses canonical CFBundleIdentifier');
-  assert.ok(setupSwift.includes('Contents/Resources/.obsidian-prism-launcher'), 'Swift launcher writes ownership marker file');
-  assert.ok(setupSwift.includes('isManagedLauncherBundle(at:'), 'Swift uninstall verifies ownership marker/BundleID Fail-Closed');
-  assert.ok(setupSwift.includes('removeLosslessLauncherIfManaged('), 'Swift runUninstall invokes safe launcher cleanup');
+  assert.ok(setupCombinedSwift.includes('O_NOFOLLOW'), 'Swift launcher uses O_NOFOLLOW atomic writes');
+  assert.ok(setupCombinedSwift.includes('io.github.rmvdesi.obsidian-prism.launcher'), 'Swift launcher uses canonical CFBundleIdentifier');
+  assert.ok(setupCombinedSwift.includes('Contents/Resources/.obsidian-prism-launcher'), 'Swift launcher writes ownership marker file');
+  assert.ok(setupCombinedSwift.includes('isManagedLauncherBundle(at:'), 'Swift uninstall verifies ownership marker/BundleID Fail-Closed');
+  assert.ok(setupCombinedSwift.includes('removeLosslessLauncherIfManaged('), 'Swift runUninstall invokes safe launcher cleanup');
 
   // 3) Issue #37 InstallerI18n priority & AppleScript button self-consistency
   const i18nMatch = cdpSwift.match(/enum InstallerI18n \{[\s\S]*?\n\}/);
@@ -1103,10 +1108,12 @@ test('macOS Swift Setup lossless launcher & Issue #37 100% bilingual i18n contra
     'Setup verify-cdp must recognize both Chinese and English watcher injection log entries'
   );
 
-  // 4) Zero unwrapped Chinese user-visible strings across all 4 Swift files
+  // 4) Zero unwrapped Chinese user-visible strings across all Swift files
   for (const [name, src] of [
+    ['Common/GeneratedSsot.g.swift', generatedSsotSwift],
     ['CdpClient.swift', cdpSwift],
     ['LaunchGuard.swift', launchGuardSwift],
+    ['Setup/LosslessLauncher.swift', setupLauncherSwift],
     ['Setup/main.swift', setupSwift],
     ['Watcher/main.swift', watcherSwift],
   ]) {
@@ -1333,7 +1340,7 @@ test('macOS Watcher process queries release their pipe descriptors', { skip: pro
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-pipe-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const common = path.join(ROOT_DIR, 'installer/macos/Common');
-  const sources = ['MiniJson', 'CdpClient', 'LaunchGuard', 'RuntimeChannels']
+  const sources = ['GeneratedSsot.g', 'MiniJson', 'ConfigMapValidators', 'CdpClient', 'LaunchGuard', 'RuntimeChannels']
     .map(name => path.join(common, name + '.swift'));
   const driver = path.join(dir, 'main.swift');
   const binary = path.join(dir, 'probe');
@@ -1415,7 +1422,7 @@ test('macOS Watcher repeated listPages probes do not leak Mach ports', { skip: p
   });
 
   const common = path.join(ROOT_DIR, 'installer/macos/Common');
-  const sources = ['MiniJson', 'CdpClient', 'LaunchGuard', 'RuntimeChannels']
+  const sources = ['GeneratedSsot.g', 'MiniJson', 'ConfigMapValidators', 'CdpClient', 'LaunchGuard', 'RuntimeChannels']
     .map(name => path.join(common, name + '.swift'));
   const driver = path.join(dir, 'main.swift');
   const binary = path.join(dir, 'probe');

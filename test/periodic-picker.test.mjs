@@ -6963,7 +6963,7 @@ test('v1.0.8-beta (d) data-ag-pp-open="1" desktop pet peek integration + window.
   const uiRuntimeSrc = fs.readFileSync(path.join(ROOT_DIR, 'ui-runtime.js'), 'utf8');
   assert.ok(uiRuntimeSrc.includes("ga(de(), 'data-ag-pp-open') === '1'"), 'ui-runtime.js must drive mascotShouldPeek from data-ag-pp-open="1"');
   assert.match(uiRuntimeSrc, /(?:m\.attributeName|an)\s*===\s*'data-ag-pp-open'/, 'ui-runtime.js observer must react to data-ag-pp-open attribute mutations');
-  assert.ok(uiRuntimeSrc.includes("syncCrab(primaryCard, activeInfoForCrab, primaryModelInfo, mascotShouldPeek ? 'peek' : 'none',"));
+  assert.match(uiRuntimeSrc, /syncCrab\((?:primaryCard|pc), activeInfoForCrab, primaryModelInfo, mascotShouldPeek \? 'peek' : 'none',/);
 
   const env = createPeriodicSandbox({ mock2d: true, mockWebGL2: false });
   const factory = loadPeriodicFactoryInSandbox(env);
@@ -7902,12 +7902,12 @@ test('v1.0.8-beta perf-dom-bg: 3D hit-layer pointer isolation, event bubble fire
     ['conv-aura.js', "const PP_OPEN = 'data-ag-pp-open'"],
     ['home-ripple-host.js', "const PP_OPEN = 'data-ag-pp-open'"],
     ['style.css', 'html[data-ag-cs-style][data-ag-cs-blur-p="1"]'],
-    ['ui-runtime.js', 'const curPm = () => normPerfMode(cfg.performanceMode);'],
-    ['ui-runtime.js', "tA(h, 'data-ag-cs-blur-p', effPm() === 'performance' && (ha(h, BLUR_ATTR) || ha(h, 'data-ag-pp-open')))"],
+    ['ui-runtime.js', /const curPm = \(\) => normPerfMode\(cfg(?:\.performanceMode|\[K_PM\])\);/],
+    ['ui-runtime.js', /tA\(h, 'data-ag-cs-blur-p', effPm\(\) === 'performance' && \(ha\(h, BLUR_ATTR\) \|\| ha\(h, 'data-ag-pp-open'\)\)\)/],
   ];
   for (const [relFile, needle] of checkSleepFiles) {
     const content = fs.readFileSync(path.join(ROOT_DIR, relFile), 'utf8');
-    assert.ok(content.includes(needle), `${relFile} must integrate perf-mode-gated data-ag-pp-open="1" guard`);
+    assert.ok(needle instanceof RegExp ? needle.test(content) : content.includes(needle), `${relFile} must integrate perf-mode-gated data-ag-pp-open="1" guard`);
   }
   for (const relPerfFile of ['dual-mascot-rig.js', 'vendor/wallpaper/wallpaper-client.js', 'conv-aura.js', 'home-ripple-host.js']) {
     const content = fs.readFileSync(path.join(ROOT_DIR, relPerfFile), 'utf8');

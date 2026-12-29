@@ -243,7 +243,10 @@ test('workbench & host runtime enforce GPU compositor optimization, 32% aura hei
 
   // 2. Host style.css & ui-runtime.js performance & compatibility contracts
   assert.match(hostCssSrc, /\[data-testid="send-button"\] svg\{display:none\s*!important;?\}/);
-  assert.ok(hostCssSrc.includes('[data-testid="input-cancel-button"]::before'));
+  assert.ok(
+    hostCssSrc.includes('[data-testid="input-cancel-button"]::before') ||
+      hostCssSrc.includes('[data-testid="input-cancel-button"],')
+  );
   assert.ok(runtimeSrc.includes('enterIdleSleep()'), 'ui-runtime.js ripple must support 0fps true idle sleep');
   assert.ok(runtimeSrc.includes('enterAuraSleep('), 'ui-runtime.js conversation aura must support 0fps true idle sleep');
   assert.ok(runtimeSrc.includes('CONV_AURA_HEIGHT_RATIO = 0.32'), 'ui-runtime.js must shrink conversation aura canvas to 32% height');

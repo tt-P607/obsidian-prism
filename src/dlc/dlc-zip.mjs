@@ -282,15 +282,36 @@ export async function safeTrustedFetch(rawUrl, opts = {}, rc = 0) {
     : null;
   const proxyMode = opts.proxyMode
     || (!hasCustomFetch && typeof proxyFetch.resolveProxyMode === 'function' ? await proxyFetch.resolveProxyMode(rawUrl, sig) : undefined);
-  const sf = await verifyOutboundUrlSafety(rawUrl, {
-    dnsLookup: opts.dnsLookup,
-    skipDnsLookup: !!opts.skipDnsLookup,
-    allowUnresolvedForProxy: Boolean(opts.allowUnresolvedForProxy || proxyInfo),
-    ...(!proxyInfo && proxyMode ? { proxyMode } : {}),
-    networkInterfacesFn: opts.networkInterfacesFn,
-    platform: opts.platform,
-  });
-  if (!sf?.ok || sf.loopback) throw new Error('blocked_outbound_url');
+  let sf;
+  try {
+    sf = await verifyOutboundUrlSafety(rawUrl, {
+      dnsLookup: opts.dnsLookup,
+      skipDnsLookup: !!opts.skipDnsLookup,
+      allowUnresolvedForProxy: Boolean(opts.allowUnresolvedForProxy || proxyInfo),
+      ...(!proxyInfo && proxyMode ? { proxyMode } : {}),
+      networkInterfacesFn: opts.networkInterfacesFn,
+      platform: opts.platform,
+    });
+  } catch (err) {
+    const msg = String(err?.message || '');
+    if (/private\/loopback\/metadata IP/i.test(msg) && !/Fake-IP/i.test(msg)) {
+      const loopErr = new Error(
+        `blocked_loopback_hosts: ${msg} ` +
+        '(If Watt Toolkit / Steam++ or a local hosts/proxy accelerator redirects GitHub to 127.0.0.1 / ::1 / localhost, disable that entry and retry, or download the offline .zip from GitHub Releases and import it.)'
+      );
+      loopErr.code = 'dlc_loopback_blocked';
+      throw loopErr;
+    }
+    throw err;
+  }
+  if (!sf?.ok || sf.loopback) {
+    const loopErr = new Error(
+      'blocked_outbound_url: loopback redirect blocked ' +
+      '(If Watt Toolkit / Steam++ or a local hosts/proxy accelerator redirects GitHub to 127.0.0.1 / ::1 / localhost, disable that entry and retry, or download the offline .zip from GitHub Releases and import it.)'
+    );
+    loopErr.code = 'dlc_loopback_blocked';
+    throw loopErr;
+  }
   const res = await fetchFn(rawUrl, { method: 'GET', headers: opts.headers || { 'User-Agent': UA }, ...(sig ? { signal: sig } : {}), redirect: 'manual' });
   if ([301, 302, 303, 307, 308].includes(Number(res?.status || 0))) {
     await cancelRes(res);

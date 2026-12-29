@@ -179,7 +179,7 @@ function mountStorageGuardBanner(cfg) {
       const s = String(raw || '').trim().toLowerCase().replace(/_/g, '-').split(/[.@]/)[0];
       if (!s || s === 'auto') return '';
       if (/^pt(?:-|$)/.test(s)) return 'pt-BR';
-      const hit = ['en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi'].find((c) => s === c || s.startsWith(c + '-'));
+      const hit = ['en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'ru'].find((c) => s === c || s.startsWith(c + '-'));
       if (hit) return hit;
       if (/^zh-(?:tw|hk|mo|hant)(?:-|$)/.test(s)) return 'zh-TW';
       return /^(?:zh|yue)(?:-|$)/.test(s) ? 'zh-CN' : '';
@@ -465,7 +465,13 @@ function mountStorageGuardBanner(cfg) {
       setBusy(true);
       setStatus(pick('runningMsg', 'Saving token ledger & launching safe offline archiver...'), '');
       void callRepo({ action: 'archive-and-restart', confirm: true, includeBrain: Boolean(chkBrain.checked) }).then((r) => {
-        if (r?.ok === true && !r.timeout && !r.offline) {
+        if (r?.ok === true && r.onlineArchive === true && !r.timeout && !r.offline) {
+          setBusy(false); confirmBox.hidden = true;
+          const fmt = (v) => (Number(v) >= 1024 ? `${(Number(v) / 1024).toFixed(2)} GB` : `${Math.round(Number(v) || 0)} MB`);
+          const baseMsg = pick('onlineArchivedMsg', 'Archived {n} chats online ({mb}) without restarting.').replace('{n}', String(r.movedCount || 0)).replace('{mb}', fmt(r.movedMb));
+          const skipTxt = Number(r.skippedLockedCount) > 0 ? ` (${pick('onlineSkippedMsg', '{skip} busy skipped').replace('{skip}', String(r.skippedLockedCount))})` : '';
+          setStatus(baseMsg + skipTxt, 'ok');
+        } else if (r?.ok === true && !r.timeout && !r.offline) {
           btnCancel.disabled = true; btnSnooze.disabled = true;
           setStatus(pick('scheduledMsg', 'Scheduled safe offline archive & restart.'), 'ok');
         } else {

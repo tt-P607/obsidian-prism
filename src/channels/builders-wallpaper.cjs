@@ -52,22 +52,46 @@ const WALLPAPER_L2_HUD_FILES = Object.freeze([
   'vendor/wallpaper/wallpaper-hud.js',
 ]);
 
-function compileOrderedVendorGroup(rootDir, relList, prevCache, hashOnly = false) {
+function computeL1RuntimeBinding(sig, codeHash) {
+  return sha256Text(`wp-l1\0${sig}\0${codeHash}`);
+}
+
+function isValidL1RuntimeMeta(meta) {
+  return Boolean(
+    meta &&
+    typeof meta.sig === 'string' &&
+    typeof meta.codeHash === 'string' &&
+    meta.codeHash.length > 0 &&
+    typeof meta.bindingSha256 === 'string' &&
+    computeL1RuntimeBinding(meta.sig, meta.codeHash) === meta.bindingSha256
+  );
+}
+
+function scanOrderedVendorGroup(rootDir, relList, statFn = fs.statSync) {
   const present = [];
   const sigParts = [];
   for (const rel of relList) {
     const abs = path.join(rootDir, ...rel.split('/'));
-    if (fs.existsSync(abs)) {
-      present.push({ rel, abs });
-      sigParts.push(`${rel}:${getFileSig(abs)}`);
-    } else {
+    try {
+      const st = statFn(abs);
+      if (st && st.isFile()) {
+        present.push({ rel, abs });
+        sigParts.push(`${rel}:${st.mtimeMs}:${st.size}:${st.ctimeMs}`);
+      } else {
+        sigParts.push(`${rel}:none`);
+      }
+    } catch {
       sigParts.push(`${rel}:none`);
     }
   }
+  return { present, sig: present.length > 0 ? sigParts.join('|') : '' };
+}
+
+function compileOrderedVendorGroup(rootDir, relList, prevCache, hashOnly = false, statFn = fs.statSync, preScanned = null) {
+  const { present, sig } = preScanned || scanOrderedVendorGroup(rootDir, relList, statFn);
   if (present.length === 0) {
     return { sig: '', minBundle: '', codeHash: '' };
   }
-  const sig = sigParts.join('|');
   if (prevCache && prevCache.sig === sig && prevCache.codeHash && (hashOnly || prevCache.minBundle)) {
     return prevCache;
   }
@@ -97,20 +121,75 @@ function compileOrderedVendorGroup(rootDir, relList, prevCache, hashOnly = false
 
 function createWallpaperChannelBuilders({ rootDir, readConfig, bundleCache }) {
   let _l1RuntimeCache = { sig: '', minBundle: '', codeHash: '' };
+  let _l1RuntimeDiskMeta = null;
   let _l2HudCache = { sig: '', minBundle: '', codeHash: '' };
+  const statFile = (p) => (typeof bundleCache?.statFileSync === 'function' ? bundleCache.statFileSync(p) : fs.statSync(p));
+
+  function buildL1MetaRecord(sig, codeHash) {
+    if (!sig || !codeHash) return null;
+    return {
+      l1RuntimeSig: sig,
+      l1RuntimeHash: codeHash,
+      l1RuntimeBindingSha256: computeL1RuntimeBinding(sig, codeHash),
+    };
+  }
+
+  function resolveL1RuntimeHashInternal(opts = null) {
+    const scan = scanOrderedVendorGroup(rootDir, WALLPAPER_L1_RUNTIME_FILES, statFile);
+    if (!scan.sig) return '';
+    if (_l1RuntimeCache.sig === scan.sig && _l1RuntimeCache.codeHash) {
+      return _l1RuntimeCache.codeHash;
+    }
+    if (isValidL1RuntimeMeta(_l1RuntimeDiskMeta) && _l1RuntimeDiskMeta.sig === scan.sig) {
+      _l1RuntimeCache = { sig: scan.sig, minBundle: '', codeHash: _l1RuntimeDiskMeta.codeHash };
+      return _l1RuntimeDiskMeta.codeHash;
+    }
+    _l1RuntimeCache = compileOrderedVendorGroup(rootDir, WALLPAPER_L1_RUNTIME_FILES, _l1RuntimeCache, true, statFile, scan);
+    const metaRec = buildL1MetaRecord(_l1RuntimeCache.sig, _l1RuntimeCache.codeHash);
+    if (metaRec) {
+      _l1RuntimeDiskMeta = {
+        sig: metaRec.l1RuntimeSig,
+        codeHash: metaRec.l1RuntimeHash,
+        bindingSha256: metaRec.l1RuntimeBindingSha256,
+      };
+      const cachePath = resolveBundleCachePathOption(opts);
+      if (cachePath && typeof bundleCache?.patchChannelDiskMeta === 'function') {
+        try {
+          bundleCache.patchChannelDiskMeta(cachePath, 'wallpaper', metaRec, opts);
+        } catch {}
+      }
+    }
+    return _l1RuntimeCache.codeHash;
+  }
 
   function readCompiledWallpaperAssets(opts = null) {
     const includeLegacyUi = Boolean(opts && opts.legacySettingsUi === true);
     const clientPath = path.join(rootDir, 'vendor', 'wallpaper', 'wallpaper-client.js');
     const i18nPath = path.join(rootDir, 'vendor', 'wallpaper', 'settings-ui-i18n.js');
     const settingsUiPath = path.join(rootDir, 'vendor', 'wallpaper', 'wallpaper-settings-ui.js');
-    if (!fs.existsSync(clientPath) || (includeLegacyUi && !fs.existsSync(settingsUiPath))) {
+    let clientSig = '';
+    try {
+      clientSig = getFileSig(clientPath, statFile);
+    } catch {
       return { sig: '', minClient: '', minSettingsUi: '', codeHash: '' };
     }
-    const hasI18n = includeLegacyUi && fs.existsSync(i18nPath);
+    let hasI18n = false;
+    let i18nSig = 'no-i18n';
+    let settingsUiSig = '';
+    if (includeLegacyUi) {
+      try {
+        settingsUiSig = getFileSig(settingsUiPath, statFile);
+      } catch {
+        return { sig: '', minClient: '', minSettingsUi: '', codeHash: '' };
+      }
+      try {
+        i18nSig = getFileSig(i18nPath, statFile);
+        hasI18n = true;
+      } catch {}
+    }
     const sig = includeLegacyUi
-      ? `legacy|${getFileSig(clientPath)}|${hasI18n ? getFileSig(i18nPath) : 'no-i18n'}|${getFileSig(settingsUiPath)}`
-      : `slim|${getFileSig(clientPath)}`;
+      ? `legacy|${clientSig}|${i18nSig}|${settingsUiSig}`
+      : `slim|${clientSig}`;
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('wallpaper');
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
@@ -148,20 +227,39 @@ function createWallpaperChannelBuilders({ rootDir, readConfig, bundleCache }) {
       },
       toCacheEntry: (assets, sourceHash) => {
         const cachedUi = assets.minSettingsUi || ' ';
+        const l1Hash = resolveL1RuntimeHashInternal(null);
+        const l1Meta = _l1RuntimeCache.sig && l1Hash ? buildL1MetaRecord(_l1RuntimeCache.sig, l1Hash) : null;
         return {
           sourceHash,
           codeHash: assets.codeHash,
           minClient: assets.minClient,
           minSettingsUi: cachedUi,
           payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minClient}\0${cachedUi}`),
+          ...(l1Meta || {}),
           updatedAt: Date.now(),
         };
       },
-      fromCacheEntry: (entry) => ({
-        minClient: entry.minClient,
-        minSettingsUi: typeof entry.minSettingsUi === 'string' && entry.minSettingsUi.trim() ? entry.minSettingsUi : '',
-        codeHash: entry.codeHash,
-      }),
+      fromCacheEntry: (entry) => {
+        if (
+          typeof entry.l1RuntimeSig === 'string' &&
+          typeof entry.l1RuntimeHash === 'string' &&
+          typeof entry.l1RuntimeBindingSha256 === 'string'
+        ) {
+          const cand = {
+            sig: entry.l1RuntimeSig,
+            codeHash: entry.l1RuntimeHash,
+            bindingSha256: entry.l1RuntimeBindingSha256,
+          };
+          if (isValidL1RuntimeMeta(cand)) {
+            _l1RuntimeDiskMeta = cand;
+          }
+        }
+        return {
+          minClient: entry.minClient,
+          minSettingsUi: typeof entry.minSettingsUi === 'string' && entry.minSettingsUi.trim() ? entry.minSettingsUi : '',
+          codeHash: entry.codeHash,
+        };
+      },
     });
   }
 
@@ -376,8 +474,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       const minRuntime = opts.customRuntimeSource ? minifySingleSource(opts.customRuntimeSource) : '';
       l1Hash = minRuntime ? computeHash(minRuntime) : '';
     } else {
-      _l1RuntimeCache = compileOrderedVendorGroup(rootDir, WALLPAPER_L1_RUNTIME_FILES, _l1RuntimeCache, true);
-      l1Hash = _l1RuntimeCache.codeHash;
+      l1Hash = resolveL1RuntimeHashInternal(opts);
     }
     if (!l1Hash) return '';
     const baseAssets = readCompiledWallpaperAssets(opts ? { ...opts, legacySettingsUi: false } : null);
@@ -392,9 +489,17 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       minRuntime = opts.customRuntimeSource ? minifySingleSource(opts.customRuntimeSource) : '';
       l1Hash = minRuntime ? computeHash(minRuntime) : '';
     } else {
-      _l1RuntimeCache = compileOrderedVendorGroup(rootDir, WALLPAPER_L1_RUNTIME_FILES, _l1RuntimeCache);
+      _l1RuntimeCache = compileOrderedVendorGroup(rootDir, WALLPAPER_L1_RUNTIME_FILES, _l1RuntimeCache, false, statFile);
       minRuntime = _l1RuntimeCache.minBundle;
       l1Hash = _l1RuntimeCache.codeHash;
+      const metaRec = buildL1MetaRecord(_l1RuntimeCache.sig, l1Hash);
+      if (metaRec) {
+        _l1RuntimeDiskMeta = {
+          sig: metaRec.l1RuntimeSig,
+          codeHash: metaRec.l1RuntimeHash,
+          bindingSha256: metaRec.l1RuntimeBindingSha256,
+        };
+      }
     }
     if (!minRuntime || !l1Hash) {
       return '';

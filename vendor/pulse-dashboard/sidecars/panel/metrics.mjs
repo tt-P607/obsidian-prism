@@ -3,7 +3,7 @@
 // Pure transforms. No credentials, prompts, or message text enter the public result.
 import { classifyRates, RATE_VERSION, RATE_REASONS } from './rate-quality.mjs';
 import { firstValidIso, resolveContextMetrics, safeNonNegInt, isStepFailedOrCanceled, chatPromptTokens } from './context-resolver.mjs';
-import { formatModelName, modelContextCapacity } from './context.mjs';
+import { ELEMENTS_90, ELEMENT_RE, formatModelName, formatUnknownPlaceholder, modelContextCapacity } from './context.mjs';
 export function seconds(value) {
   if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : null;
   if (typeof value === 'string' && /^\d+(?:\.\d+)?s$/.test(value)) {
@@ -47,180 +47,134 @@ export function canonicalModelBase(raw) {
 }
 
 const cleanStr = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 256) : '');
-const QUOTA_KNOWN_RE = /gemini|claude|anthropic|sonnet|opus|haiku|gpt|openai|\bo[134]\b|codex|argon|neon|carbon|hydrogen|helium|orchestrator|deepseek|minimax/i;
+const QUOTA_KNOWN_RE = new RegExp(`gemini|claude|anthropic|sonnet|opus|haiku|gpt|openai|\\bo[134]\\b|codex|orchestrator|deepseek|minimax|${ELEMENT_RE.source}`, 'i');
 
 function modelFamilyOf(raw) {
   const s = (formatModelName(raw) || String(raw || '')).toLowerCase();
   if (!s) return '';
   if (/claude|anthropic|sonnet|opus|haiku/.test(s)) return 'claude';
-  if (/gemini|orchestrator|neon|carbon|argon|hydrogen|helium/.test(s)) return 'gemini';
+  if (/gemini|orchestrator/.test(s) || ELEMENT_RE.test(s)) return 'gemini';
   if (/gpt|openai|\bo[134]\b|codex/.test(s)) return 'openai';
   if (/deepseek/.test(s)) return 'deepseek';
   if (/minimax/.test(s)) return 'minimax';
   return '';
 }
 
-const GEMINI_CORE_ELEMENTS = new Set(['neon', 'carbon', 'argon', 'hydrogen', 'helium', 'pro', 'flash', 'flash-lite', 'ultra', 'lite', 'orchestrator']);
-const CORE_MOD_RE = /^(?:extra|high|xhigh|medium|med|low|minimal|max|default|thinking|tiered|[a-z])$/;
-// Strictly flag explicit experiment/internal words only (never single-letter suffixes like -s/-b/-n/-r or -tiered/-ab).
-const EXPLICIT_GRAY_RE = /(?:^|[-_.])(?:canary|exp|experimental|preview|internal)(?:[-_.\d]|$)|^rev\d+[-_].*internal/i;
-const GENERIC_SEL_RE = /^(?:auto|default|router|recommended|unknown|model #?\d+|\d+)$/i;
-
-/** Generation-agnostic core model identity fingerprint (e.g. "gemini:neon", "claude:opus"). */
-export function extractCoreModelKey(raw) {
-  const src = cleanStr(raw);
-  if (!src) return '';
-  let s = (formatModelName(src) || src).toLowerCase();
-  if (s.startsWith('ccs-')) {
-    const idx = s.indexOf('--');
-    if (idx > 0) s = s.slice(idx + 2);
-  }
-  s = s
-    .replace(/\s*\[\s*\d+(?:\.\d+)?\s*[km](?:-context)?\s*\]/ig, '')
-    .replace(/(?:^|[\s_-])\d+(?:\.\d+)?\s*[km]-context(?=$|[\s_(-])/ig, ' ')
-    .replace(/-\d{8}(?=$|\s|\[)/g, '')
-    .replace(/^model[-_]+(?!placeholder(?:[-_\s]|$))/i, '')
-    .replace(/(\d)[._-](\d)/g, '$1.$2')
-    .replace(/[^a-z0-9.]+/g, ' ')
-    .trim();
-  if (!s) return '';
-  if (/^placeholder\s+m\d+$/.test(s) || /^model\s+placeholder\s+m\d+$/.test(s)) return '';
-  if (/\borchestrator\b/.test(s)) return 'gemini:orchestrator';
-  const tokens = s.split(/\s+/).filter(Boolean);
-  while (tokens.length > 1) {
-    const last = tokens[tokens.length - 1];
-    if (last === 'high' && tokens.length >= 2 && tokens[tokens.length - 2] === 'extra') {
-      tokens.splice(tokens.length - 2, 2);
-      continue;
-    }
-    if (CORE_MOD_RE.test(last)) {
-      if (last === 'pro' && tokens[0] === 'gemini' && tokens.slice(1, -1).every((t) => /^\d+(?:\.\d+)?$/.test(t))) break;
-      if (last.length === 1 && tokens.length === 2 && /^(?:gemini|claude|gpt|codex|deepseek|minimax)$/.test(tokens[0])) break;
-      tokens.pop();
-      continue;
-    }
-    break;
-  }
-  if (tokens.length === 1 && GEMINI_CORE_ELEMENTS.has(tokens[0])) return `gemini:${tokens[0]}`;
-  if (tokens[0] === 'gemini') {
-    const rest = tokens.slice(1).filter((t) => !/^\d+(?:\.\d+)?$/.test(t));
-    if (!rest.length) return 'gemini';
-    if (rest[0] === 'flash' && rest[1] === 'lite') return 'gemini:flash-lite';
-    return `gemini:${rest[0]}`;
-  }
-  if (tokens[0] === 'claude') {
-    const tier = tokens.find((t) => t === 'sonnet' || t === 'opus' || t === 'haiku');
-    return tier ? `claude:${tier}` : 'claude';
-  }
-  if (tokens[0] === 'sonnet' || tokens[0] === 'opus' || tokens[0] === 'haiku') return `claude:${tokens[0]}`;
-  if (/^(?:gpt|openai|codex|o[134])$/.test(tokens[0])) return `openai:${tokens.join('-')}`;
-  if (tokens[0] === 'deepseek') return `deepseek:${tokens.slice(1).join('-') || 'default'}`;
-  if (tokens[0] === 'minimax') return `minimax:${tokens.slice(1).join('-') || 'default'}`;
-  return '';
-}
-
-const mapLookup = (m, k) => {
-  if (!m || !k) return '';
-  if (typeof m.get === 'function') return cleanStr(m.get(k));
-  if (typeof m === 'object' && !Array.isArray(m) && Object.hasOwn(m, k)) return cleanStr(m[k]);
-  return '';
+const GEMINI_NON_EL=new Set(['pro','flash','flash-lite','flash-next','ultra','lite','orchestrator']);
+const CORE_MOD_RE=/^(?:extra|high|xhigh|medium|med|low|minimal|max|off|default|thinking|tiered)$/;
+const BARE_SUB_RE=/^(?:[a-z]{1,2}|v\d+[a-z0-9]*|canary|exp|experimental|preview|internal|ultra)$/;
+const EXPLICIT_GRAY_RE=/(?:^|[-_.])(?:canary|exp|experimental|preview|internal)(?:[-_.\d]|$)|^rev\d+[-_].*internal/i;
+const GENERIC_SEL_RE=/^(?:auto|default|router|recommended|unknown|model #?\d+|\d+)$/i;
+const PH_M_RE=/^MODEL_PLACEHOLDER_M(\d+)$/i;
+const normCoreTokens=raw=>{
+ const src=cleanStr(raw);if(!src)return[];
+ let s=(formatModelName(src)||src).toLowerCase();
+ if(s.startsWith('ccs-')){const i=s.indexOf('--');if(i>0)s=s.slice(i+2);}
+ s=s.replace(/\s*\[\s*\d+(?:\.\d+)?\s*[km](?:-context)?\s*\]/ig,'').replace(/(?:^|[\s_-])\d+(?:\.\d+)?\s*[km]-context(?=$|[\s_(-])/ig,' ').replace(/-\d{8}(?=$|\s|\[)/g,'').replace(/^model[-_]+(?!placeholder(?:[-_\s]|$))/i,'').replace(/(\d)[._-](\d)/g,'$1.$2').replace(/[^a-z0-9.]+/g,' ').trim();
+ return(!s||/^(?:model\s+)?placeholder\s+m\d+$/.test(s))?[]:s.split(/\s+/).filter(Boolean);
 };
-
-const resolveAuthoritativeModelId = (knownModelEnums, key) => {
-  const id = mapLookup(knownModelEnums, key);
-  if (!id || /^MODEL_PLACEHOLDER_M\d+$/i.test(id) || /^\d+$/.test(id)) return '';
-  return id;
+const hasUltraEffort=raw=>{
+ const t=normCoreTokens(raw);if(!t.length)return false;
+ let i=t[0]==='gemini'?1:0;while(i<t.length&&/^\d+(?:\.\d+)?$/.test(t[i]))i++;
+ const r=t.slice(i);return r.length>=2&&r.slice(1).includes('ultra');
 };
-
-/**
- * 3-layer zero-false-positive mismatch detector:
- * 1) Anchor selected model via host clientModelConfigs value -> modelId when available.
- * 2) Compare generation-agnostic core identity keys (ignoring generation digits, effort words, -tiered, single-char suffixes, and Orchestrator -> gemini:*).
- * 3) Flag routeMismatch=true strictly on 3 ironclad proofs: cross-vendor swap, cross-core downgrade/swap, or explicit experiment words (canary/exp/experimental/preview/internal).
- */
-export function detectRouteMismatch({ selectedModel = null, routedModel = null, modelEnum = null, knownModelEnums = null, customMetadata = null, apiProvider = null, requestedEnum = null } = {}) {
-  const selRaw = cleanStr(selectedModel);
-  const routed = cleanStr(routedModel);
-  const enumStr = cleanStr(modelEnum);
-  const reqEnum = cleanStr(requestedEnum);
-  // Layer 1: prefer authoritative modelId mapped from requestedEnum (or modelEnum when selected label is absent/unparsed).
-  const reqAuthId = resolveAuthoritativeModelId(knownModelEnums, reqEnum);
-  const selRawCore = extractCoreModelKey(selRaw);
-  const selAuthId = reqAuthId || (!selRawCore ? resolveAuthoritativeModelId(knownModelEnums, enumStr) : '');
-  const sel = selAuthId || selRaw;
-  const selCore = selAuthId ? extractCoreModelKey(selAuthId) : selRawCore;
-  const selFam = selCore ? selCore.split(':')[0] : modelFamilyOf(sel);
-  const routedAuthId = resolveAuthoritativeModelId(knownModelEnums, routed);
-  const routedEff = routedAuthId || routed;
-  const routedCore = extractCoreModelKey(routedEff);
-  const routedFam = routedCore ? routedCore.split(':')[0] : modelFamilyOf(routedEff);
-  const isStepGemini = routedFam === 'gemini' || (!routedFam && /GOOGLE_GEMINI/i.test(String(apiProvider || '')));
-  // Ironclad proof 1a: explicit cross-vendor fallback flags when current step is not Gemini.
-  if (
-    selFam === 'gemini' &&
-    !isStepGemini &&
-    (customMetadata?.used_claude === 'true' || customMetadata?.used_claude === true || customMetadata?.used_non_gemini_model === 'true' || customMetadata?.used_non_gemini_model === true)
-  ) {
-    return true;
-  }
-  // Ironclad proof 3: explicit experiment/internal tokens on a recognized routed model, rev*-internal, or modelEnum.
-  const isInternalRev = (v) => /^rev\d+[-_].*internal/i.test(v);
-  const hasKnownModel = Boolean(routedFam || modelContextCapacity(routedEff));
-  if (
-    (routed && !(selRaw && EXPLICIT_GRAY_RE.test(selRaw)) && (isInternalRev(routed) || (hasKnownModel && EXPLICIT_GRAY_RE.test(routed)))) ||
-    (enumStr && EXPLICIT_GRAY_RE.test(enumStr) && !(selRaw && EXPLICIT_GRAY_RE.test(selRaw)))
-  ) {
-    return true;
-  }
-  if (!sel || !routed) return false;
-  if (GENERIC_SEL_RE.test(selRaw || sel) || GENERIC_SEL_RE.test(routed)) return false;
-  if (!hasKnownModel) return false;
-  // Ironclad proof 1b: cross-vendor swap.
-  if (selFam && routedFam && selFam !== routedFam) return true;
-  if (!selCore || !routedCore) return false;
-  // Generic "Gemini 4" or "Orchestrator" legitimately dispatches any non-gray gemini:* model.
-  if ((selCore === 'gemini' || selCore === 'gemini:orchestrator') && routedCore.startsWith('gemini:')) return false;
-  // Ironclad proof 2: cross-core swap/downgrade (including specific element -> bare "gemini").
-  if (selCore !== routedCore) return true;
-  return false;
+/** Generation-agnostic core identity + sub-variant fingerprint (e.g. "gemini:neon", "gemini:neon-s"). */
+export function extractCoreModelKey(raw){
+ const t=normCoreTokens(raw);if(!t.length)return'';
+ if(t.includes('orchestrator'))return'gemini:orchestrator';
+ if(t[0]==='gemini'){
+  let i=1,gen='';while(i<t.length&&/^\d+(?:\.\d+)?$/.test(t[i])){if(!gen)gen=t[i];i++;}
+  const legacy=/^(?:2\.5|3(?:\.\d+)?)$/.test(gen),r=t.slice(i);if(!r.length)return'gemini';
+  const two=r[0]==='flash'&&(r[1]==='lite'||r[1]==='next'),fam=two?[r[0],r[1]]:[r[0]],sub=[];
+  for(let j=two?2:1;j<r.length;j++){const x=r[j];if(x==='extra'&&r[j+1]==='high'){j++;continue;}if(CORE_MOD_RE.test(x)||x==='ultra'||(legacy&&x==='n'))continue;sub.push(x);}
+  return`gemini:${[...fam,...sub].join('-')}`;
+ }
+ const f=[];
+ for(let j=0;j<t.length;j++){const x=t[j];if(x==='extra'&&t[j+1]==='high'){j++;continue;}if(j>0&&(CORE_MOD_RE.test(x)||x==='ultra'))continue;f.push(x);}
+ if(!f.length)return'';
+ if(ELEMENTS_90.has(f[0])||GEMINI_NON_EL.has(f[0]))return(f.length===1||f.slice(1).every(x=>BARE_SUB_RE.test(x)))?`gemini:${f.join('-')}`:'';
+ if(f[0]==='claude'){const tr=f.find(x=>x==='sonnet'||x==='opus'||x==='haiku');return tr?`claude:${tr}`:'claude';}
+ if(f[0]==='sonnet'||f[0]==='opus'||f[0]==='haiku')return`claude:${f[0]}`;
+ if(/^(?:gpt|openai|codex|o[134])$/.test(f[0]))return`openai:${f.join('-')}`;
+ if(f[0]==='deepseek'||f[0]==='minimax')return`${f[0]}:${f.slice(1).join('-')||'default'}`;
+ return'';
 }
-
-function resolveChatRouting(chat, usage, knownModelEnums, knownModelLabels) {
-  const isPlaceholderStr = (v) => /^model_placeholder_/i.test(String(v || '').trim());
-  const rawKey = chat?.model ?? usage?.model;
-  const keyStr = rawKey != null && String(rawKey) !== '0' ? String(rawKey) : '';
-  const baseEnum = cleanStr(chat?.customMetadata?.model_enum) || cleanStr(chat?.modelEnum) || mapLookup(knownModelEnums, keyStr) || (keyStr && !/^\d+$/.test(keyStr) ? keyStr : '') || null;
-  const selectedModel = cleanStr(chat?.selectedModel) || cleanStr(chat?.modelDisplayName) || mapLookup(knownModelLabels, keyStr) || null;
-  const rawRouted = cleanStr(chat?.responseModelFull) || cleanStr(chat?.responseModel) || baseEnum || null;
-  const modelEnum = baseEnum || (rawRouted && isPlaceholderStr(rawRouted) ? rawRouted : null);
-  let routedModel = rawRouted;
-  if (rawRouted && isPlaceholderStr(rawRouted)) {
-    const resolved = formatModelName(rawRouted);
-    if (resolved && !isPlaceholderStr(resolved)) {
-      routedModel = resolved;
-    } else {
-      const friendlyFb = cleanStr(chat?.modelDisplayName) || selectedModel;
-      routedModel = friendlyFb && !isPlaceholderStr(friendlyFb) ? friendlyFb : null;
-    }
+const ciKey=(m,k)=>{const lo=String(k).toLowerCase();for(const mk of(m instanceof Set?m:typeof m.keys==='function'?m.keys():Object.keys(m)))if(String(mk).toLowerCase()===lo)return mk;return null;};
+const mapLookup=(m,k)=>{
+ if(!m||!k||m instanceof Set)return'';
+ if(typeof m.get==='function'){if(m.has(k))return cleanStr(m.get(k));const ck=ciKey(m,k);return ck!=null?cleanStr(m.get(ck)):'';}
+ if(typeof m==='object'&&!Array.isArray(m)){if(Object.hasOwn(m,k))return cleanStr(m[k]);const ck=ciKey(m,k);return ck!=null?cleanStr(m[ck]):'';}
+ return'';
+};
+const hasMapEntryCi=(m,k)=>{
+ if(!m||!k)return false;
+ if(m instanceof Set||typeof m.get==='function')return m.has(k)||ciKey(m,k)!==null;
+ return typeof m==='object'&&!Array.isArray(m)&&(Object.hasOwn(m,k)||ciKey(m,k)!==null);
+};
+const resolveAuthoritativeModelId=(e,k)=>{const id=mapLookup(e,k);return(!id||PH_M_RE.test(id)||/^\d+$/.test(id))?'':id;};
+const matchesRequestedEnum=(rq,ph)=>{
+ if(!rq||!ph)return false;if(rq.toLowerCase()===ph.toLowerCase())return true;
+ const pm=PH_M_RE.exec(ph),rm=PH_M_RE.exec(rq);
+ return Boolean((pm&&/^\d+$/.test(rq)&&+rq===1000+ +pm[1])||(rm&&/^\d+$/.test(ph)&&+ph===1000+ +rm[1]));
+};
+const isUnknownPlaceholder=(v,e,l)=>{
+ if(!v||!PH_M_RE.test(v))return false;const fm=formatModelName(v);
+ return!((fm&&!/^model_placeholder_/i.test(fm))||hasMapEntryCi(e,v)||hasMapEntryCi(l,v));
+};
+const isPublishedInKnownEnums=(e,rt,en)=>{
+ if(!e)return false;if((en&&hasMapEntryCi(e,en))||(rt&&hasMapEntryCi(e,rt)))return true;
+ if(!rt)return false;const lo=rt.toLowerCase(),vs=e instanceof Set?e.values():typeof e.values==='function'?e.values():(typeof e==='object'&&!Array.isArray(e)?Object.values(e):[]);
+ for(const val of vs){const s=cleanStr(val).toLowerCase();if(s&&(s===lo||s.startsWith(lo+'-')))return true;}
+ return false;
+};
+const isSubVariantCore=ck=>{if(!ck||!ck.startsWith('gemini:'))return false;const f=ck.slice(7);return f.includes('-')&&f!=='flash-lite'&&f!=='flash-next';};
+const selectedFamilyLabel=sel=>{const s=cleanStr(sel);return(!s||/^model_placeholder_/i.test(s)||GENERIC_SEL_RE.test(s))?'':(formatModelName(s)||s).replace(/\s*\([^)]*\)\s*$/,'').trim();};
+export function detectRouteMismatch({selectedModel=null,routedModel=null,modelEnum=null,knownModelEnums=null,knownModelLabels=null,customMetadata=null,apiProvider=null,requestedEnum=null}={}){
+ const selRaw=cleanStr(selectedModel),routed=cleanStr(routedModel),enumStr=cleanStr(modelEnum),reqEnum=cleanStr(requestedEnum);
+ const reqAuthId=resolveAuthoritativeModelId(knownModelEnums,reqEnum),selRawCore=extractCoreModelKey(selRaw);
+ const selAuthId=reqAuthId||(!selRawCore?resolveAuthoritativeModelId(knownModelEnums,enumStr):'');
+ const sel=selAuthId||selRaw,selCore=selAuthId?extractCoreModelKey(selAuthId):selRawCore,selFam=selCore?selCore.split(':')[0]:modelFamilyOf(sel);
+ const selUltra=hasUltraEffort(sel)||hasUltraEffort(selRaw);
+ const routedEff=resolveAuthoritativeModelId(knownModelEnums,routed)||routed,routedCore=extractCoreModelKey(routedEff);
+ const routedFam=routedCore?routedCore.split(':')[0]:modelFamilyOf(routedEff),routedUltra=hasUltraEffort(routedEff);
+ const isStepGemini=routedFam==='gemini'||(!routedFam&&/GOOGLE_GEMINI/i.test(String(apiProvider||'')));
+ const unknownPh=(PH_M_RE.test(routed)&&isUnknownPlaceholder(routed,knownModelEnums,knownModelLabels))?routed:(PH_M_RE.test(enumStr)&&isUnknownPlaceholder(enumStr,knownModelEnums,knownModelLabels)?enumStr:'');
+ if(unknownPh&&!matchesRequestedEnum(reqEnum,unknownPh))return true;
+ if(selFam==='gemini'&&!isStepGemini&&(customMetadata?.used_claude==='true'||customMetadata?.used_claude===true||customMetadata?.used_non_gemini_model==='true'||customMetadata?.used_non_gemini_model===true))return true;
+ const hasKnown=Boolean(routedFam||modelContextCapacity(routedEff)),selGray=Boolean(selRaw&&EXPLICIT_GRAY_RE.test(selRaw));
+ if((routed&&!selGray&&(/^rev\d+[-_].*internal/i.test(routed)||(hasKnown&&EXPLICIT_GRAY_RE.test(routed))))||(enumStr&&EXPLICIT_GRAY_RE.test(enumStr)&&!selGray))return true;
+ if(!sel||!routed||GENERIC_SEL_RE.test(selRaw||sel)||GENERIC_SEL_RE.test(routed)||!hasKnown)return false;
+ if(selFam&&routedFam&&selFam!==routedFam)return true;
+ if(!selCore||!routedCore)return false;
+ if((selCore==='gemini'||selCore==='gemini:orchestrator')&&routedCore.startsWith('gemini:')){
+  return(selCore==='gemini:orchestrator'&&(isSubVariantCore(routedCore)||routedUltra))?!isPublishedInKnownEnums(knownModelEnums,routedEff,enumStr):false;
+ }
+ return selCore!==routedCore||(routedUltra&&!selUltra);
+}
+function resolveChatRouting(chat,usage,knownModelEnums,knownModelLabels){
+ const isPh=v=>/^model_placeholder_/i.test(String(v||'').trim());
+ const rawKey=chat?.model??usage?.model,keyStr=rawKey!=null&&String(rawKey)!=='0'?String(rawKey):'';
+ const baseEnum=cleanStr(chat?.customMetadata?.model_enum)||cleanStr(chat?.modelEnum)||mapLookup(knownModelEnums,keyStr)||(keyStr&&!/^\d+$/.test(keyStr)?keyStr:'')||null;
+ const selectedModel=cleanStr(chat?.selectedModel)||cleanStr(chat?.modelDisplayName)||mapLookup(knownModelLabels,keyStr)||null;
+ const rawRouted=cleanStr(chat?.responseModelFull)||cleanStr(chat?.responseModel)||baseEnum||null;
+ const modelEnum=baseEnum||(rawRouted&&isPh(rawRouted)?rawRouted:null);
+ const rawPh=rawRouted&&PH_M_RE.test(rawRouted)?rawRouted:(modelEnum&&PH_M_RE.test(modelEnum)&&(!rawRouted||isPh(rawRouted))?modelEnum:'');
+ const unknownPh=rawPh&&isUnknownPlaceholder(rawPh,knownModelEnums,knownModelLabels);
+ let routedModel=rawRouted,unknownDisp='';
+ if(rawRouted&&isPh(rawRouted)){
+  if(unknownPh){unknownDisp=formatUnknownPlaceholder(rawPh,selectedFamilyLabel(selectedModel));routedModel=unknownDisp;}
+  else{
+   const res=formatModelName(rawRouted),dyn=mapLookup(knownModelLabels,rawRouted)||resolveAuthoritativeModelId(knownModelEnums,rawRouted);
+   routedModel=(res&&!isPh(res))?res:(dyn&&!isPh(dyn))?(formatModelName(dyn)||dyn):((cleanStr(chat?.modelDisplayName)||selectedModel)&&!isPh(cleanStr(chat?.modelDisplayName)||selectedModel)?(cleanStr(chat?.modelDisplayName)||selectedModel):null);
   }
-  const rawReqModel = cleanStr(typeof chat?.model === 'string' ? chat.model : '');
-  const requestedEnum = (rawReqModel && !/^\d+$/.test(rawReqModel) ? rawReqModel : '') || (resolveAuthoritativeModelId(knownModelEnums, keyStr) ? keyStr : '') || null;
-  const routeMismatch = detectRouteMismatch({
-    selectedModel,
-    routedModel,
-    modelEnum,
-    knownModelEnums,
-    customMetadata: chat?.customMetadata,
-    apiProvider: chat?.usage?.apiProvider ?? usage?.apiProvider ?? null,
-    requestedEnum,
-  });
-  const routedRecognized = routedModel && (QUOTA_KNOWN_RE.test(formatModelName(routedModel) || routedModel) || modelContextCapacity(routedModel));
-  const routedDisplay = routedRecognized ? (formatModelName(routedModel) || routedModel) : '';
-  const safeDisp = cleanStr(chat?.modelDisplayName);
-  const effectiveModel = (routeMismatch && routedDisplay)
-    ? routedDisplay
-    : (safeDisp && !isPlaceholderStr(safeDisp) ? safeDisp : '') || (selectedModel && !isPlaceholderStr(selectedModel) ? selectedModel : '') || routedDisplay || routedModel || (keyStr && !isPlaceholderStr(keyStr) ? keyStr : '') || '';
-  return { effectiveModel, routedModel, selectedModel, modelEnum, routeMismatch };
+ }
+ const rawReq=cleanStr(typeof chat?.model==='string'?chat.model:'');
+ const requestedEnum=(rawReq&&!/^\d+$/.test(rawReq)?rawReq:'')||(resolveAuthoritativeModelId(knownModelEnums,keyStr)?keyStr:'')||(keyStr&&/^\d+$/.test(keyStr)?keyStr:'')||null;
+ const routeMismatch=detectRouteMismatch({selectedModel,routedModel:unknownPh?rawPh:routedModel,modelEnum,knownModelEnums,knownModelLabels,customMetadata:chat?.customMetadata,apiProvider:chat?.usage?.apiProvider??usage?.apiProvider??null,requestedEnum});
+ const rec=routedModel&&(QUOTA_KNOWN_RE.test(formatModelName(routedModel)||routedModel)||modelContextCapacity(routedModel));
+ const rDisp=unknownDisp||(rec?(formatModelName(routedModel)||routedModel):''),safeDisp=cleanStr(chat?.modelDisplayName);
+ const effectiveModel=(unknownPh&&unknownDisp)?unknownDisp:(routeMismatch&&rDisp)?rDisp:(safeDisp&&!isPh(safeDisp)?safeDisp:'')||(selectedModel&&!isPh(selectedModel)?selectedModel:'')||rDisp||routedModel||(keyStr&&!isPh(keyStr)?keyStr:'')||'';
+ return{effectiveModel,routedModel,selectedModel,modelEnum,routeMismatch};
 }
 
 // Single source of truth for proto3 JSON zero-input omission: when cacheRead/cacheWrite

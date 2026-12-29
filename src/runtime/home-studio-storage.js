@@ -2,66 +2,64 @@
 (function (G) {
   'use strict';
   if (!G) return;
-  const LS_CHAR_BUDGET = 72000, COLD_PREFIX = '__ag_cold__:', IDB_STORE = 'scopes';
-  const K = 'calls,total,input,output,cacheRead,cacheWrite'.split(','), O = Object;
-  const ok = (k) => k && !/^(?:__proto__|constructor|prototype)$/.test(k);
-  const ks = (o) => (o ? O.keys(o).filter(ok) : []);
-  const tn = (v) => { const n = typeof v === 'number' || typeof v === 'bigint' || typeof v === 'string' ? Number(v) : 0; return Number.isFinite(n) ? n : 0; };
-  const isColdId = (id, r) => !!(r?._cold || (typeof id === 'string' && id.startsWith(COLD_PREFIX)));
-  const getLs = () => (typeof localStorage < 'u' && localStorage) || G.localStorage || null;
-  const getIdb = () => { try { return (typeof indexedDB < 'u' && indexedDB) || G.indexedDB || null; } catch { return null; } };
-  const addTok = (d, s) => { for (let i = 0, k, v; i < 6; i++) if ((v = tn(s?.[k = K[i]])) > 0 || i < 2) d[k] = (d[k] || 0) + v; };
-  const addMH = (d, s) => {
-    for (const k of ks(s.hours)) { const h = +k, v = tn(s.hours[k]); if (h >= 0 && h < 24 && v > 0) (d.hours ||= {})[h] = (d.hours[h] || 0) + v; }
-    for (const mk of ks(s.models)) if (s.models[mk]) addTok((d.models ||= {})[mk] ||= { calls: 0, total: 0 }, s.models[mk]);
+  const LS_CHAR_BUDGET=72000,COLD_PREFIX='__ag_cold__:',IDB_STORE='scopes',EP='1970-01-01',K='calls,total,input,output,cacheRead,cacheWrite'.split(','),O=Object,isF=Number.isFinite,isA=Array.isArray,mx=Math.max,mn=Math.min;
+  const ok=k=>k&&k!=='__proto__'&&k!=='constructor'&&k!=='prototype';
+  const tn=v=>isF(v)?v:typeof v==='bigint'||typeof v==='string'?(isF(v=Number(v))?v:0):0;
+  const isColdId=(id,r)=>!!(r?._cold||(typeof id==='string'&&id.startsWith(COLD_PREFIX)));
+  const getLs=()=>(typeof localStorage<'u'&&localStorage)||G.localStorage||null;
+  const getIdb=()=>{try{return(typeof indexedDB<'u'&&indexedDB)||G.indexedDB||null;}catch{return null;}};
+  const addTok=(d,s)=>{for(let i=0,k,v;i<6;i++)if((v=tn(s[k=K[i]]))>0||i<2)d[k]=(d[k]||0)+v;};
+  const addMH=(d,s)=>{
+    const h0=s.hours,m0=s.models;let dh=d.hours,h,v;
+    if(isA(h0)){for(h=0;h<24;h++)if((v=tn(h0[h]))>0)(dh||=d.hours={})[h]=(dh[h]||0)+v;}
+    else if(h0)for(const k in h0)if(ok(k)&&(h=+k)>=0&&h<24&&(v=tn(h0[k]))>0)(dh||=d.hours={})[h]=(dh[h]||0)+v;
+    if(m0)for(const k in m0)if(ok(k)&&m0[k])addTok((d.models||={})[k]||={calls:0,total:0},m0[k]);
   };
-  const mergeDay = (days, dk, s, mhOnly, slim) => {
-    if (!s || typeof s !== 'object' || !ok(dk)) return;
-    const d = days[dk] ||= { calls: 0, total: 0 };
-    if (!mhOnly) addTok(d, s);
-    if (!slim) addMH(d, s);
+  const mergeDay=(days,dk,s,mhOnly,slim)=>{if(!s||typeof s!=='object'||!ok(dk))return;const d=days[dk]||={calls:0,total:0};if(!mhOnly)addTok(d,s);if(!slim)addMH(d,s);};
+  const compactRecord=(id,r)=>{
+    if(!r?.days)return null;const o={};
+    for(const k in r){const v=r[k];if(ok(k)&&k!=='days'&&v!==undefined&&!((k==='dbMtimeSec'||k==='dbSize')&&tn(v)<=0))o[k]=typeof v==='bigint'?tn(v):v;}
+    o.cascadeId=String(r.cascadeId||id||'');o.lastModifiedSec=tn(r.lastModifiedSec);const ds=o.days={};
+    for(const dk in r.days)if(ok(dk))mergeDay(ds,dk,r.days[dk]);return o;
   };
-  const compactRecord = (id, r) => {
-    if (!r?.days) return null;
-    const o = { ...r, cascadeId: String(r.cascadeId || id || ''), lastModifiedSec: tn(r.lastModifiedSec), days: {} };
-    for (const k of O.keys(o)) { const v = o[k]; if (!ok(k) || v === undefined || ((k === 'dbMtimeSec' || k === 'dbSize') && tn(v) <= 0)) delete o[k]; else if (typeof v === 'bigint') o[k] = tn(v); }
-    for (const dk of ks(r.days)) mergeDay(o.days, dk, r.days[dk]);
-    return o;
-  };
-  const buildTieredLocalPayload = (map, opts = {}) => {
-    const maxR = Math.max(1, tn(opts.maxRecords) || 4000), hotMax = Math.max(1, tn(opts.hotMax) || 120), budget = Math.max(4096, tn(opts.charBudget) || LS_CHAR_BUDGET);
-    const real = [], coldIn = [];
-    for (const e of map instanceof Map ? map : O.entries(map || {})) if (ok(e[0]) && e[1]?.days) (isColdId(e[0], e[1]) ? coldIn : real).push(e);
-    const byRec = (a, b) => tn(b[1].lastModifiedSec) - tn(a[1].lastModifiedSec);
-    if (real.length > maxR) real.sort((a, b) => (a[1].subagent ? 1 : 0) - (b[1].subagent ? 1 : 0) || byRec(a, b));
-    else real.sort(byRec);
-    const kept = real.slice(0, maxR), over = real.slice(maxR);
-    if (over.length) kept.sort(byRec);
-    const fullEntries = kept.map(([id, r]) => [id, compactRecord(id, r)]), evictedIds = over.map((e) => e[0]);
-    const now = Date.now(), cut = new Date(now - 185 * 864e5).toISOString().slice(0, 10), cut30 = new Date(now - 32 * 864e5).toISOString().slice(0, 10);
-    let json = '{}', hotCount = 0, coldCount = 0;
-    const addC = (cm, r, cCut, mWs, slimOld) => {
-      const ws = mWs ? '' : String(r.workspace || ''), arch = !!r.archived, sub = !!r.subagent, bk = `${ws}\0${+arch}\0${+sub}`;
-      let b = cm.get(bk);
-      if (!b) cm.set(bk, b = { cascadeId: COLD_PREFIX + cm.size, lastModifiedSec: 0, subagent: sub, workspace: ws, calls: 0, days: {}, _cold: 1, _sc: 0, ...(arch ? { archived: true } : null) });
-      b.lastModifiedSec = Math.max(b.lastModifiedSec, tn(r.lastModifiedSec));
-      b._sc += r._cold ? Math.max(1, tn(r._sc || 1)) : 1;
-      b.calls += tn(r.calls);
-      for (const dk of ks(r.days)) {
-        if (cCut && dk < cCut) mergeDay(b.days, '1970-01-01', r.days[dk]);
-        else if (slimOld && dk < cut30) { mergeDay(b.days, dk, r.days[dk], 0, 1); mergeDay(b.days, '1970-01-01', r.days[dk], 1, 0); }
-        else mergeDay(b.days, dk, r.days[dk]);
-      }
-    };
-    for (const t of [hotMax, 48, 16, 4, 0, -1]) {
-      const tk = Math.min(Math.max(0, t), fullEntries.length), out = {}, cm = new Map(), cCut = t < 0 ? '9999' : t < hotMax ? cut : '', mWs = t <= 4, slimOld = t >= 0 && t < hotMax;
-      for (let i = 0; i < fullEntries.length; i++) { const e = fullEntries[i]; i < tk ? (out[e[0]] = e[1]) : addC(cm, e[1], cCut, mWs, slimOld); }
-      for (const e of coldIn) addC(cm, e[1], cCut, mWs, slimOld);
-      for (const b of cm.values()) out[b.cascadeId] = b;
-      hotCount = tk; coldCount = cm.size;
-      if ((json = JSON.stringify(out)).length <= budget) break;
+  const bad=o=>{if(o&&typeof o==='object'&&!isA(o))for(const k in o)if(!ok(k)||typeof o[k]==='bigint'||bad(o[k]))return 1;};
+  const minRL=r=>{let n=48,ds=r.days;for(const k in ds){n+=k.length+23;for(const m in ds[k]?.models)n+=m.length+22;}return n;};
+  const buildTieredLocalPayload=(map,opts={})=>{
+    const maxR=mx(1,tn(opts.maxRecords)||4000),hotMax=mx(1,tn(opts.hotMax)||120),budget=mx(4096,tn(opts.charBudget)||LS_CHAR_BUDGET),real=[],coldIn=[];
+    for(const e of map instanceof Map?map:O.entries(map||{}))if(ok(e[0])&&e[1]?.days)(isColdId(e[0],e[1])?coldIn:real).push(e);
+    const byRec=(a,b)=>tn(b[1].lastModifiedSec)-tn(a[1].lastModifiedSec);
+    real.sort(real.length>maxR?(a,b)=>(a[1].subagent?1:0)-(b[1].subagent?1:0)||byRec(a,b):byRec);
+    const evictedIds=real.splice(maxR).map(e=>e[0]);
+    if(evictedIds.length)real.sort(byRec);
+    const N=real.length,tailS=mn(hotMax,N),fullEntries=new Array(N),pref=[0];
+    for(let i=0;i<N;i++){
+      const[id,r]=real[i],c=i<tailS||typeof r.cascadeId!=='string'||!r.cascadeId||!isF(r.lastModifiedSec)||bad(r)?compactRecord(id,r):r;
+      fullEntries[i]=[id,c];if(i<tailS)pref[i+1]=pref[i]+minRL(c);
     }
-    return { json, fullEntries, evictedIds, hotCount, coldCount, hasColdBuckets: coldIn.length > 0 || coldCount > 0 };
+    const now=Date.now(),cut=new Date(now-185*864e5).toISOString().slice(0,10),cut30=new Date(now-32*864e5).toISOString().slice(0,10),cRaw=pref[tailS]<=budget?'':cut;
+    const addC=(cm,r,cCut,w)=>{
+      const ws=w?'':`${r.workspace||''}`,arch=!!r.archived,sub=!!r.subagent,bk=`${ws}\0${+arch}\0${+sub}`,sl=cCut===cut;
+      const b=cm.get(bk)||cm.set(bk,{cascadeId:COLD_PREFIX+cm.size,lastModifiedSec:0,subagent:sub,workspace:ws,calls:0,days:{},_cold:1,_sc:0,...(arch?{archived:true}:null)}).get(bk);
+      b.lastModifiedSec=mx(b.lastModifiedSec,tn(r.lastModifiedSec));b._sc+=r._cold?mx(1,tn(r._sc||1)):1;b.calls+=tn(r.calls);
+      for(const dk in r.days)if(ok(dk)){const dd=r.days[dk],bd=b.days;if(cCut&&dk<cCut)mergeDay(bd,EP,dd);else if(sl&&dk<cut30){mergeDay(bd,dk,dd,0,1);mergeDay(bd,EP,dd,1,0);}else mergeDay(bd,dk,dd);}
+    };
+    const morph=(s,c,w)=>{const d=new Map();for(const b of s.values())addC(d,b,c,w);return d;};
+    let json='{}',hotCount=0,coldCount=0,cm=new Map(),prevTk=tailS,prevW=0;
+    const emit=(tk,f)=>{
+      if(!f){let lb=pref[tk];for(const b of cm.values())lb+=40+minRL(b);if(lb>budget)return 0;}
+      const out={};for(let i=0;i<tk;i++)out[fullEntries[i][0]]=fullEntries[i][1];for(const b of cm.values())out[b.cascadeId]=b;
+      hotCount=tk;coldCount=cm.size;return(json=JSON.stringify(out)).length<=budget||f;
+    };
+    for(let i=tailS;i<N;i++)addC(cm,fullEntries[i][1],cRaw,0);
+    for(const e of coldIn)addC(cm,e[1],cRaw,0);
+    if(cRaw||!emit(tailS)){
+      if(!cRaw)cm=morph(cm,cut,0);
+      for(const t of[48,16,4,0,-1])if(t<0){cm=morph(cm,'9999',1);emit(0,1);}else{
+        const tk=mn(t,N),w=t<=4;if(w&&!prevW)cm=morph(cm,cut,1);prevW=w;
+        while(prevTk>tk)addC(cm,fullEntries[--prevTk][1],cut,w);if(emit(tk))break;
+      }
+    }
+    return{json,fullEntries,evictedIds,hotCount,coldCount,hasColdBuckets:coldIn.length>0||coldCount>0};
   };
 
   let dbP = null;
@@ -112,7 +110,8 @@
         try {
           const s = getLs()?.getItem(k), raw = s && JSON.parse(s);
           if (raw && typeof raw === 'object') {
-            for (const id of ks(raw)) {
+            for (const id in raw) {
+              if (!ok(id)) continue;
               const r = raw[id];
               if (!r?.days) continue;
               const c = isColdId(id, r), cr = c ? r : fixRec(id, r);
@@ -127,7 +126,8 @@
           void idbOp(k).then((ir) => {
             if (isDead() || q !== seq || getSc() !== sc || !ir) return;
             let chg = 0;
-            for (const id of ks(ir)) {
+            for (const id in ir) {
+              if (!ok(id)) continue;
               const raw = ir[id];
               if (!raw?.days || isColdId(id, raw)) continue;
               if (!chg) chg = dropCold() ? 2 : 1;

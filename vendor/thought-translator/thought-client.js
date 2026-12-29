@@ -47,6 +47,7 @@
     de: 'Original|Original ausblenden|MT-Fallback|KI nicht verfügbar; maschineller Fallback|Neu übersetzen|Übersetzung unvollständig|↻ Erneut|Übersetze…|KI-Feinschliff…|Streaming…|Abschluss…|Proxy oder Netzwerk nicht erreichbar|Rate-Limit (Abkühlung)|API-Schlüssel- oder Auth-Fehler|Zeitüberschreitung|Hintergrunddienst offline|Proxy-Fehler · Erneut|Rate-Limit · Erneut|Auth-Fehler · Erneut|Zeitlimit · Erneut|Offline · Erneut|Fehlgeschlagen · Erneut|Erste {0}k / {1}k Zeichen übersetzt|Gratis-MT-Limit erreicht (Proxy wechseln oder Direktverbindung)|MT-Limit · Erneut|Klartext-HTTP blockiert|HTTP blockiert · Erneut'.split('|'),
     tr: 'Ham|Ham Gizle|Yedek|YZ kullanılamıyor; makine yedeği|Yeniden çevir|Çeviri tamamlanmadı|↻ Tekrar|Çevriliyor…|YZ iyileştiriyor…|Akışta…|Sonlanıyor…|Proxy veya ağ erişilemiyor|Hız sınırı (beklemede)|API anahtarı veya kimlik hatası|Çeviri zaman aşımına uğradı|Arka plan servisi çevrimdışı|Proxy hatası · Tekrar|Hız sınırı · Tekrar|Kimlik hatası · Tekrar|Zaman aşımı · Tekrar|Çevrimdışı · Tekrar|Başarısız · Tekrar|İlk {0}k / {1}k karakter çevrildi|Ücretsiz MT hız sınırı (düğümü değiştirin veya doğrudan bağlanın)|MT sınırı · Tekrar|Düz HTTP engellendi|HTTP engelli · Tekrar'.split('|'),
     vi: 'Gốc|Ẩn gốc|Dự phòng|AI không khả dụng; dùng dịch máy|Dịch lại|Bản dịch chưa xong|↻ Thử lại|Đang dịch…|AI đang trau chuốt…|Đang truyền…|Đang hoàn tất…|Không thể kết nối proxy/mạng|Bị giới hạn tốc độ (đang chờ)|Lỗi API key hoặc xác thực|Quá thời gian dịch|Dịch vụ nền ngoại tuyến|Lỗi proxy · Thử lại|Giới hạn · Thử lại|Lỗi xác thực · Thử lại|Hết giờ · Thử lại|Ngoại tuyến · Thử lại|Thất bại · Thử lại|Đã dịch {0}k / {1}k ký tự đầu|Dịch máy miễn phí bị giới hạn (đổi proxy hoặc dùng trực tiếp)|Giới hạn MT · Thử lại|HTTP thường bị chặn. Hãy dùng HTTPS.|HTTP thường · Thử lại'.split('|'),
+    ru: 'Оригинал|Скрыть оригинал|Резерв|ИИ недоступен; автоперевод|Перевести снова|Перевод не завершён|↻ Повтор|Перевод…|Шлифовка ИИ…|Поток…|Завершение…|Прокси или сеть недоступны|Лимит запросов (пауза)|Ошибка API-ключа или входа|Тайм-аут перевода|Фоновый сервис не в сети|Ошибка прокси · Повтор|Лимит · Повтор|Ошибка входа · Повтор|Тайм-аут · Повтор|Офлайн · Повтор|Сбой · Повтор|Переведено {0}k / {1}k симв.|Лимит бесплатного MT (смените прокси или напрямую)|Лимит MT · Повтор|HTTP без шифрования заблокирован. Используйте HTTPS.|HTTP заблокирован · Повтор'.split('|'),
     'pt-BR': 'Original|Ocultar original|Reserva MT|IA indisponível; tradução automática|Retraduzir|Tradução incompleta|↻ Tentar de novo|Traduzindo…|IA refinando…|Transmitindo…|Concluindo…|Proxy ou rede inacessível|Limite de taxa (aguardando)|Erro de chave API ou autenticação|Tempo de tradução esgotado|Serviço em segundo plano offline|Erro de proxy · Tentar|Limite de taxa · Tentar|Erro de auth · Tentar|Tempo esgotado · Tentar|Offline · Tentar|Falhou · Tentar|Primeiros {0}k / {1}k caracteres traduzidos|Limite na MT gratuita (troque o nó ou use conexão direta)|Limite MT · Tentar|HTTP simples bloqueado. Use HTTPS.|HTTP simples · Tentar'.split('|'),
   };
 
@@ -151,11 +152,38 @@
   const onClk = (e, fn) => e.addEventListener('click', fn);
   const stopEv = (ev) => { ev?.preventDefault?.(); ev?.stopPropagation?.(); };
   const unlockHeight = (p) => { if (!p) return; lockedHeights.delete(p); if (p[K_ST]?.minHeight) p[K_ST].removeProperty('min-height'); };
-  function queryTriggers() {
+  const SIDE_TIDS = 'subagent-tab-conversation,subagent-tab-content,side-question-tab-conversation,side-question-tab-content,side-question-panel'.split(',');
+  const SIDE_PANE_TIDS = new Set(SIDE_TIDS);
+  const PANE_SCOPE_TIDS = new Set(['conversation-view', ...SIDE_TIDS]);
+  const SEL_PANE_SCOPES = ['conversation-view', ...SIDE_TIDS].map((t) => `[data-testid="${t}"]`).join(',');
+  const hasAnc = (el, fn) => { for (let c = el; c && c.nodeType === 1; c = parEl(c)) if (fn(c)) return c; return null; };
+  const findPaneScope = (el) => hasAnc(el, (c) => PANE_SCOPE_TIDS.has(ga(c, 'data-testid') || ''));
+  const resolvePrimaryConvRoot = () => {
+    const all = typeof document !== 'undefined' && document.querySelectorAll?.('[data-testid="conversation-view"]');
+    if (!all?.length) return null;
+    for (const cv of all) if (!hasAnc(parEl(cv), (c) => SIDE_PANE_TIDS.has(ga(c, 'data-testid') || ''))) return cv;
+    return all[0];
+  };
+  function queryAcrossScopes(sel, fbDoc = false) {
     if (typeof document === 'undefined') return [];
-    if (!isConn(cachedConvRoot)) cachedConvRoot = document.querySelector?.('[data-testid="conversation-view"]') || null;
-    const scope = cachedConvRoot?.querySelectorAll ? cachedConvRoot : document, list = scope.querySelectorAll(SEL_TRIGGER);
-    return list?.length ? list : scope !== document ? qsa(SEL_TRIGGER) : [];
+    const raw = document.querySelectorAll?.(SEL_PANE_SCOPES);
+    if (!raw?.length) return qsa(sel);
+    if (raw.length === 1) { const l = raw[0].querySelectorAll?.(sel); return l?.length || !fbDoc ? (l || []) : qsa(sel); }
+    const ss = new Set(raw), out = [], seen = new Set();
+    for (const sc of raw) {
+      if (hasAnc(parEl(sc), (c) => ss.has(c))) continue;
+      for (const el of sc.querySelectorAll?.(sel) || []) if (el && !seen.has(el)) { seen.add(el); out.push(el); }
+    }
+    return out.length || !fbDoc ? out : qsa(sel);
+  }
+  const queryTriggers = () => queryAcrossScopes(SEL_TRIGGER, true);
+  const isScopePreloadable = (sc, pri) => !(sc && sc !== pri && typeof sc[K_CV] === 'function' && !sc[K_CV]());
+  function isLatestInPane(btn, list) {
+    if (!btn || !list?.length) return false;
+    const sc = findPaneScope(btn);
+    if (!isScopePreloadable(sc, resolvePrimaryConvRoot())) return false;
+    for (let i = list.length - 1; i >= 0; i--) if (findPaneScope(list[i]) === sc) return list[i] === btn;
+    return false;
   }
   const hlItems = []; let hlTimer = null, hlBks = null;
   function getCssHlBuckets() {
@@ -228,6 +256,7 @@
     if (/^tr(?:\b|-)/.test(s) || s === 'turkish' || s === 'türkçe') return 'tr';
     if (/^vi(?:\b|-)/.test(s) || s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
     if (/^pt(?:-br)?(?:\b|-)/.test(s) || s === 'portuguese' || s === 'português' || s === 'portugues') return 'pt-BR';
+    if (/^ru(?:\b|-)/.test(s) || s === 'russian' || s === 'русский' || s === 'russkiy') return 'ru';
     return /^en(?:\b|-)/.test(s) || s === 'english' ? 'en' : '';
   }
   function resolveActiveLang(explicitLang) {
@@ -432,13 +461,13 @@ trackedWaitPanels.delete(panel);
   }
 
   function countScripts(str) {
-    let lw = 0, lc = 0, cjk = 0, kana = 0, han = 0, run = 0;
+    let lw = 0, lc = 0, cjk = 0, kana = 0, han = 0, cyr = 0, run = 0;
     for (let i = 0, n = str.length; i < n; i++) {
       const c = str.charCodeAt(i);
       if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) { lc++; if (++run === 3) lw++; }
-      else { run = 0; if (c >= 0x4e00 && c <= 0x9fa5) cjk++; else if (c >= 0x3040 && c <= 0x30ff) kana++; else if (c >= 0xac00 && c <= 0xd7af) han++; }
+      else { run = 0; if (c >= 0x4e00 && c <= 0x9fa5) cjk++; else if (c >= 0x3040 && c <= 0x30ff) kana++; else if (c >= 0xac00 && c <= 0xd7af) han++; else if (c >= 0x0400 && c <= 0x04ff) cyr++; }
     }
-    return { lw, lc, cjk, kana, han };
+    return { lw, lc, cjk, kana, han, cyr };
   }
 
   function hasForeignProseParagraph(prose, tl) {
@@ -448,12 +477,14 @@ trackedWaitPanels.delete(panel);
       if (!para) continue;
       const c = countScripts(para);
       if (tl === 'ja') {
-        if ((c.lw >= 6 && c.kana < c.lw * 1.5) || (c.cjk >= 12 && c.kana === 0)) return true;
+        if ((c.lw >= 6 && c.kana < c.lw * 1.5) || (c.cjk >= 12 && c.kana === 0) || c.cyr >= 6) return true;
       } else if (tl === 'ko') {
-        if ((c.lw >= 6 && c.han < c.lw * 1.5) || (c.cjk >= 12 && c.han === 0) || c.kana >= 6) return true;
+        if ((c.lw >= 6 && c.han < c.lw * 1.5) || (c.cjk >= 12 && c.han === 0) || c.kana >= 6 || c.cyr >= 6) return true;
+      } else if (tl === 'ru') {
+        if ((c.lw >= 6 && c.cyr < c.lw * 1.5) || c.cjk + c.kana + c.han >= 4) return true;
       } else if (tl === 'en') {
-        if (c.cjk + c.kana + c.han >= 4) return true;
-      } else if ((c.lw >= 6 && c.cjk < c.lw * 1.5) || c.kana >= 6 || c.han >= 6) {
+        if (c.cjk + c.kana + c.han + c.cyr >= 4) return true;
+      } else if ((c.lw >= 6 && c.cjk < c.lw * 1.5) || c.kana >= 6 || c.han >= 6 || c.cyr >= 6) {
         return true;
       }
     }
@@ -473,35 +504,40 @@ trackedWaitPanels.delete(panel);
     if (!prose.trim()) return true;
 
     const c = countScripts(prose);
-    const totalAlpha = c.lc + c.cjk + c.kana + c.han;
+    const totalAlpha = c.lc + c.cjk + c.kana + c.han + c.cyr;
 
     if (tl === 'en') {
-      if (c.cjk + c.kana + c.han >= 4) return false;
+      if (c.cjk + c.kana + c.han + c.cyr >= 4) return false;
       if (totalAlpha < 4) return true;
-      return c.cjk + c.kana + c.han < 4;
+      return c.cjk + c.kana + c.han + c.cyr < 4;
     }
 
     if (totalAlpha < 10) return true;
 
     if (tl === 'ja') {
-      if (c.lw >= 8 || hasForeignProseParagraph(prose, 'ja')) return false;
+      if (c.lw >= 8 || c.cyr >= 6 || hasForeignProseParagraph(prose, 'ja')) return false;
       return c.kana >= 8;
     }
 
     if (tl === 'ko') {
-      if (c.lw >= 8 || hasForeignProseParagraph(prose, 'ko')) return false;
+      if (c.lw >= 8 || c.cyr >= 6 || hasForeignProseParagraph(prose, 'ko')) return false;
       return c.han >= 8;
+    }
+
+    if (tl === 'ru') {
+      if (c.lw >= 8 || c.cjk >= 4 || c.kana >= 4 || c.han >= 4 || hasForeignProseParagraph(prose, 'ru')) return false;
+      return c.cyr >= 8;
     }
 
     if (tl === 'es' || tl === 'fr' || tl === 'de' || tl === 'tr' || tl === 'vi' || tl === 'pt-BR') return false;
 
-    if (c.lw >= 8 || c.kana >= 6 || c.han >= 6 || hasForeignProseParagraph(prose, tl)) {
+    if (c.lw >= 8 || c.kana >= 6 || c.han >= 6 || c.cyr >= 6 || hasForeignProseParagraph(prose, tl)) {
       return false;
     }
 
     if (tl === 'zh-TW') return false;
 
-    return c.lw < 6 && c.kana < 4 && c.han < 4 && c.cjk >= 6;
+    return c.lw < 6 && c.kana < 4 && c.han < 4 && c.cyr < 4 && c.cjk >= 6;
   }
 
   function sliceThoughtForSafeSend(rawText) {
@@ -558,13 +594,15 @@ trackedWaitPanels.delete(panel);
     const cjk = (prose.match(/[\u4e00-\u9fa5]/g) || []).length;
     const kana = (prose.match(/[\u3040-\u30ff]/g) || []).length;
     const han = (prose.match(/[\uac00-\ud7af]/g) || []).length;
-    if (tl === 'en') return cjk + kana + han >= 2;
+    const cyr = (prose.match(/[\u0400-\u04FF]/g) || []).length;
+    if (tl === 'en') return cjk + kana + han + cyr >= 2;
     const hasPascalTok = skipZhCn && tokens.some((t) => /^[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*$/.test(t));
     const hasLatin = latinWords >= 2 || (latinWords === 1 && tokens.length > 0 && (TOOL_VERB_RE.test(prose) || hasPascalTok));
-    if (tl === 'ja') return hasLatin || (cjk >= 4 && kana === 0);
-    if (tl === 'ko') return hasLatin || cjk >= 4 || kana >= 3;
-    if (skipZhCn && tl === 'zh-CN' && cjk >= 2 && latinWords < 2 && kana === 0 && han === 0) return false;
-    return hasLatin || kana >= 3 || han >= 3 || ((tl === 'es' || tl === 'fr' || tl === 'de' || tl === 'tr' || tl === 'vi' || tl === 'pt-BR') && cjk >= 2);
+    if (tl === 'ja') return hasLatin || (cjk >= 4 && kana === 0) || cyr >= 3;
+    if (tl === 'ko') return hasLatin || cjk >= 4 || kana >= 3 || cyr >= 3;
+    if (tl === 'ru') return hasLatin || cjk + kana + han >= 2;
+    if (skipZhCn && tl === 'zh-CN' && cjk >= 2 && latinWords < 2 && kana === 0 && han === 0 && cyr === 0) return false;
+    return hasLatin || kana >= 3 || han >= 3 || cyr >= 3 || ((tl === 'es' || tl === 'fr' || tl === 'de' || tl === 'tr' || tl === 'vi' || tl === 'pt-BR') && cjk >= 2);
   }
 
   function isTitleCandidate(raw, targetLang = currentLang) {
@@ -2071,7 +2109,7 @@ trackedWaitPanels.delete(panel);
  let liveAllowPreload = false;
  if (!liveExpanded && triggerTiming === 'preload') {
  const allBtns = queryTriggers();
- liveAllowPreload = Boolean(allBtns.length > 0 && allBtns[allBtns.length - 1] === btn);
+ liveAllowPreload = isLatestInPane(btn, allBtns);
  }
  if (!liveExpanded && !liveAllowPreload) {
  // 展开态若在 QUIET_GATE 期间短暂抖动为未展开，给 1 次短宽限复核，避免误清 pending 静默丢翻
@@ -2214,13 +2252,12 @@ trackedWaitPanels.delete(panel);
  const markToolSummaryFailed = (k, u) => markLruFail(toolSummaryFailedUntil, k, u);
  const pruneDetachedToolSummaryRecords = () => pruneDetachedRecs(toolSummaryRecords, toolSummaryNodeMap);
  function collectToolSummaryTargets(vp) {
- const scope = isConn(cachedConvRoot) && cachedConvRoot.querySelectorAll ? cachedConvRoot : document;
  const thoughtPanelSet = new Set(), tBtns = queryTriggers();
  for (let i = 0; i < tBtns.length; i++) { const tp = nextSib(tBtns[i]); if (tp) thoughtPanelSet.add(tp); }
  const containers = [], cachedHits = [], seenContainer = new Set(), rawCands = [];
  const activeLang = resolveActiveLang(), modePrefix = `${currentMode}:${activeLang}:`, visitedNodes = new Set();
  const stage = (c) => { if (c && !seenContainer.has(c) && isConn(c)) { seenContainer.add(c); rawCands.push(c); } };
- const groupTrigs = scope.querySelectorAll ? scope.querySelectorAll(SEL_TOOL_TRIGGERS) : [];
+ const groupTrigs = queryAcrossScopes(SEL_TOOL_TRIGGERS, false);
  const findBody = W.__agPrismToolStepVerbs?.findToolCollapsibleBody;
  for (let i = 0; i < groupTrigs.length; i++) {
  const trig = groupTrigs[i]; if (!trig) continue;
@@ -2249,7 +2286,7 @@ trackedWaitPanels.delete(panel);
  if (isHiddenByAncestor(null, c)) continue;
  visSet.add(c); containers.push({ c, cands: cold });
  }
- const rowEls = scope.querySelectorAll ? scope.querySelectorAll(SEL_TOOL_ROWS) : [];
+ const rowEls = queryAcrossScopes(SEL_TOOL_ROWS, false);
  if (rowEls && rowEls.length) {
  const orphanRaw = [];
  for (let i = 0; i < rowEls.length; i++) {
@@ -2683,7 +2720,7 @@ trackedWaitPanels.delete(panel);
  if (!st.convRoot) return false;
  if (!isConn(st.convRoot)) return true;
  if (st.convCid && (ga(st.convRoot, 'data-cascade-id') || '') !== st.convCid) return true;
- const live = typeof document !== 'undefined' && document.querySelector ? document.querySelector('[data-testid="conversation-view"]') : null;
+ const live = resolvePrimaryConvRoot();
  return Boolean(live && live !== st.convRoot);
  }
  function scheduleScanSlice(gen) {
@@ -2702,7 +2739,7 @@ trackedWaitPanels.delete(panel);
  while (st.idx <= lastIdx) {
  const i = st.idx++, btn = triggers[i];
  if (!btn || !isConn(btn)) continue;
- const isLatest = i === lastIdx, allowPreload = triggerTiming === 'preload' && isLatest, expanded = ga(btn, A_EXP) === 'true';
+ const isLatest = st.latestIdxSet ? st.latestIdxSet.has(i) : i === lastIdx, allowPreload = triggerTiming === 'preload' && isLatest, expanded = ga(btn, A_EXP) === 'true';
  if (!allowPreload && !expanded) continue;
  const panel = nextSib(btn);
  let band = 0;
@@ -2766,11 +2803,17 @@ trackedWaitPanels.delete(panel);
  pruneOffUnsubs(true);
  const triggers = queryTriggers();
  if (!triggers.length) { if (translateToolSummaries) scanToolSummaryContainers(); if (translateTitles) scanConversationTitles(); return; }
- const convRoot = isConn(cachedConvRoot) ? cachedConvRoot : (typeof document !== 'undefined' && document.querySelector ? document.querySelector('[data-testid="conversation-view"]') : null);
+ const convRoot = (cachedConvRoot = resolvePrimaryConvRoot());
+ const trigList = Array.from(triggers), lastByScope = new Map(), latestIdxSet = new Set();
+ for (let i = 0; i < trigList.length; i++) {
+ const sc = findPaneScope(trigList[i]);
+ if (isScopePreloadable(sc, convRoot)) lastByScope.set(sc, i);
+ }
+ for (const idx of lastByScope.values()) latestIdxSet.add(idx);
  const gen = ++scanSliceGen;
  scanSliceState = {
  gen, convRoot, convCid: convRoot ? (ga(convRoot, 'data-cascade-id') || '') : '',
- triggers: Array.from(triggers), lastIdx: triggers.length - 1, idx: 0, phase: 'collect',
+ triggers: trigList, lastIdx: trigList.length - 1, latestIdxSet, idx: 0, phase: 'collect',
  candidates: [], activePanelSet: new Set(), vp: readViewportDims(), sawOffscreenLazy: false, preToolTargets: null,
  };
  runScanSlice(gen);
@@ -2932,7 +2975,7 @@ trackedWaitPanels.delete(panel);
  if (W.CSS && W.CSS.highlights && typeof W.CSS.highlights.delete === 'function') {
   for (let i = 0; i < 5; i++) W.CSS.highlights.delete('ag-stream-f' + i);
  }
- releasePrismOverlays(); hlBks = null;
+ releasePrismOverlays(); hlBks = null; cachedConvRoot = null;
  },
  };
  W.__agPrismThought = api;

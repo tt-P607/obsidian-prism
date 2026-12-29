@@ -28,7 +28,7 @@
     var DEFAULT_MAX_CONTEXT_TOKENS = 524288;
     var EFFORT_MEMORY_KEY = 'ag.prism.effortMemory.v1';
     var EFFORT_MEMORY_CAP = 64;
-    var EFFORT_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+    var EFFORT_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'ultra', 'max'];
     var EFFORT_VALID_MAP = Object.create(null);
     for (var ei = 0; ei < EFFORT_ORDER.length; ei += 1) {
       EFFORT_VALID_MAP[EFFORT_ORDER[ei]] = true;
@@ -41,6 +41,7 @@
       medium: 'Medium',
       high: 'High',
       xhigh: 'Extra',
+      ultra: 'Ultra',
       max: 'Max',
     };
 
@@ -48,10 +49,10 @@
       /(?:gemini|hydrogen|helium|carbon|neon|argon|flash|claude|sonnet|opus|haiku|gpt|openai|o1|o3|o4|codex|orchestrator|编排|调度器)/i;
 
     var EXCLUDED_FAMILY_RE =
-      /\b(?:orchestrator|claude|anthropic|sonnet|opus|haiku|gpt|openai|codex|deepseek|llama|mistral|qwen)\b|\bo[134](?:-[a-z0-9]+)?\b|编排|调度器/i;
+      /\b(?:orchestrator|flash|banana|image|imagen|claude|anthropic|sonnet|opus|haiku|gpt|openai|codex|deepseek|llama|mistral|qwen)\b|\bo[134](?:-[a-z0-9]+)?\b|编排|调度器/i;
 
-    var ZH_EFFORT_PAREN_RE=/\s*[（(]\s*(超高|极高|極高|特高|很高|超深|高思考|中思考|中等思考|低思考|极低|極低|最小|最低|极简|極簡|最高|最大|极限|極限|深度思考|思考中?|中等|高|中|低|自动|自動|关闭|關閉|不推理)\s*[)）]\s*$/;
-    var EN_EFFORT_PAREN_RE=/\s*\(\s*(off|minimal|low|medium|med|high|xhigh|extra(?:\s+high)?|max|auto)(?:\s+thinking)?\s*\)\s*$/i;
+    var ZH_EFFORT_PAREN_RE=/\s*[（(]\s*(超高|极高|極高|特高|很高|超深|极致思考|極致思考|极致|極致|高思考|中思考|中等思考|低思考|极低|極低|最小|最低|极简|極簡|最高|最大|极限|極限|深度思考|思考中?|中等|高|中|低|自动|自動|关闭|關閉|不推理|无|無)\s*[)）]\s*$/;
+    var EN_EFFORT_PAREN_RE=/\s*\(\s*(off|minimal|low|medium|med|high|xhigh|extra(?:\s+high)?|ultra|max|auto)(?:\s+thinking)?\s*\)\s*$/i;
 
     var suppressedTooltipRecords = typeof WeakMap === 'function' ? new WeakMap() : null;
     var suppressedTooltipList = [];
@@ -73,11 +74,12 @@
       return null;
     }
 
-    function normalizeEffortToken(raw){var w=String(raw||'').trim().toLowerCase();if(/^(?:extra|extrahigh|extra high|超高|极高|極高|特高|很高|超深)$/.test(w))return 'xhigh';if(/^(?:最高|最大|极限|極限)$/.test(w))return 'max';if(/^(?:med|中|中等|中思考|中等思考)$/.test(w))return 'medium';if(/^(?:极低|極低|最小|最低|极简|極簡)$/.test(w))return 'minimal';if(/^(?:低|低思考|低推理)$/.test(w))return 'low';if(/^(?:关闭|關閉|关|關|不推理)$/.test(w))return 'off';if(/^(?:高|高思考|深度思考|思考中|思考)$/.test(w))return 'high';return EFFORT_VALID_MAP[w]?w:'';}
-    function stripEffortBaseName(rawLabel,rt){var clean=String(rawLabel||'').replace(/^.*?(?:\bcurrent:|当前[:：]|目前[:：])\s*/i,'').replace(/\s*[.。·•]\s*(?:applies\s+to|适用于|適用於).*$/i,'').trim(),cat=resolveModelCatalogModule(rt);if(cat&&typeof cat.stripEffortSuffixFromLabel==='function'){var r=cat.stripEffortSuffixFromLabel(clean);if(r&&typeof r.baseName==='string'&&r.baseName.trim())clean=r.baseName.trim();}var zm=ZH_EFFORT_PAREN_RE.exec(clean);if(zm)clean=clean.slice(0,zm.index).trim();else{var em=EN_EFFORT_PAREN_RE.exec(clean);if(em)clean=clean.slice(0,em.index).trim();else{var b=/\s+(?:extra\s+high|xhigh|extra|max|high|medium|med|low|minimal|off|超高思考|极高思考|極高思考|特高|超高|极高|極高|很高|超深|最高|最大|极限|極限|高思考|高|中等思考|中思考|中等|中|低思考|低|极低|極低|最小|最低|极简|極簡|关闭|關閉|不推理)\s*$/i.exec(clean);if(b)clean=clean.slice(0,b.index).trim();}}return clean||String(rawLabel||'').trim();}
+    function normalizeEffortToken(raw){var w=String(raw||'').trim().toLowerCase();if(/^(?:极致|極致|极致思考|極致思考)$/.test(w))return 'ultra';if(/^(?:extra|extrahigh|extra high|超高|极高|極高|特高|很高|超深)$/.test(w))return 'xhigh';if(/^(?:最高|最大|极限|極限)$/.test(w))return 'max';if(/^(?:med|中|中等|中思考|中等思考)$/.test(w))return 'medium';if(/^(?:极低|極低|最小|最低|极简|極簡)$/.test(w))return 'minimal';if(/^(?:低|低思考|低推理)$/.test(w))return 'low';if(/^(?:关闭|關閉|关|關|不推理|无|無)$/.test(w))return 'off';if(/^(?:高|高思考|深度思考|思考中|思考)$/.test(w))return 'high';return EFFORT_VALID_MAP[w]?w:'';}
+    var PURE_BRAND_RE=/^(?:(?:google|gemini|v?\d+(?:\.\d+)*)(?:[\s-]+|$))+$/i;
+    function stripEffortBaseName(rawLabel,rt){var clean=String(rawLabel||'').replace(/^.*?(?:\bcurrent:|当前[:：]|目前[:：])\s*/i,'').replace(/\s*[.。·•]\s*(?:applies\s+to|适用于|適用於).*$/i,'').trim(),cat=resolveModelCatalogModule(rt);if(cat&&typeof cat.stripEffortSuffixFromLabel==='function'){var r=cat.stripEffortSuffixFromLabel(clean);if(r&&typeof r.baseName==='string'&&r.baseName.trim())return r.baseName.trim();}var zm=ZH_EFFORT_PAREN_RE.exec(clean);if(zm)clean=clean.slice(0,zm.index).trim();else{var em=EN_EFFORT_PAREN_RE.exec(clean);if(em)clean=clean.slice(0,em.index).trim();else{var b=/\s+(extra\s+high|xhigh|extra|ultra|max|high|medium|med|low|minimal|off|超高思考|极高思考|極高思考|极致思考|極致思考|特高|超高|极高|極高|很高|超深|极致|極致|最高|最大|极限|極限|高思考|高|中等思考|中思考|中等|中|低思考|低|极低|極低|最小|最低|极简|極簡|关闭|關閉|不推理)\s*$/i.exec(clean);if(b){var cb=clean.slice(0,b.index).trim();if(!(/^ultra$/i.test(b[1])&&(!cb||PURE_BRAND_RE.test(cb))))clean=cb;}}}return clean||String(rawLabel||'').trim();}
 
     /* ── Shared Effort Memory (localStorage + effortMemoryMap) ── */
-    var CFG_EFF_RE=/^(?:low|medium|high|xhigh|max)$/,BAD_K=/^(?:__proto__|constructor|prototype)$/,CTRL_K=/[\x00-\x1f\x7f]/,lastCfgWm=typeof WeakMap==='function'?new WeakMap():null,lastCfgFb='';
+    var CFG_EFF_RE=/^(?:low|medium|high|xhigh|ultra|max)$/,BAD_K=/^(?:__proto__|constructor|prototype)$/,CTRL_K=/[\x00-\x1f\x7f]/,lastCfgWm=typeof WeakMap==='function'?new WeakMap():null,lastCfgFb='';
     function gLC(rt){return lastCfgWm&&rt&&typeof rt==='object'?lastCfgWm.get(rt)||'':lastCfgFb;}
     function sLC(rt,s){if(lastCfgWm&&rt&&typeof rt==='object')lastCfgWm.set(rt,s);else lastCfgFb=s;}
     function okK(k){return Boolean(k&&k.length<=120&&!BAD_K.test(k)&&!CTRL_K.test(k));}
@@ -1253,6 +1255,7 @@
     }
 
     function formatOrchAuxCompactBadge(auxIdOrText, fallbackTitle) {
+      if (String(auxIdOrText || '').indexOf('el-var:') === 0 && fallbackTitle) return '0·' + String(fallbackTitle).trim().slice(0, 6);
       var probe = (String(auxIdOrText || '') + ' ' + String(fallbackTitle || '')).toLowerCase();
       if (/\bopus\b|claude-opus/.test(probe)) return '0·Op';
       if (/\bsonnet\b|claude-sonnet/.test(probe)) return '0·Sn';

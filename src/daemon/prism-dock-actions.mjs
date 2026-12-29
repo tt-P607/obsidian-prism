@@ -64,7 +64,11 @@ export function withDockHumanError(result, locale, action) {
   else if (rawFriendly === 'dlc_disallowed_extension') friendlyCode = 'dlc_unsupported_file_type';
   else if (DLC_MANIFEST_MISMATCH_CODES.has(rawFriendly)) friendlyCode = 'dlc_manifest_mismatch';
   else if (DLC_ZIP_TOO_LARGE_CODES.has(rawFriendly)) friendlyCode = 'dlc_zip_too_large';
-  else if (rawFriendly === 'pack_http_429' || rawFriendly === 'manifest_http_429') friendlyCode = 'dlc_http_429';
+  else if (lowerFriendly === 'pack_http_429' || rawFriendly === 'manifest_http_429') friendlyCode = 'dlc_http_429';
+  else if (lowerFriendly === 'dlc_loopback_blocked' || lowerFriendly === 'blocked_outbound_url'
+    || /blocked_(?:outbound_url|loopback_hosts)/i.test(String(error || ''))
+    || ((action.startsWith('dlc-') || /github\.com|githubusercontent\.com|rmvdesi\.github\.io/i.test(String(error || '')))
+      && /private\/loopback\/metadata ip/i.test(String(error || '')) && !/fake-ip/i.test(String(error || '')))) friendlyCode = 'dlc_loopback_blocked';
   else if (/^(?:manifest_http_\d+|pack_http_\d+|manifest_fetch_failed|pack_fetch_failed)$/.test(lowerFriendly)) friendlyCode = 'dlc_download_failed';
   else if (action.startsWith('dlc-') && (['TimeoutError', 'ETIMEDOUT', 'timeout'].includes(rawFriendly) || /timeout|ETIMEDOUT/i.test(String(error || '')))) {
     friendlyCode = 'dlc_network_timeout';

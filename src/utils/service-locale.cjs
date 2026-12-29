@@ -13,9 +13,10 @@ const SUPPORTED_SERVICE_LOCALES = Object.freeze([
   'tr',
   'vi',
   'pt-BR',
+  'ru',
 ]);
 
-const NON_CJK_SERVICE_LOCALES = Object.freeze(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+const NON_CJK_SERVICE_LOCALES = Object.freeze(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']);
 
 function normalizeServiceLocale(raw, fallback = 'en') {
   const s = String(raw || '')
@@ -33,6 +34,7 @@ function normalizeServiceLocale(raw, fallback = 'en') {
   if (s === 'tr' || s.startsWith('tr-') || s === 'turkish' || s === 'türkçe' || s === 'turkce') return 'tr';
   if (s === 'vi' || s.startsWith('vi-') || s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
   if (s === 'pt' || s.startsWith('pt-') || s === 'portuguese' || s === 'português' || s === 'portugues') return 'pt-BR';
+  if (s === 'ru' || s.startsWith('ru-') || s === 'russian' || s === 'русский' || s === 'russkiy') return 'ru';
   if (s === 'yue' || s.startsWith('yue-') || s === 'zh-yue') return 'zh-CN';
   if (/^zh-(?:tw|hk|mo|hant)(?:-|$)/.test(s)) return 'zh-TW';
   if (s === 'zh' || s.startsWith('zh-')) return 'zh-CN';

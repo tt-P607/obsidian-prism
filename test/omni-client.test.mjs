@@ -939,7 +939,11 @@ test('right-clicking file pills & thought code chips opens native workbench tab,
   pill.dispatchEvent(new FakeEvent('contextmenu', { bubbles: true, cancelable: true }));
   document.querySelector('[data-omni-action="reveal-folder"]').click();
   await flushMicrotasks();
-  assert.equal(revealedFiles.length, 1);
+  const revealReq = env.rpcCalls.find((r) => r.action === 'revealInFolder');
+  assert.ok(revealReq, 'reveal-folder must route through callOmniRpc revealInFolder first');
+  assert.equal(revealReq.path, '/projects/demo/assets/intro.mp4');
+  assert.equal(revealReq.rawUri, 'file:///projects/demo/assets/intro.mp4');
+  assert.equal(revealedFiles.length, 0, 'host electronNative.revealInFilePicker must NOT be called when Omni RPC succeeds');
 
   pill.dispatchEvent(new FakeEvent('contextmenu', { bubbles: true, cancelable: true }));
   document.querySelector('[data-omni-action="copy-rel-path"]').click();
@@ -2917,5 +2921,72 @@ test('P4: syncAllAuxLayerRects batches all getBoundingClientRect reads before la
     assert.equal(composerMenuReads, 1, 'Floating composer menu getBoundingClientRect must be read once per syncAllAuxLayerRects pass');
   } finally {
     client.destroy();
+  }
+});
+
+test('revealInFolder retires host revealInFilePicker bomb, distinguishes REMOTE_PATH vs NOT_FOUND with 11-locale 0-CJK toast, and limits offline fallback to safe local paths', async () => {
+  // 1) RPC REMOTE_PATH -> gentle localized toast, 0 revealInFilePicker calls
+  let nextReply = { ok: false, code: 'REMOTE_PATH', error: 'Cloud or remote file is not stored on local disk' };
+  const env = createFakeDomEnvironment({ onRpc: (req) => (req.action === 'revealInFolder' ? nextReply : { ok: true }) });
+  const { window, document, revealedFiles, rpcCalls } = env;
+  document.documentElement.setAttribute('data-ag-cs-lang', 'zh-CN');
+  const client = omniMod.createOmniClient({ window, document });
+  client.sync({ omniModule: 'on' });
+
+  try {
+    const rRemote = await client.revealInFolder('vscode-remote://ssh-remote+box/home/u/app.ts#L12');
+    assert.equal(rRemote, false);
+    assert.equal(revealedFiles.length, 0, 'REMOTE_PATH must NEVER fallback to host electronNative.revealInFilePicker');
+    assert.equal(rpcCalls[0].action, 'revealInFolder');
+    assert.equal(rpcCalls[0].rawUri, 'vscode-remote://ssh-remote+box/home/u/app.ts');
+    const toast1 = document.querySelector('[data-omni-toast="1"]');
+    assert.ok(toast1 && toast1.textContent.includes('云端或远程'), `expected zh-CN remote toast, got: ${toast1?.textContent}`);
+
+    // 2) RPC NOT_FOUND in English -> localized not-found toast, 0 revealInFilePicker calls
+    document.documentElement.setAttribute('data-ag-cs-lang', 'en');
+    nextReply = { ok: false, code: 'NOT_FOUND', error: 'Target path does not exist' };
+    const rMissing = await client.revealInFolder('D:\\missing\\ghost.md:10:2', 'file:///D:/missing/ghost.md#L10');
+    assert.equal(rMissing, false);
+    assert.equal(revealedFiles.length, 0, 'NOT_FOUND must NEVER fallback to host electronNative.revealInFilePicker');
+    assert.equal(rpcCalls[1].path, 'D:\\missing\\ghost.md');
+    assert.equal(rpcCalls[1].rawUri, 'file:///D:/missing/ghost.md');
+    const toast2 = document.querySelector('[data-omni-toast="1"]');
+    assert.ok(toast2 && /not found/i.test(toast2.textContent), `expected en not-found toast, got: ${toast2?.textContent}`);
+
+    // 3) All 8 non-CJK locales emit zero CJK characters for both toast keys
+    const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+    for (const loc of ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+      document.documentElement.setAttribute('data-ag-cs-lang', loc);
+      nextReply = { ok: false, code: 'REMOTE_PATH' };
+      await client.revealInFolder('/home/u/a.ts');
+      const tRemote = document.querySelector('[data-omni-toast="1"]')?.textContent || '';
+      assert.ok(tRemote.length > 0 && !CJK_RE.test(tRemote), `${loc} remote toast leaked CJK or empty: ${tRemote}`);
+      nextReply = { ok: false, code: 'NOT_FOUND' };
+      await client.revealInFolder('C:\\missing.txt');
+      const tMissing = document.querySelector('[data-omni-toast="1"]')?.textContent || '';
+      assert.ok(tMissing.length > 0 && !CJK_RE.test(tMissing), `${loc} not-found toast leaked CJK or empty: ${tMissing}`);
+    }
+  } finally {
+    client.destroy();
+  }
+
+  // 4) Offline bridge fallback: safe local path falls back to revealInFilePicker, while remote/UNC/Win32-cloud paths do NOT!
+  const envOff = createFakeDomEnvironment();
+  delete envOff.window.__agPrismOmniCall;
+  envOff.window.navigator.platform = 'Win32';
+  envOff.document.documentElement.setAttribute('data-ag-cs-lang', 'en');
+  const clientOff = omniMod.createOmniClient({ window: envOff.window, document: envOff.document });
+  clientOff.sync({ omniModule: 'on' });
+  try {
+    assert.equal(await clientOff.revealInFolder('vscode-remote://ssh-remote+box/app/x.js'), false);
+    assert.equal(await clientOff.revealInFolder('\\\\evil-host\\share\\a.txt'), false);
+    assert.equal(await clientOff.revealInFolder('/home/cloud/a.ts'), false);
+    assert.equal(envOff.revealedFiles.length, 0, 'offline fallback must block remote, UNC, and Win32 POSIX cloud paths');
+
+    assert.equal(await clientOff.revealInFolder('D:\\Work\\demo\\README.md#L5'), true);
+    assert.equal(envOff.revealedFiles.length, 1, 'offline fallback allows confirmed local disk file');
+    assert.equal(envOff.revealedFiles[0], 'file:///D:/Work/demo/README.md');
+  } finally {
+    clientOff.destroy();
   }
 });

@@ -20,6 +20,8 @@ import {
   buildEffectiveCleanupExpr,
   removeChannelBinding,
   replaceEntryNewDocScript,
+  buildCh1NewDocPlan,
+  syncCh1NewDocScripts,
   syncPersistentNewDocScript,
   recordPersistentEvalOutcome,
 } from './channel-sync-primitives.mjs';
@@ -63,12 +65,42 @@ export async function runBroadcastConfigRefresh(orch) {
         if (orch._configSeq !== snapSeq) { restoreAllAcks(); orch._broadcastPending = true; continue; }
       }
 
-      const { currentCfg } = syncBundleForConfigRefresh(orch, preCfg, PERSISTENT_SPECS, isPersistentChannelEnabled);
-      const cdp = orch.getCdp();
-      const injectSnap = orch.injectExpr;
-      orch._configFingerprintTracker?.recordApplied(currentCfg);
-      if (currentCfg?.telemetryModule === 'off') orch.onTelemetryDisabled?.();
-      orch.onConfigRefreshed?.(currentCfg);
+      const cdpForEpoch = orch.getCdp();
+      const useBroadcastStatEpoch = typeof cdpForEpoch?.beginStatEpoch === 'function' && typeof cdpForEpoch?.endStatEpoch === 'function';
+      let currentCfg;
+      let injectSnap;
+      let cdp;
+      let channelSnaps;
+      let canFastRefresh;
+      let baseRefreshExpr;
+      let ch1NewDocPlan;
+      if (useBroadcastStatEpoch) cdpForEpoch.beginStatEpoch();
+      try {
+        ({ currentCfg } = syncBundleForConfigRefresh(orch, preCfg, PERSISTENT_SPECS, isPersistentChannelEnabled));
+        cdp = orch.getCdp();
+        injectSnap = orch.injectExpr;
+        orch._configFingerprintTracker?.recordApplied(currentCfg);
+        if (currentCfg?.telemetryModule === 'off') orch.onTelemetryDisabled?.();
+        orch.onConfigRefreshed?.(currentCfg);
+
+        channelSnaps = PERSISTENT_SPECS.map((spec) => {
+          const id = spec.id;
+          const enabled = isPersistentChannelEnabled(orch, spec, currentCfg);
+          let snap = orch.getChannelExpr(id);
+          if (enabled && !snap && (id !== 'omni' || orch.services?.omniServer)) {
+            snap = orch.buildChannelExpr(spec, currentCfg);
+          }
+          const hash = snap ? orch.getChannelExprHash(spec, snap) : '';
+          const sig = enabled ? (id === 'omni' ? snap : orch.getChannelCfgSig(spec, currentCfg, snap)) : '';
+          return { spec, enabled: spec.tracksSkippedNonHost ? Boolean(enabled && snap) : enabled, snap, hash, sig };
+        });
+
+        canFastRefresh = typeof cdp?.buildConfigRefreshExpression === 'function';
+        baseRefreshExpr = canFastRefresh ? cdp.buildConfigRefreshExpression() : null;
+        ch1NewDocPlan = buildCh1NewDocPlan(cdp, injectSnap);
+      } finally {
+        if (useBroadcastStatEpoch) cdpForEpoch.endStatEpoch();
+      }
       const storageGuardOffNow = currentCfg?.storageGuard === 'off' || currentCfg?.storageGuard === false;
       if (storageGuardOffNow) {
         if (orch._deps?.updateStorageSubsystem) orch._deps.updateStorageSubsystem._storageGuardEpoch = Number(orch._deps.updateStorageSubsystem._storageGuardEpoch || 0) + 1;
@@ -79,21 +111,6 @@ export async function runBroadcastConfigRefresh(orch) {
       } else {
         orch._storageGuardDismissedOnOff = false;
       }
-
-      const channelSnaps = PERSISTENT_SPECS.map((spec) => {
-        const id = spec.id;
-        const enabled = isPersistentChannelEnabled(orch, spec, currentCfg);
-        let snap = orch.getChannelExpr(id);
-        if (enabled && !snap && (id !== 'omni' || orch.services?.omniServer)) {
-          snap = orch.buildChannelExpr(spec, currentCfg);
-        }
-        const hash = snap ? orch.getChannelExprHash(spec, snap) : '';
-        const sig = enabled ? (id === 'omni' ? snap : orch.getChannelCfgSig(spec, currentCfg, snap)) : '';
-        return { spec, enabled: spec.tracksSkippedNonHost ? Boolean(enabled && snap) : enabled, snap, hash, sig };
-      });
-
-      const canFastRefresh = typeof cdp?.buildConfigRefreshExpression === 'function';
-      const baseRefreshExpr = canFastRefresh ? cdp.buildConfigRefreshExpression() : null;
       await orch.swarmManager.syncSwarmSessionsForConfig(currentCfg).catch(() => {});
       if (activeItems.length === 0) continue;
 
@@ -216,15 +233,15 @@ export async function runBroadcastConfigRefresh(orch) {
               return;
             }
 
-            await replaceEntryNewDocScript(entry, 'scriptId', injectSnap);
-            await Promise.all(
-              channelSnaps.map((cs) => {
+            await Promise.all([
+              syncCh1NewDocScripts(entry, injectSnap, ch1NewDocPlan),
+              ...channelSnaps.map((cs) => {
                 const f = cs.spec.fields;
                 if (!f.scriptField || (cs.enabled && !cs.snap)) return Promise.resolve();
                 if (cs.spec.id === 'sidebar') return syncPersistentNewDocScript(entry, Boolean(cs.enabled && cs.snap), cs.snap, 'sidebarScriptId', 'lastSidebarScriptSig', cs.sig);
                 return syncPersistentNewDocScript(entry, Boolean(cs.enabled && cs.snap), cs.snap, f.scriptField, f.scriptSigField, cs.spec.id === 'wallpaper' && cs.hash ? cs.hash : cs.sig);
-              })
-            );
+              }),
+            ]);
 
             entry._configConvergenceDirty = Boolean(skippedStale);
             if (!skippedStale) entry.appliedConfigSeq = snapSeq;

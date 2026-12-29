@@ -1,6 +1,6 @@
 // Obsidian Prism -- Ch27 S3 Anti-Frustration UX (vendor/codex-flow/codex-flow-antifrustration.js)
 // #267 scroll-up lock & LRU reading pos | #269 safe permission folding | #270 2500ms chime/notification cooldown.
-// Pure DOM APIs only, SVG setAttribute('class', ...), pure ASCII CSS, 0 :has(), 100% --ag-prism-*, 11 locales (0 CJK in non-CJK).
+// Pure DOM APIs only, SVG setAttribute('class', ...), pure ASCII CSS, 0 :has(), 100% --ag-prism-*, 12 locales (0 CJK in non-CJK).
 (function (root) {
   'use strict';
   const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
@@ -17,7 +17,7 @@
   const PERM_CARD_SEL = '[data-testid="inline-permission-card"],[data-testid="computer-confirmation-card"],[data-testid="computer-permissions-card"]';
   const OVERLAY_BAR_SEL = '[data-testid="overlay-scrollbar"]', OVERLAY_THUMB_SEL = '[data-testid="overlay-scrollbar-thumb"]';
   const NO_TR = 'translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:1,data-agi18n-ignore:true,data-ag-owned:1'.split(',').map((s) => s.split(':'));
-  const SUPPORTED_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+  const SUPPORTED_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']);
 
   const I18N = Object.freeze({
     'zh-CN': { newOutput: '有新输出', expandDetails: '展开详情 ({n})', collapseDetails: '收起详情', outline: '大纲', quoteToMain: '引用到主对话', emptyOutline: '暂无节点', turnItem: '节点 {n}' },
@@ -31,6 +31,7 @@
     tr: { newOutput: 'Yeni cikti', expandDetails: 'Detaylari ac ({n})', collapseDetails: 'Detaylari gizle', outline: 'Anahat', quoteToMain: 'Ana sohbete alintila', emptyOutline: 'Bolum yok', turnItem: 'Bolum {n}' },
     vi: { newOutput: 'Co ket qua moi', expandDetails: 'Mo rong chi tiet ({n})', collapseDetails: 'Thu gon chi tiet', outline: 'Muc luc', quoteToMain: 'Trich dan sang khung chinh', emptyOutline: 'Chua co muc nao', turnItem: 'Muc {n}' },
     'pt-BR': { newOutput: 'Nova saida', expandDetails: 'Expandir detalhes ({n})', collapseDetails: 'Recolher detalhes', outline: 'Sumario', quoteToMain: 'Citar no chat principal', emptyOutline: 'Sem secoes', turnItem: 'Secao {n}' },
+    ru: { newOutput: 'Новый вывод', expandDetails: 'Показать детали ({n})', collapseDetails: 'Скрыть детали', outline: 'Оглавление', quoteToMain: 'Цитировать в основной чат', emptyOutline: 'Разделов пока нет', turnItem: 'Раздел {n}' },
   });
 
   const ANTIFRUSTRATION_CSS = [
@@ -52,7 +53,8 @@
     if (!s || s === 'auto') s = String(win?.navigator?.language || 'en').toLowerCase().replace(/_/g, '-');
     if (s === 'yue' || s.startsWith('yue-')) return 'zh-CN';
     if (s.startsWith('zh')) return /tw|hk|mo|hant/.test(s) ? 'zh-TW' : 'zh-CN';
-    for (const loc of ['ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi']) if (s.startsWith(loc)) return loc;
+    if (/^(?:russian|русский)$/.test(s)) return 'ru';
+    for (const loc of ['ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'ru']) if (s.startsWith(loc)) return loc;
     return s.startsWith('pt') ? 'pt-BR' : 'en';
   }
 
@@ -96,7 +98,7 @@
     return true;
   }
 
-  const TOP_BTN_RE = /(?:scroll\s*to\s*top|back\s*to\s*top|顶部|頂部|先頭|맨\s*위|arriba|haut|oben|yukari|len\s*dau|topo)/i;
+  const TOP_BTN_RE = /(?:scroll\s*to\s*top|back\s*to\s*top|顶部|頂部|先頭|맨\s*위|arriba|haut|oben|yukari|len\s*dau|topo|наверх)/i;
   function isScrollTopBtn(el) {
     if (!el) return false;
     const cls = typeof el.className === 'string' ? el.className : String(el.getAttribute?.('class') || '');

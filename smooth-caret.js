@@ -99,9 +99,10 @@
       if (on) { if (w[m]) T(() => { w[m]('scroll', onSc, CAP); w[m]('resize', onRz, CAP); w[m]('ag-prism-composer-geom-dirty', onGeomDirty); winB = w; }); }
       else { winB = null; T(() => { w[m]?.('scroll', onSc, CAP); w[m]?.('resize', onRz, CAP); w[m]?.('ag-prism-composer-geom-dirty', onGeomDirty); }); }
     };
+    const hasObs = () => sO.size || oS.size || lO.size || loS.size;
     const obsGeo = (el, d, isEd) => {
       if (!el) return;
-      if (sO.size || oS.size || lO.size || loS.size) pruneGeoObs();
+      if (hasObs()) pruneGeoObs();
       bindW(d, 1);
       const bus = busOf(d);
       if (bus?.observeSize) { if (!sO.has(el)) T(() => sO.set(el, bus.observeSize(el, (en) => invEl(el, en)))); }
@@ -319,11 +320,11 @@
 
     function resEd(doc, ae, ref) {
       const now = Date.now();
-      if ((sO.size || oS.size || lO.size || loS.size) && now - lastPruneAt > 500) pruneGeoObs();
+      if (hasObs() && now - lastPruneAt > 500) pruneGeoObs();
       if (!ref && eL.length && now - scanAt < 1200 && eL.every((e) => e && e.isConnected !== false) && (!(ae?.isContentEditable || ae?.getAttribute?.('contenteditable') === 'true') || eL.includes(ae))) return eL;
       eL = [...doc.querySelectorAll('[data-testid="agent-input-box"] [contenteditable="true"]')];
       scanAt = now;
-      if (sO.size || oS.size || lO.size || loS.size) {
+      if (hasObs()) {
         const live = new Set();
         for (const e of eL) { live.add(e); if (e.parentElement) live.add(e.parentElement); }
         pruneGeoObs(live, collectLay(doc, eL, live));
@@ -335,7 +336,7 @@
       const doc = getDoc();
       if (isDead() || !doc) return null;
       const ae = doc.activeElement;
-      if (ae !== lastAe) { lastAe = ae; if (sO.size || oS.size || lO.size || loS.size) pruneGeoObs(); }
+      if (ae !== lastAe) { lastAe = ae; if (hasObs()) pruneGeoObs(); }
       const eds = resEd(doc, ae, ref);
       if (!eds.length) return null;
       const sel = isFn(doc.getSelection) ? doc.getSelection() : null, list = [];
@@ -370,21 +371,16 @@
         const hsl = host.scrollLeft || 0, hst = host.scrollTop || 0, scK = `${ed.scrollLeft || 0},${ed.scrollTop || 0},${hsl},${hst}`;
         if (same) { if (pv[3] === scK) continue; scO = true; }
         const cK = `${cc}:${fpL}:${gpL}`, now = pNow();
-        let hG = rc > 0 && !col ? null : readGeo(host, doc, ref, scK, cK, 0, now);
-        let eG = rc > 0 && !col ? null : readGeo(ed, doc, ref, scK, cK, 1, now);
-        let hR = hG ? hG.r : null, hCL = hG ? hG.cl : 0;
-        let ms = mBox(doc, ed, ref, rc > 0, r0, col, hR, hG ? hG.cw : 0, hCL, eG);
+        const evG = (f0, f1) => {
+          const hg = rc > 0 && !col && !f0 ? null : readGeo(host, doc, f0 || ref, scK, cK, 0, now), eg = rc > 0 && !col && !f0 ? null : readGeo(ed, doc, f0 || ref, scK, cK, 1, now), hr = hg ? hg.r : null, hcl = hg ? hg.cl : 0;
+          return [hg, eg, hr, hcl, mBox(doc, ed, f1 ? ref : f0 || ref, rc > 0, r0, col, hr, hg ? hg.cw : 0, hcl, eg)];
+        };
+        let [hG, eG, hR, hCL, ms] = evG(0, 0);
         if (!ref && (hG?.hit || eG?.hit)) {
           const er = eG?.r, mc = ms?.collapsed;
           const oob = mc && er && (ms.left < er.left - 4 || ms.left > er.right + 4 || ms.top < er.top - 4 || ms.top > er.bottom + 6);
           const jmp = mc && pv && isNum(pv[5]) && (M.abs(ms.left - pv[5]) > 48 || M.abs(ms.top - pv[6]) > 36);
-          if ((rc > 0 && col && !mc) || oob || jmp) {
-            rE += 1; sig = mkSig();
-            hG = readGeo(host, doc, true, scK, cK, 0, now);
-            eG = readGeo(ed, doc, true, scK, cK, 1, now);
-            hR = hG ? hG.r : null; hCL = hG ? hG.cl : 0;
-            ms = mBox(doc, ed, ref, rc > 0, r0, col, hR, hG ? hG.cw : 0, hCL, eG);
-          }
+          if ((rc > 0 && col && !mc) || oob || jmp) { rE += 1; sig = mkSig(); [hG, eG, hR, hCL, ms] = evG(1, 1); }
         }
         const eHR = ms?.collapsed ? hR : null;
         sC.set(ed, [sig, fn, pn, scK, !(ms?.collapsed && eHR), ms?.collapsed ? ms.left : NaN, ms?.collapsed ? ms.top : NaN]);
@@ -394,46 +390,23 @@
     }
 
     function applyMutations(sn, isT) {
-      if (isDead()) { teardown(); return; }
-      const doc = getDoc();
-      if (!sn?.length || !doc) return;
+      if (isDead()) return teardown();
+      const doc = getDoc(); if (!sn?.length || !doc) return;
       gM(() => {
         const dpr = (typeof window < 'u' && +window.devicePixelRatio) || 1;
         for (const [ed, host, foc, ms, hR, cl, ct, sl, st, emp, scO] of sn) {
           sA(host, A_HOST, '1');
           let ctN = cN.get(host);
-          if (!ctN || ctN.parentElement !== host) ctN = host.querySelector(S_CARET);
-          if (!ctN) {
-            ctN = doc.createElement('div');
-            ctN.className = S_CARET.slice(1);
-            ctN.setAttribute('aria-hidden', 'true');
-            ctN.setAttribute('data-ag-no-i18n', '');
-            host.appendChild(ctN);
-          }
+          (!ctN || ctN.parentElement !== host) && (ctN = host.querySelector(S_CARET));
+          !ctN && (ctN = doc.createElement('div'), ctN.className = S_CARET.slice(1), ctN.setAttribute('aria-hidden', 'true'), ctN.setAttribute('data-ag-no-i18n', ''), host.appendChild(ctN));
           cN.set(host, ctN);
           if (!foc || !ms?.collapsed || !hR) { rmAttr(ctN, A_VIS); rmAttr(ed, A_CARET); continue; }
-          const x = snapDevicePx(ms.left - hR.left - cl + sl, dpr);
-          const y = snapDevicePx(ms.top - hR.top - ct + st, dpr);
-          const h = M.max(15, snapDevicePx(ms.height || 18, dpr));
-          const pv = pS.get(ctN), cs = ctN.style, tr = `translate3d(${x}px, ${y}px, 0)`, hs = `${h}px`;
-          const mv = !pv || pv[0] !== x || pv[1] !== y;
-          if (ctN.getAttribute(A_VIS) !== '1' || (pv && !pv[3] && emp) || scO) {
-            cs.transition = 'none'; cs.transform = tr; cs.height = hs;
-            if (!rAF(() => { if (ctN.isConnected) cs.transition = ''; })) cs.transition = '';
-          } else {
-            if (mv) cs.transform = tr;
-            if (!pv || pv[2] !== h) cs.height = hs;
-          }
-          pS.set(ctN, [x, y, h, emp]);
-          sA(ctN, A_VIS, '1');
-          sA(ed, A_CARET, '1');
+          const x = snapDevicePx(ms.left - hR.left - cl + sl, dpr), y = snapDevicePx(ms.top - hR.top - ct + st, dpr), h = M.max(15, snapDevicePx(ms.height || 18, dpr));
+          const pv = pS.get(ctN), cs = ctN.style, tr = `translate3d(${x}px, ${y}px, 0)`, hs = `${h}px`, mv = !pv || pv[0] !== x || pv[1] !== y;
+          ctN.getAttribute(A_VIS) !== '1' || (pv && !pv[3] && emp) || scO ? (cs.transition = 'none', cs.transform = tr, cs.height = hs, !rAF(() => ctN.isConnected && (cs.transition = '')) && (cs.transition = '')) : (mv && (cs.transform = tr), (!pv || pv[2] !== h) && (cs.height = hs));
+          pS.set(ctN, [x, y, h, emp]); sA(ctN, A_VIS, '1'); sA(ed, A_CARET, '1');
           const now = Date.now(), dur = isT ? 420 : pv && mv && now - blinkAt >= 60 ? 220 : 0;
-          if (dur) {
-            blinkAt = now;
-            sA(ctN, A_TYP, '1');
-            if (tm) clearTimeout(tm);
-            tm = setTimeout(() => { tm = null; if (ctN.isConnected) ctN.removeAttribute(A_TYP); }, dur);
-          }
+          dur && (blinkAt = now, sA(ctN, A_TYP, '1'), tm && clearTimeout(tm), tm = setTimeout(() => { tm = null; ctN.isConnected && ctN.removeAttribute(A_TYP); }, dur));
         }
       });
     }

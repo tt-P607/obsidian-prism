@@ -46,9 +46,11 @@ const rSt=(x,o)=>{
   if(k&&!k.startsWith('wp.')&&isO(sCfg)&&sCfg[k]!==undefined&&dv!==undefined)return{dv,md:!eqV(sCfg[k],dv,x)};
   return st&&k?{dv,md:!!st.isModified(k,o.slotKey)}:{dv,md:false};
 };
+const sRb=(b,md)=>{if(!b)return;b.hidden=!md;md?b.removeAttribute?.('hidden'):b.setAttribute?.('hidden','');b.classList?.toggle?.('is-modified',md);};
 function resetButton(x,ko,da,oa){
   const o=isO(ko)?ko:{key:String(ko||''),defaultValue:da,onReset:oa},k=String(o.key||''),{dv,md}=rSt(x,o),isTw=/^zh[-_](?:tw|hk|mo|hant)/i.test(String(x?.state?.config?.language||'')),lb=o.label||tx(x,'btnResetDefault',isTw?'恢復預設':'恢复默认'),onR=isF(o.onReset)?o.onReset:null;
-  return mk(x,'button',{type:'button',class:'dock-reset-btn dock-reset-dot reset-dot-btn'+(md?' is-modified':''),text:'\u21ba',hidden:!md,title:o.title||lb,attrs:{'aria-label':k?`${lb} ${k}`:lb,'data-reset-key':k||null,'data-testid':k?`prism-dock-reset-${k}`:null},on:{click(ev){ev?.stopPropagation?.();if(onR){onR(dv,k);return;}const st=gS(x);if(k==='themeOverride'){if(isF(x?.setThemeMode))return x.setThemeMode(dv);if(isF(st?.setThemeMode))return st.setThemeMode(dv,x);}if(isF(x?.patchConfig)&&k&&!k.startsWith('wp.'))return x.patchConfig({[k]:dv});if(st&&k)st.setConfigKey(k,dv,x);}}});
+  const btn=mk(x,'button',{type:'button',class:'dock-reset-btn dock-reset-dot reset-dot-btn'+(md?' is-modified':''),text:'\u21ba',hidden:!md,title:o.title||lb,attrs:{'aria-label':k?`${lb} ${k}`:lb,'data-reset-key':k||null,'data-testid':k?`prism-dock-reset-${k}`:null},on:{click(ev){ev?.stopPropagation?.();if(dv!==undefined)sRb(btn,false);if(onR){onR(dv,k);return;}const st=gS(x);if(k==='themeOverride'){if(isF(x?.setThemeMode))return x.setThemeMode(dv);if(isF(st?.setThemeMode))return st.setThemeMode(dv,x);}if(isF(x?.patchConfig)&&k&&!k.startsWith('wp.'))return x.patchConfig({[k]:dv});if(st&&k)st.setConfigKey(k,dv,x);}}});
+  return btn;
 }
 const lblBlk=(x,o)=>{
   const lk=[mk(x,'span',{class:o.labelClass||'ctrl-label',text:o.title||o.label||''})];
@@ -67,15 +69,19 @@ function section(x,o={}){
   return mk(x,'section',{class:p.className||(p.featured?'dock-group prism-card-featured':'dock-group'),attrs:{'data-dock-section':p.id||null,...(isO(p.attrs)?p.attrs:null)}},ks);
 }
 function toggleRow(x,o={}){
-  const p=isO(o)?o:{},dis=!!p.disabled;let ck=!!p.checked;const sc=p.switchClass||'prism-switch';
+  const p=isO(o)?o:{},dis=!!p.disabled,{dv}=rSt(x,p);let ck=!!p.checked,rb=null;const sc=p.switchClass||'prism-switch';
   const sw=mk(x,'button',{type:'button',disabled:dis,class:ck?`${sc} is-on`:sc,attrs:{role:'switch','aria-checked':ck?'true':'false','aria-disabled':dis?'true':null,'aria-label':p.title||p.label||p.key||'','data-testid':p.testId||(p.key?`prism-dock-${p.key}-switch`:null)}});
-  sw.addEventListener?.('click',(ev)=>{ev?.stopPropagation?.();if(dis||sw.disabled)return;const c=sw.getAttribute?.('aria-checked');ck=!(c==='true'||(c!=='false'&&ck));sw.setAttribute?.('aria-checked',ck?'true':'false');sw.classList?.toggle?.('is-on',ck);p.onChange?.(ck,sw);});
-  return wrapRow(x,p,p.rowClass||'ctrl-row',[lblBlk(x,{...p,value:ck}),mk(x,'div',{class:p.ctrlClass||'ctrl-action'},[sw])]);
+  const sy=(v)=>{ck=v===true||v==='true'||v==='on';sw.setAttribute?.('aria-checked',ck?'true':'false');sw.classList?.toggle?.('is-on',ck);if(dv!==undefined)sRb(rb,!eqV(ck,dv,x));};
+  sw.addEventListener?.('click',(ev)=>{ev?.stopPropagation?.();if(dis||sw.disabled)return;const c=sw.getAttribute?.('aria-checked');sy(!(c==='true'||(c!=='false'&&ck)));p.onChange?.(ck,sw);});
+  const rFn=isF(p.onReset)?p.onReset:null;
+  const lO=rFn?{...p,value:ck,onReset:(d,k)=>{if(d!==undefined)sy(d);return rFn(d,k);}}:{...p,value:ck};
+  const row=wrapRow(x,p,p.rowClass||'ctrl-row',[lblBlk(x,lO),mk(x,'div',{class:p.ctrlClass||'ctrl-action'},[sw])]);
+  rb=row?.querySelector?.('.dock-reset-btn')||null;return row;
 }
 function segmentRow(x,o={}){
-  const p=isO(o)?o:{},ls=normO(p.options),dis=!!p.disabled;let cur=String(p.value??'');
+  const p=isO(o)?o:{},ls=normO(p.options),dis=!!p.disabled,{dv}=rSt(x,p);let cur=String(p.value??''),rb=null;
   const stk=p.stacked!==undefined?!!p.stacked:(p.autoStack?shouldStackSegment(ls):true),bc=p.rowClass||'ctrl-row',rc=stk&&!bc.split(/\s+/).includes('is-stacked')?`${bc} is-stacked`:bc,bb=p.btnClass||'seg-btn',ir=p.itemRole||'',bs=[];
-  const sy=(v)=>{cur=String(v);for(const b of bs){const a=b.getAttribute?.('data-value')===cur;b.classList?.toggle?.('is-active',a);b.setAttribute?.(ir==='radio'?'aria-checked':'aria-pressed',a?'true':'false');a?b.setAttribute?.('data-active','1'):b.removeAttribute?.('data-active');}};
+  const sy=(v)=>{cur=String(v);for(const b of bs){const a=b.getAttribute?.('data-value')===cur;b.classList?.toggle?.('is-active',a);b.setAttribute?.(ir==='radio'?'aria-checked':'aria-pressed',a?'true':'false');a?b.setAttribute?.('data-active','1'):b.removeAttribute?.('data-active');}if(dv!==undefined)sRb(rb,!eqV(cur,dv,x));};
   const sc0=p.segClass||'seg-group',seg=mk(x,'div',{class:dis?`${sc0} is-disabled`:sc0,attrs:{role:p.role||'group','aria-label':p.title||p.label||p.key||'','aria-disabled':dis?'true':null,'data-dock-setting':p.settingAttr||null,'data-seg-count':String(ls.length)}});
   for(const it of ls){
     const a=it.value===cur,at={'data-value':it.value,'data-testid':p.testIdPrefix?`${p.testIdPrefix}-${it.value}`:(p.key?`prism-dock-${p.key}-${it.value}`:null)};
@@ -83,7 +89,10 @@ function segmentRow(x,o={}){
     const b=mk(x,'button',{type:'button',disabled:dis,class:a?`${bb} is-active`:bb,text:it.label,attrs:at,on:{click(ev){ev?.stopPropagation?.();if(dis||b.disabled)return;if(p.skipSame&&it.value===cur)return;sy(it.value);p.onChange?.(it.value,b);}}});
     bs.push(b);seg.appendChild(b);
   }
-  return wrapRow(x,p,rc,[lblBlk(x,{...p,value:cur}),p.ctrlClass?mk(x,'div',{class:p.ctrlClass},[seg]):seg]);
+  const rFn=isF(p.onReset)?p.onReset:null;
+  const lO=rFn?{...p,value:cur,onReset:(d,k)=>{if(d!==undefined)sy(d);return rFn(d,k);}}:{...p,value:cur};
+  const row=wrapRow(x,p,rc,[lblBlk(x,lO),p.ctrlClass?mk(x,'div',{class:p.ctrlClass},[seg]):seg]);
+  rb=row?.querySelector?.('.dock-reset-btn')||null;return row;
 }
 function sliderRow(x,o={}){
   const p=isO(o)?o:{},fmt=isF(p.format)?p.format:(v)=>String(v),ve=mk(x,'span',{class:'prism-slider-val',text:fmt(p.value)});

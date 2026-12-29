@@ -22,8 +22,8 @@ const i18nCore = require(path.join(ROOT, 'i18n-core.js'));
 const motionEngine = require(path.join(ROOT, 'motion-engine.js'));
 const pulseVialBridge = require(path.join(ROOT, 'pulse-vial-bridge.js'));
 
-const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
+const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const FORBIDDEN_TERM_RE = /八方旅人|octopath/i;
 
@@ -415,7 +415,7 @@ test('11-locale i18n-ext-beta4 completeness: 0 CJK leakage in non-CJK locales, 0
   assert.ok(keys.length >= 16);
 
   for (const k of keys) {
-    assert.equal(i18nExt.TABLE[k].length, 11, `Key ${k} must have exactly 11 locale entries`);
+    assert.equal(i18nExt.TABLE[k].length, 12, `Key ${k} must have exactly 12 locale entries`);
   }
 
   for (const loc of CANONICAL_9_LOCALES) {
@@ -432,6 +432,7 @@ test('11-locale i18n-ext-beta4 completeness: 0 CJK leakage in non-CJK locales, 0
   assert.equal(i18nExt.normalizeLocale('tr-TR'), 'tr');
   assert.equal(i18nExt.normalizeLocale('vi-VN'), 'vi');
   assert.equal(i18nExt.normalizeLocale('pt-BR'), 'pt-BR');
+  assert.equal(i18nExt.normalizeLocale('ru-RU'), 'ru');
 });
 
 test('Settings extension & Dock Appearance mount ignoreReducedMotion, chatFont & codeFont custom controls with opt-in local font probe and live persistence', async () => {
@@ -688,14 +689,15 @@ test('Ch1 / Ch9 / configRefresh budgets, live incremental refresh, full teardown
   }
 });
 
-test('uiFontSize schema validation and applyCustomFonts CSS injection across default/12px/14px/16px', () => {
+test('uiFontSize schema validation and applyCustomFonts CSS injection across default/12px/14px/16px/18px', () => {
   assert.equal(cdp.DEFAULT_CONFIG.uiFontSize, 'default');
-  assert.deepEqual(cdp.VALIDATORS.uiFontSize, ['default', '12px', '14px', '16px']);
+  assert.deepEqual(cdp.VALIDATORS.uiFontSize, ['default', '12px', '14px', '16px', '18px']);
   assert.equal(cdp.validateConfigEntry('uiFontSize', '14px'), true);
+  assert.equal(cdp.validateConfigEntry('uiFontSize', '18px'), true);
   assert.equal(cdp.validateConfigEntry('uiFontSize', '99px'), false);
 
   const { doc } = createFakeDom();
-  for (const sz of ['12px', '14px', '16px']) {
+  for (const sz of ['12px', '14px', '16px', '18px']) {
     const res = fontCustomizer.applyCustomFonts({ uiFontSize: sz }, doc);
     assert.equal(res.active, true);
     assert.ok(res.css.includes(`html[data-ag-cs-style]{--ag-ui-font-size:${sz}}`));
@@ -717,4 +719,60 @@ test('uiFontSize schema validation and applyCustomFonts CSS injection across def
   assert.equal(reset.active, false);
   assert.equal(reset.css, '');
   assert.equal(doc.getElementById(fontCustomizer.STYLE_ID), null);
+});
+
+test('Issue #542 chatFontWeight & custom uiFont/chatFont weight neutralization, Dock 5-step uiFontSize, specimen & 11-locale i18n', () => {
+  assert.equal(cdp.DEFAULT_CONFIG.chatFontWeight, 'standard');
+  assert.deepEqual(cdp.VALIDATORS.chatFontWeight, ['standard', 'medium']);
+  assert.equal(cdp.validateConfigEntry('chatFontWeight', 'medium'), true);
+  assert.equal(cdp.validateConfigEntry('chatFontWeight', 'heavy'), false);
+
+  // 1) Pure default emits zero CSS (host Google Sans Flex untouched)
+  assert.equal(fontCustomizer.buildCustomFontsCss({ chatFont: 'default', uiFont: 'default', chatFontWeight: 'standard' }), '');
+
+  // 2) Custom chatFont with standard weight auto-resets host 350 / variable axes to 400
+  const cssChatStd = fontCustomizer.buildCustomFontsCss({ chatFont: 'inter', chatFontWeight: 'standard' });
+  assert.ok(cssChatStd.includes('font-variation-settings:normal !important;font-weight:400;--font-weight-normal:400;'));
+  assert.equal(cssChatStd.includes('font-weight:640'), false);
+  assert.equal(cssChatStd.includes('.codicon'), false);
+  assert.equal(cssChatStd.includes('.xterm'), false);
+
+  // 3) Custom uiFont alone also triggers body[data-agy-font] variable-axis & 350->400 fix in both font-customizer and custom-assets-client
+  const cssUiStd = fontCustomizer.buildCustomFontsCss({ uiFont: 'noto-sans', chatFontWeight: 'standard' });
+  assert.ok(cssUiStd.includes('html[data-ag-cs-style] body[data-agy-font]{font-variation-settings:normal !important;font-weight:400;--font-weight-normal:400;}'));
+  const customAssetsClient = require(path.join(ROOT, 'vendor', 'custom-assets', 'custom-assets-client.js'));
+  const bridgeCss = customAssetsClient.buildGlobalFontBridgeCss({ uiFont: 'noto-sans', chatFontWeight: 'medium' }, false);
+  assert.ok(bridgeCss.includes('body[data-agy-font]{font-variation-settings:normal !important;font-weight:450;--font-weight-normal:450;}'));
+
+  // 4) chatFontWeight: 'medium' elevates prose to 450, strong/b to 640, and keeps inline code at 400
+  const cssMed = fontCustomizer.buildCustomFontsCss({ chatFontWeight: 'medium' });
+  assert.ok(cssMed.includes('font-variation-settings:normal !important;font-weight:450;'));
+  assert.ok(cssMed.includes(':is(strong,b){font-weight:640;}'));
+  assert.ok(cssMed.includes(':is(code,pre,kbd,samp,.font-mono,.code-block){font-weight:400;}'));
+  assert.equal(cssMed.includes('.codicon'), false);
+  assert.equal(cssMed.includes('.xterm'), false);
+
+  // 5) Dock Specimen supports 18px and medium weight preview
+  const specimen = require(path.join(ROOT, 'vendor', 'prism-dock', 'dock-specimen.js'));
+  const { doc } = createFakeDom();
+  const uiKit = require(path.join(ROOT, 'vendor', 'prism-dock', 'dock-ui-kit.js'));
+  const plate = specimen.renderTypeSpecimen({ doc, uiKit, t: (k, fb) => fb || k }, { uiFontSize: '18px', chatFontWeight: 'medium', ligatures: true });
+  assert.equal(plate.getAttribute('data-font-weight'), 'medium');
+  assert.equal(plate.style['--swiss-type-sz'], '18px');
+  assert.ok(plate.children[0].textContent.includes('18px'));
+  assert.ok(plate.children[0].textContent.includes('450'));
+
+  // 6) 11-locale i18n coverage & 0 CJK in non-CJK locales
+  const v3Cjk = require(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v3-cjk.js'));
+  const v3Latin = require(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v3-latin.js'));
+  const allPacks = { ...v3Cjk.packs, ...v3Latin.packs };
+  for (const loc of CANONICAL_9_LOCALES) {
+    for (const key of ['appChatFontWeight', 'appChatFontWeightDesc', 'ao.fwMed']) {
+      const val = allPacks[loc]?.[key];
+      assert.ok(typeof val === 'string' && val.length > 0, `Missing ${key} in ${loc}`);
+      if (NON_CJK_LOCALES.includes(loc)) {
+        assert.equal(CJK_RE.test(val), false, `CJK leak in ${loc}.${key}: ${val}`);
+      }
+    }
+  }
 });

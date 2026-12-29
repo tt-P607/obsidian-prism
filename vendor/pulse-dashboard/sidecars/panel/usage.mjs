@@ -13,6 +13,7 @@ import {setImmediate as yieldToLiveRequests} from 'node:timers/promises';
 import {delegatedIds} from './delegation.mjs';
 import {collectionFailure} from './collection-state.mjs';
 import {quotaModelFamily,classifyQuotaGroupId,dateKey,weekStart} from './usage-keys.mjs';
+import {UsageFileCache,PruneHysteresis,runBoundedPool} from './usage-file-cache.mjs';
 export {quotaModelFamily,classifyQuotaGroupId,dateKey,weekStart};
 const HASH=/^[a-f0-9]{64}$/,GUID=/^[a-f0-9-]{36}$/i;
 const hash=value=>createHash('sha256').update(value).digest('hex');
@@ -73,13 +74,16 @@ function boundedCheckpoints(entries,preferred=[],reportTruncation=false){
 async function readBounded(file,budget){
   const handle=await open(file,'r');
   try{
-    if((await handle.stat()).size>budget)throw Object.assign(Error('Usage file exceeds read budget'),{code:'USAGE_READ_BUDGET'});
+    const fileSize=(await handle.stat()).size;
+    if(fileSize>budget)throw Object.assign(Error('Usage file exceeds read budget'),{code:'USAGE_READ_BUDGET'});
     const chunks=[];let bytes=0;
     while(bytes<=budget){
-      const chunk=Buffer.allocUnsafe(Math.min(65536,budget-bytes+1));const {bytesRead}=await handle.read(chunk,0,chunk.length,null);
+      const chunkLen=Math.min(65536,bytes===0&&fileSize>=0&&fileSize<65535?fileSize+1:budget-bytes+1);
+      const chunk=Buffer.allocUnsafe(chunkLen);const {bytesRead}=await handle.read(chunk,0,chunk.length,null);
       if(!bytesRead)break;bytes+=bytesRead;
       if(bytes>budget)throw Object.assign(Error('Usage file exceeds read budget'),{code:'USAGE_READ_BUDGET'});
       chunks.push(chunk.subarray(0,bytesRead));
+      if(bytesRead<chunkLen)break;
     }
     return Buffer.concat(chunks,bytes).toString('utf8');
   }finally{await handle.close();}
@@ -117,41 +121,41 @@ export function usageRecords(raw,conversationId,{maxRows=Infinity,maxBytes=Infin
 const validRow=r=>r&&HASH.test(r.id)&&typeof r.model==='string'&&r.model.length<=120&&
   (r.at===null||Number.isSafeInteger(r.at)&&r.at>=0)&&keys.every(k=>r[k]===null||Number.isSafeInteger(r[k])&&r[k]>=0);
 export class UsageLedger{
-  constructor(directory=join(platformPaths().data,'usage-v1'),{timeZone='Asia/Shanghai',source='desktop-local',maxFiles=256}={}){this.directory=directory;this.timeZone=timeZone;this.source=source;this.maxFiles=Number.isInteger(maxFiles)&&maxFiles>0?maxFiles:256;}
-  _gate=Promise.resolve();_barrier=Promise.resolve();_writes=new Set();_files=new Map();usageWrites=new Map();revision=0;_cache=null;caches=new Map();diskSummaryPending=null;_diskSummaryRetry=null;diskSummaryRetries=new Map();lastDiskWorkerDiagnostic=null;diskSummaryLastError=null;_knownFileCount=null;_pruneWrites=0;_prunePromise=null;
+  constructor(directory=join(platformPaths().data,'usage-v1'),{timeZone='Asia/Shanghai',source='desktop-local',maxFiles=256,cacheOptions=null,pruneOptions=null}={}){this.directory=directory;this.timeZone=timeZone;this.source=source;this.maxFiles=Number.isInteger(maxFiles)&&maxFiles>0?maxFiles:256;this._fileCache=new UsageFileCache(cacheOptions||{});this._pruneState=new PruneHysteresis({maxFiles:this.maxFiles,...(pruneOptions||{})});}
+  _gate=Promise.resolve();_barrier=Promise.resolve();_writes=new Set();_files=new Map();usageWrites=new Map();revision=0;_internalRevision=0;_hasSqliteScopes=new Set();_cache=null;caches=new Map();diskSummaryPending=null;_diskSummaryRetry=null;diskSummaryRetries=new Map();lastDiskWorkerDiagnostic=null;diskSummaryLastError=null;_prunePromise=null;
+  get _knownFileCount(){return this._pruneState.knownFileCount;}
+  set _knownFileCount(v){this._pruneState.knownFileCount=v;}
+  get _pruneWrites(){return this._pruneState.pruneWrites;}
+  set _pruneWrites(v){this._pruneState.pruneWrites=v;}
+  _hasSqlite(scope){return scope==='all'?this._hasSqliteScopes.size>0:this._hasSqliteScopes.has(scope);}
   async pruneOldFiles(maxFiles=this.maxFiles){
     if(!Number.isInteger(maxFiles)||maxFiles<=0)return 0;
     let scopeEntries;try{scopeEntries=await readdir(this.directory,{withFileTypes:true});}catch{return 0;}
-    const files=[];
+    const targets=[];
     for(const se of scopeEntries){
       if(!se?.isDirectory?.())continue;
       const scopeDir=join(this.directory,se.name);
       let entries;try{entries=await readdir(scopeDir,{withFileTypes:true});}catch{continue;}
-      for(const e of entries){
-        if(!e?.isFile?.()||!/^[a-f0-9]{64}\.(?:json|sqlite)$/i.test(e.name))continue;
-        const full=join(scopeDir,e.name);
-        try{const st=await stat(full);files.push({path:full,mtimeMs:Number.isFinite(st?.mtimeMs)?st.mtimeMs:0});}catch{}
-      }
+      for(const e of entries){if(e?.isFile?.()&&/^[a-f0-9]{64}\.(?:json|sqlite)$/i.test(e.name))targets.push({path:join(scopeDir,e.name),account:se.name});}
     }
-    this._knownFileCount=files.length;
+    const stats=await runBoundedPool(targets,16,async t=>{try{const st=await stat(t.path);return {...t,mtimeMs:Number.isFinite(st?.mtimeMs)?st.mtimeMs:0};}catch{return null;}});
+    const files=stats.filter(Boolean);
+    this._pruneState.noteScanResult(files.length,0);
     if(files.length<=maxFiles)return 0;
     files.sort((a,b)=>a.mtimeMs-b.mtimeMs);
     const excess=files.length-maxFiles;let removed=0;
-    for(let i=0;i<files.length&&removed<excess;i++){if(this._files.has(files[i].path))continue;try{await unlink(files[i].path);removed++;}catch{}}
-    this._knownFileCount=Math.max(0,files.length-removed);
+    for(let i=0;i<files.length&&removed<excess;i++){if(this._files.has(files[i].path))continue;try{await unlink(files[i].path);this._fileCache.deleteFile(files[i].path,files[i].account);removed++;}catch{}}
+    this._pruneState.noteScanResult(files.length,removed);
     return removed;
   }
   async _maybePrune(isNewFile){
-    if(isNewFile&&this._knownFileCount!==null)this._knownFileCount+=1;
-    this._pruneWrites+=1;
-    if(this._knownFileCount!==null&&this._knownFileCount<=this.maxFiles&&this._pruneWrites<20)return;
-    this._pruneWrites=0;
-    if(!this._prunePromise)this._prunePromise=this.pruneOldFiles().catch(()=>0).finally(()=>{this._prunePromise=null;});
+    if(!this._pruneState.shouldPrune(isNewFile))return;
+    if(!this._prunePromise)this._prunePromise=this.pruneOldFiles().catch(()=>{this._pruneState.noteScanError();return 0;}).finally(()=>{this._prunePromise=null;});
     await this._prunePromise;
   }
   _setBounded(map,key,value,max=64){if(map.has(key))map.delete(key);map.set(key,value);while(map.size>max)map.delete(map.keys().next().value);}
   get cache(){return this._cache;}
-  set cache(value){this._cache=value;if(!value)this.caches.clear();else if(value.key)this._setBounded(this.caches,value.key,value,64);}
+  set cache(value){this._cache=value;if(!value){this.caches.clear();this._fileCache?.clearAggStates();}else if(value.key)this._setBounded(this.caches,value.key,value,64);}
   get diskSummaryRetry(){return this._diskSummaryRetry;}
   set diskSummaryRetry(value){this._diskSummaryRetry=value;if(!value)this.diskSummaryRetries.clear();else if(value.key)this._setBounded(this.diskSummaryRetries,value.key,value,64);}
   beginUsageWrite(scope){this.usageWrites.set(scope,(this.usageWrites.get(scope)||0)+1);}
@@ -230,13 +234,15 @@ export class UsageLedger{
       const merged=new Map((previous?.records||[]).map(r=>[r.id,r]));
       for(const row of rows)merged.set(row.id,mergeUsageRow(row,merged.get(row.id)));
       const records=[...merged.values()].sort((a,b)=>a.id.localeCompare(b.id));
-      if(previous&&JSON.stringify(previous.records)===JSON.stringify(records))return;
+      const nextJson=JSON.stringify(records);
+      if(previous&&JSON.stringify(previous.records)===nextJson)return;
       await mkdir(join(this.directory,scope),{recursive:true});if(isCurrent()!==true)return;const temp=file+'.'+randomUUID()+'.tmp';
-      try{await this.writeRecord(temp,JSON.stringify({schema:1,account:scope,records}));if(isCurrent()!==true)return;await rename(temp,file);await this._maybePrune(!previous);}
+      let writtenStat=null;
+      try{await this.writeRecord(temp,`{"schema":1,"account":${JSON.stringify(scope)},"records":${nextJson}}`);if(isCurrent()!==true)return;await rename(temp,file);try{writtenStat=await stat(file);}catch{}this._fileCache.recordWrite(file,scope,records,writtenStat);await this._maybePrune(!previous);}
       finally{await unlink(temp).catch(()=>{});}
       // Keep the last same-account/day result as a visibly stale fallback
       // while a potentially expensive disk-backed summary is rebuilt.
-      this.revision++;
+      if(this.revision===this._internalRevision){this.revision++;this._internalRevision=this.revision;}else this.revision++;
     }).catch(error=>{if(isCurrent()===true)throw error;}).finally(()=>this.endUsageWrite(scope));
   }
   async diskExists(scope,id){try{return (await stat(this.file(scope,id).replace(/\.json$/,'.sqlite'))).isFile();}catch(e){if(e.code==='ENOENT')return false;throw e;}}
@@ -286,7 +292,7 @@ export class UsageLedger{
     const staging=file+'.'+randomUUID()+'.tmp';
     try{
       const result=await this.diskJob({action:'merge',scope,previous,staging,...input},{isCurrent});if(!result||isCurrent()!==true)return;
-      if(result.changed!==false){await rename(staging,file);this.revision++;await this._maybePrune(previous!==file);}
+      if(result.changed!==false){await rename(staging,file);this._hasSqliteScopes.add(scope);this._fileCache.clearAggStates();this.revision++;this._internalRevision=this.revision;await this._maybePrune(previous!==file);}
       this.diskSignatures??=new Map();this.diskSignatures.delete(file);
       if(signature){const info=await lstat(file);if(!info.isSymbolicLink()&&info.isFile())this.diskSignatures.set(file,{signature,size:info.size,mtimeMs:info.mtimeMs,ctimeMs:info.ctimeMs,ino:info.ino});}
       while(this.diskSignatures.size>128)this.diskSignatures.delete(this.diskSignatures.keys().next().value);
@@ -351,52 +357,26 @@ export class UsageLedger{
     if(writing)return cached?{...finalize(cached.value),summaryStale:true}:unknown();
     if(cached&&cached.revision===this.revision)return finalize(cached.value);
     const scanRevision=this.revision;
-    const bucketNames=allBuckets?await this.listAccountBuckets():[scope];
-    if(!isCurrent())return null;
-    const bucketEntries=[];let hasSqlite=false;
-    for(const b of bucketNames){
-      let files=[];try{files=await readdir(join(this.directory,b));}catch(e){if(e.code!=='ENOENT')throw e;}
-      if(files.some(name=>/^[a-f0-9]{64}\.sqlite$/.test(name)))hasSqlite=true;
-      bucketEntries.push({dir:b,files});
-    }
-    if(hasSqlite){
-      this.startDiskSummary(scope,now,scanRevision,cacheKey,isCurrent,{buckets:allBuckets?bucketNames:null,quotaAccount,groupInfos,specs});
-      return cached?{...finalize(cached.value),summaryStale:true}:unknown();
-    }
-    const daily=new Map(),models=new Set(),seen=new Map(),acctIds=new Set(),activeAccounts=new Set();let unreadable=0,unknownTokens=0,unknownRequests=0,partialRequests=0;
-    for(const entry of bucketEntries){
-      const jsonFiles=entry.files.filter(name=>/^[a-f0-9]{64}\.json$/.test(name));
-      for(const name of jsonFiles){
-        try{
-          const text=await this.readSummaryRecord(join(this.directory,entry.dir,name));
-          const record=JSON.parse(text);if(record.schema!==1||record.account!==entry.dir||!Array.isArray(record.records)||!record.records.every(validRow))throw Error('Invalid ledger');
-          if(entry.dir!==LOCAL_SCOPE&&record.records.length)activeAccounts.add(entry.dir);
-          for(const r of record.records){const previous=seen.get(r.id);if(!previous||sum(r)>sum(previous))seen.set(r.id,r);if(entry.dir===quotaAccount)acctIds.add(r.id);}
-        }catch{unreadable++;}
+    const allowDelta=!this._hasSqlite(scope)&&this._internalRevision===this.revision&&this.caches.size>0&&this._cache!==null&&!this.diskSummaryPending;
+    const aggOpts={directory:this.directory,cacheKey,allBuckets,scope,localScope:LOCAL_SCOPE,quotaAccount,specs,groupInfos,winSig,timeZone:this.timeZone,today,now,source:this.source,readRecord:f=>this.readSummaryRecord(f),validateRecord:(r,acct)=>r&&r.schema===1&&r.account===acct&&Array.isArray(r.records)&&r.records.every(validRow),isCurrent,allowDeltaFastPath:allowDelta};
+    let value=allowDelta?this._fileCache.tryDelta(cacheKey,aggOpts):null;
+    if(!value){
+      const bucketNames=allBuckets?await this.listAccountBuckets():[scope];
+      if(!isCurrent())return null;
+      const bucketEntries=[];let hasSqlite=false;
+      for(const b of bucketNames){
+        let files=[];try{files=await readdir(join(this.directory,b));}catch(e){if(e.code!=='ENOENT')throw e;}
+        if(files.some(name=>/^[a-f0-9]{64}\.sqlite$/.test(name))){hasSqlite=true;this._hasSqliteScopes.add(b);}else this._hasSqliteScopes.delete(b);
+        bucketEntries.push({dir:b,files});
       }
-    }
-    const windowCounts={};
-    for(const r of seen.values()){
-      models.add(r.model);if(r.partial)partialRequests++;
-      if(specs.length&&r.at!==null&&acctIds.has(r.id)){
-        const gid=classifyQuotaGroupId(groupInfos,r.model);
-        for(const spec of specs)if(spec.groupId===gid&&r.at>=spec.startAt&&r.at<=spec.endAt){
-          const item=windowCounts[spec.id]||{observedTokens:0,requests:0};item.observedTokens+=sum(r);item.requests++;windowCounts[spec.id]=item;
-        }
+      if(hasSqlite){
+        this._fileCache.clearAggStates();
+        this.startDiskSummary(scope,now,scanRevision,cacheKey,isCurrent,{buckets:allBuckets?bucketNames:null,quotaAccount,groupInfos,specs});
+        return cached?{...finalize(cached.value),summaryStale:true}:unknown();
       }
-      if(r.at===null){unknownTokens+=sum(r);unknownRequests++;continue;}
-      const date=dateKey(r.at,this.timeZone);if(!daily.has(date))daily.set(date,{date,models:{}});
-      const day=daily.get(date);day.models[r.model]||={uncached:0,cacheRead:0,cacheWrite:0,output:0,total:0,requests:0};
-      const bucket=day.models[r.model];for(const key of keys)bucket[key]+=r[key]??0;bucket.total+=sum(r);bucket.requests++;
+      value=await this._fileCache.summarize(bucketEntries,{...aggOpts,allowDeltaFastPath:false});
+      if(!value||!isCurrent())return null;
     }
-    const days=[...daily.values()].sort((a,b)=>a.date.localeCompare(b.date));
-    const total=day=>Object.values(day.models).reduce((n,r)=>n+r.total,0);
-    const value={accountKey:allBuckets?'all-local':scope,timeZone:this.timeZone,today,days,models:[...models].sort(),todayTokens:days.filter(d=>d.date===today).reduce((n,d)=>n+total(d),0),
-      weekTokens:days.filter(d=>d.date>=weekStart(today)&&d.date<=today).reduce((n,d)=>n+total(d),0),
-      monthTokens:days.filter(d=>d.date.slice(0,7)===today.slice(0,7)&&d.date<=today).reduce((n,d)=>n+total(d),0),
-      totalTokens:days.reduce((n,d)=>n+total(d),0)+unknownTokens,unknownTokens,unknownRequests,partialRequests,unreadableFiles:unreadable,
-      requests:seen.size,firstDate:days[0]?.date||null,updatedAt:new Date(now).toISOString(),source:this.source,...(allBuckets?{accountsCount:activeAccounts.size}:{})};
-    if(specs.length)Object.defineProperty(value,'_quotaWindowCounts',{value:windowCounts,enumerable:false,configurable:true});
     const stillWriting=allBuckets?this.usageWrites.size>0:Boolean(this.usageWrites.get(scope));
     if(this.revision===scanRevision&&!stillWriting){const entry={key:cacheKey,revision:scanRevision,value};this._cache=entry;this._setBounded(this.caches,cacheKey,entry,64);return finalize(value);}
     return {...finalize(value),summaryStale:true};
@@ -800,5 +780,5 @@ export class DesktopUsage{
     const stillSyncing=syncing||value?.summaryStale===true;
     return {...value,scope:requestedScope,accountKey:requestedScope==='local'?'all-local':identity,activeAccountKey:identity||null,accountAvailable:Boolean(identity),syncing:stillSyncing,status:stillSyncing?'syncing':this.status,missingConversations:this.missingConversations,confirmedMissingConversations:this.confirmedMissingConversations,retryingConversations:this.retryingConversations,persistenceError:this.store.usagePersistenceError===true||this.ledger.diskSummaryError===true};
   }
-  dispose(){this.disposed=true;this.forceQueued=false;clearTimeout(this.continuation);this.continuation=null;clearTimeout(this.liveRecoveryTimer);this.liveRecoveryTimer=null;this.refreshLiveScope();this.fullRemaining.clear();this.fullJournal=null;this.fingerprints.clear();this.readFailures.clear();this.delegatedCandidates.clear();this.passSeen.clear();this.passFailures.clear();if(this.ledger){this.ledger._cache=null;this.ledger._diskSummaryRetry=null;this.ledger.caches?.clear?.();this.ledger.diskSummaryRetries?.clear?.();this.ledger.diskSignatures?.clear?.();}}
+  dispose(){this.disposed=true;this.forceQueued=false;clearTimeout(this.continuation);this.continuation=null;clearTimeout(this.liveRecoveryTimer);this.liveRecoveryTimer=null;this.refreshLiveScope();this.fullRemaining.clear();this.fullJournal=null;this.fingerprints.clear();this.readFailures.clear();this.delegatedCandidates.clear();this.passSeen.clear();this.passFailures.clear();if(this.ledger){this.ledger._cache=null;this.ledger._diskSummaryRetry=null;this.ledger.caches?.clear?.();this.ledger.diskSummaryRetries?.clear?.();this.ledger.diskSignatures?.clear?.();this.ledger._fileCache?.clear?.();}}
 }

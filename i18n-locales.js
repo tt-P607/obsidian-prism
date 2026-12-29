@@ -2,8 +2,8 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.__agCsLocales = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : window, function () {
-  const LANG_IDS = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-  const LANG_INDEX = { 'zh-CN': 0, 'zh-TW': 1, en: 2, ja: 3, ko: 4, es: 5, fr: 6, de: 7, tr: 8, vi: 9, 'pt-BR': 10 };
+  const LANG_IDS = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
+  const LANG_INDEX = { 'zh-CN': 0, 'zh-TW': 1, en: 2, ja: 3, ko: 4, es: 5, fr: 6, de: 7, tr: 8, vi: 9, 'pt-BR': 10, ru: 11 };
   function resolveLangId(lang) {
     if (Object.prototype.hasOwnProperty.call(LANG_INDEX, lang)) return lang;
     const core = typeof globalThis !== 'undefined' ? globalThis.__agCsI18nCore : null;
@@ -19,6 +19,7 @@
     if (c === 'tr' || c.startsWith('tr-') || c === 'turkish' || c === 'türkçe' || c === 'turkce') return 'tr';
     if (c === 'vi' || c.startsWith('vi-') || c === 'vietnamese' || c === 'tiếng việt' || c === 'tieng viet') return 'vi';
     if (c === 'pt' || c.startsWith('pt-') || c === 'portuguese' || c === 'português' || c === 'portugues') return 'pt-BR';
+    if (c === 'ru' || c.startsWith('ru-') || c === 'russian' || c === 'русский') return 'ru';
     if (c === 'yue' || c.startsWith('yue-') || c === 'zh-yue') return 'zh-CN';
     if (/^zh-(?:tw|hk|mo|hant)(?:-|$)/.test(c)) return 'zh-TW';
     if (c === 'zh' || c === 'zh-cn' || c === 'zh-hans' || c.startsWith('zh-')) return 'zh-CN';
@@ -1773,7 +1774,7 @@
   ]);
 
   const _g = typeof globalThis !== 'undefined' ? globalThis : null, _w = typeof window !== 'undefined' ? window : null;
-  [['__agPrismI18nTr', './src/runtime/i18n-tr-locale.js', 8], ['__agPrismI18nVi', './src/runtime/i18n-vi-locale.js', 9], ['__agPrismI18nPtBr', './src/runtime/i18n-pt-br-locale.js', 10]].forEach(([gK, rel, len]) => {
+  [['__agPrismI18nTr', './src/runtime/i18n-tr-locale.js', 8], ['__agPrismI18nVi', './src/runtime/i18n-vi-locale.js', 9], ['__agPrismI18nPtBr', './src/runtime/i18n-pt-br-locale.js', 10], ['__agPrismI18nRu', './src/runtime/i18n-ru-locale.js', 11]].forEach(([gK, rel, len]) => {
     const p = (_g && _g[gK]) || (_w && _w[gK]) || (typeof require === 'function' ? (() => { try { return require(rel); } catch { return null; } })() : null);
     for (const _k in UI_TABLE) if (UI_TABLE[_k].length === len) UI_TABLE[_k].push((p && p[_k]) || UI_TABLE[_k][2]);
   });
@@ -1783,8 +1784,8 @@
     for (const key in UI_TABLE) out[key] = pick(lang, UI_TABLE[key]);
     out.optViewImmersive = out.optThoughtImmersive;
     out.optViewBilingual = out.optThoughtBilingual;
-    out.swarmSplitSub = (m, s) => lang === 'zh-CN' ? `主会话 ${m}% · 子代理 ${s}%` : lang === 'zh-TW' ? `主工作階段 ${m}% · 子代理 ${s}%` : lang === 'ja' ? `メイン ${m}% · 子 ${s}%` : lang === 'ko' ? `메인 ${m}% · 서브 ${s}%` : lang === 'es' ? `Principal ${m}% · Sub ${s}%` : lang === 'fr' ? `Principal ${m} % · Sous-agents ${s} %` : lang === 'de' ? `Haupt ${m} % · Sub ${s} %` : lang === 'tr' ? `Ana ${m}% · Swarm ${s}%` : lang === 'vi' ? `Chính ${m}% · Swarm ${s}%` : lang === 'pt-BR' ? `Principal ${m}% · Swarm ${s}%` : `Main ${m}% · Swarm ${s}%`;
-    out.showMoreN = (n) => lang === 'zh-CN' ? `再显示 ${n} 个` : lang === 'zh-TW' ? `再顯示 ${n} 個` : lang === 'ja' ? `さらに ${n} 件表示` : lang === 'ko' ? `${n}개 더 보기` : lang === 'es' ? `Mostrar ${n} más` : lang === 'fr' ? `Afficher ${n} de plus` : lang === 'de' ? `${n} weitere anzeigen` : lang === 'tr' ? `${n} tane daha göster` : lang === 'vi' ? `Hiện thêm ${n}` : lang === 'pt-BR' ? `Mostrar mais ${n}` : `Show ${n} more`;
+    out.swarmSplitSub = (m, s) => lang === 'zh-CN' ? `主会话 ${m}% · 子代理 ${s}%` : lang === 'zh-TW' ? `主工作階段 ${m}% · 子代理 ${s}%` : lang === 'ja' ? `メイン ${m}% · 子 ${s}%` : lang === 'ko' ? `메인 ${m}% · 서브 ${s}%` : lang === 'es' ? `Principal ${m}% · Sub ${s}%` : lang === 'fr' ? `Principal ${m} % · Sous-agents ${s} %` : lang === 'de' ? `Haupt ${m} % · Sub ${s} %` : lang === 'tr' ? `Ana ${m}% · Swarm ${s}%` : lang === 'vi' ? `Chính ${m}% · Swarm ${s}%` : lang === 'pt-BR' ? `Principal ${m}% · Swarm ${s}%` : lang === 'ru' ? `Осн. ${m}% · Swarm ${s}%` : `Main ${m}% · Swarm ${s}%`;
+    out.showMoreN = (n) => lang === 'zh-CN' ? `再显示 ${n} 个` : lang === 'zh-TW' ? `再顯示 ${n} 個` : lang === 'ja' ? `さらに ${n} 件表示` : lang === 'ko' ? `${n}개 더 보기` : lang === 'es' ? `Mostrar ${n} más` : lang === 'fr' ? `Afficher ${n} de plus` : lang === 'de' ? `${n} weitere anzeigen` : lang === 'tr' ? `${n} tane daha göster` : lang === 'vi' ? `Hiện thêm ${n}` : lang === 'pt-BR' ? `Mostrar mais ${n}` : lang === 'ru' ? `Ещё ${n}` : `Show ${n} more`;
     return out;
   }
 

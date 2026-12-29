@@ -44,6 +44,7 @@
     tr: { focusLabel: 'Odak', resetAll: 'Tümünü göster' },
     vi: { focusLabel: 'Tập trung', resetAll: 'Xem tất cả' },
     'pt-BR': { focusLabel: 'Em foco', resetAll: 'Ver tudo' },
+    ru: { focusLabel: 'Фокус', resetAll: 'Сбросить вид' },
   });
 
   const normalizeChartLang = (lang) => {
@@ -53,6 +54,7 @@
     if (/^(?:zh|yue)/.test(low)) return /[-_](?:tw|hant|hk|mo)/.test(low) ? 'zh-TW' : 'zh-CN';
     if (low.startsWith('pt')) return 'pt-BR';
     if (low.startsWith('vi')) return 'vi';
+    if (/^ru(?:$|-)|^(?:russian|русский)$/.test(low)) return 'ru';
     const match = low.match(/^(en|ja|ko|es|fr|de|tr)/);
     return match ? match[1] : 'en';
   };
@@ -386,7 +388,13 @@
     for (const m of shown) {
       const row = dv(mC, { 'data-model-id': m.id });
       const inp = data.metricMode === 'billable' ? (m.input || 0) + (m.cacheWrite || 0) : (m.input || 0) + (m.cacheRead || 0) + (m.cacheWrite || 0);
-      row.title = `${m.id} · ${m.sessions} ${ui.sessionsUnit || 'sessions'}${m.tokens > 0 && m.subagentTokens > 0 ? ` · ${ui.swarmBadge || fb[2]} ${Math.round((m.subagentTokens / m.tokens) * 100)}%` : ''}`;
+      const isCnM = lang === 'zh-CN', isTwM = lang === 'zh-TW';
+      const brk = (m.cacheRead || 0) > 0
+        ? (isCnM ? ` · 总计 ${fmtTok(m.tokens)} (新入 ${fmtTok(m.input || 0)} + 缓存 ${fmtTok(m.cacheRead || 0)} + 输出 ${fmtTok(m.output || 0)})`
+          : isTwM ? ` · 總計 ${fmtTok(m.tokens)} (新入 ${fmtTok(m.input || 0)} + 快取 ${fmtTok(m.cacheRead || 0)} + 輸出 ${fmtTok(m.output || 0)})`
+          : ` · ${fmtTok(m.tokens)} (In ${fmtTok(m.input || 0)} + Cache ${fmtTok(m.cacheRead || 0)} + Out ${fmtTok(m.output || 0)})`)
+        : '';
+      row.title = `${m.id}${brk} · ${m.sessions} ${ui.sessionsUnit || 'sessions'}${m.tokens > 0 && m.subagentTokens > 0 ? ` · ${ui.swarmBadge || fb[2]} ${Math.round((m.subagentTokens / m.tokens) * 100)}%` : ''}`;
       ap(
         listEl,
         ap(

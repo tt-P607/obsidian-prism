@@ -24,7 +24,7 @@ const {
 } = require('./host-guard.cjs');
 const { tagChannelExpressionHash } = require('./channel-spec.cjs');
 
-const SIDEBAR_LOCALES_9 = new Set(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+const SIDEBAR_LOCALES_9 = new Set(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']);
 function normalizeSidebarLocale9(raw, detectSystemUiLocale) {
   let s = String(raw || '').trim();
   if (!s || s.toLowerCase() === 'auto') {
@@ -41,6 +41,7 @@ function normalizeSidebarLocale9(raw, detectSystemUiLocale) {
   if (lo.startsWith('tr') || lo === 'turkish' || lo === 'türkçe') return 'tr';
   if (lo.startsWith('vi') || lo === 'vietnamese' || lo === 'tiếng việt' || lo === 'tieng viet') return 'vi';
   if (lo === 'pt' || lo.startsWith('pt-') || lo === 'portuguese' || lo === 'português' || lo === 'portugues') return 'pt-BR';
+  if (lo === 'ru' || lo.startsWith('ru-') || lo === 'russian' || lo === 'русский' || lo === 'russkiy') return 'ru';
   if (lo.startsWith('en')) return 'en';
   return SIDEBAR_LOCALES_9.has(s) ? s : 'en';
 }
@@ -131,8 +132,9 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
     const serverMeta = ${metaJson};
     window.__agPrismOmniServerMeta = serverMeta;
 
-    if (!window.__agPrismOmniBridge || !window.__agPrismOmniBridge.__prismBridgeReady) {
-      try { window.__agPrismOmniBridge?.dispose?.(); } catch {}
+    const prevBridge = window.__agPrismOmniBridge;
+    if (!prevBridge || !prevBridge.__prismBridgeReady || typeof prevBridge.healWindowFocus !== 'function') {
+      try { prevBridge?.dispose?.(); } catch {}
       const pending = new Map();
       let seq = 0;
       const sendOmniRpc = (reqObj, timeoutMs = 15000) => {
@@ -172,6 +174,7 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
         getServerInfo: () => sendOmniRpc({ action: 'getServerInfo' }, 6000),
         resolvePath: (opts) => sendOmniRpc({ ...(typeof opts === 'string' ? { rawPath: opts } : opts), action: 'resolvePath' }, 8000),
         revealInFolder: (opts) => sendOmniRpc({ ...(typeof opts === 'string' ? { path: opts } : opts), action: 'revealInFolder' }, 10000),
+        healWindowFocus: (opts) => sendOmniRpc({ ...(opts || {}), action: 'healWindowFocus' }, 3000),
         openExternal: (opts) => sendOmniRpc({ ...(typeof opts === 'string' ? { target: opts } : opts), action: 'openExternal' }, 10000),
         readTextSlice: (opts) => sendOmniRpc({ ...(typeof opts === 'string' ? { path: opts } : opts), action: 'readTextSlice' }, 15000),
         resolve: (id, res) => {
@@ -190,7 +193,7 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
         },
       };
       window.__agPrismOmniBridge = bridge;
-      if (typeof window.__agPrismOmniResolve !== 'function') {
+      if (typeof window.__agPrismOmniResolve !== 'function' || (prevBridge && window.__agPrismOmniResolve === prevBridge.resolve)) {
         window.__agPrismOmniResolve = bridge.resolve;
       }
     }

@@ -1,7 +1,7 @@
 // Obsidian Prism Dock -- System Tab
 (function(G){'use strict';
 const P=Promise,UE='unknown_error',BO='bridge_offline',JS=JSON.stringify;
-const LANGS='auto|Auto;zh-CN|简体中文;zh-TW|繁體中文;en|English;ja|日本語;ko|한국어;es|Español;fr|Français;de|Deutsch;tr|Türkçe;vi|Tiếng Việt;pt-BR|Português (BR)'.split(';').map((x)=>{const[v,l]=x.split('|');return[v,v==='auto'?l:`${l} (${v})`];});
+const LANGS='auto|Auto;zh-CN|简体中文;zh-TW|繁體中文;en|English;ja|日本語;ko|한국어;es|Español;fr|Français;de|Deutsch;tr|Türkçe;vi|Tiếng Việt;pt-BR|Português (BR);ru|Русский'.split(';').map((x)=>{const[v,l]=x.split('|');return[v,v==='auto'?l:`${l} (${v})`];});
 const gB=(x)=>x?.bridges||G.__agPrismDockBridges,gK=(x)=>x?.uiKit||G.__agPrismDockUiKit;
 const tx=(x,k,v)=>(gB(x)?.tx||/* CH20_ELIDE_START */((a,b,c)=>{try{const r=a?.t?.(b,c);if(typeof r==='string'&&r&&r!==b)return r;}catch{}return typeof c==='string'?c:b;})/* CH20_ELIDE_END */)(x,k,v);
 const clr=(n,x)=>(gK(x)?.clr||gB(x)?.clearNode||/* CH20_ELIDE_START */((e)=>{if(e)e.textContent='';})/* CH20_ELIDE_END */)(n);
@@ -28,9 +28,9 @@ function renderGen(ph,d,ctx,st,stale){
   const tog=(key,tk,checked,def,onChange,onReset,ex)=>k?.toggleRow?.(ux,{key,fieldId:key,title:s(tk),checked,defaultValue:def,rowClass:'dock-row',switchClass:'dock-switch',onChange,onReset:onReset||(()=>void setC(key,def)),...ex});
   const mkHb=(l,a,tid,cl)=>{const n=bt(l,a,()=>onD(n,a,{},(r)=>{if(r?.navigated===false&&r?.openedSettings===true)say(T('dock.ai.bridgeFallbackToast'),'info');},(r)=>r||{code:'host_bridge_unavailable'}),cl,{'data-testid':tid});return n;};
 
-  const curL=cfg.language||cfg.lang||'auto',nL=(v)=>b?.normalizeLang?.(v,d,ctx?.win)||(/* CH20_ELIDE_START */(String(v||'').toLowerCase().startsWith('tr')?'tr':String(v||'').toLowerCase().startsWith('vi')?'vi':String(v||'').toLowerCase().startsWith('pt')?'pt-BR':(/^zh-(?:tw|hk|mo|hant)(?:-|$)/i.test(String(v||'').replace(/_/g,'-'))?'zh-TW':(/^zh(?:-|$)/i.test(String(v||''))?'zh-CN':'en')))/* CH20_ELIDE_END */||'en');
+  const curL=cfg.language||cfg.lang||'auto',nL=(v)=>b?.normalizeLang?.(v,d,ctx?.win)||(/* CH20_ELIDE_START */(String(v||'').toLowerCase().startsWith('tr')?'tr':String(v||'').toLowerCase().startsWith('vi')?'vi':String(v||'').toLowerCase().startsWith('pt')?'pt-BR':/^ru(?:[-_]|$)|^russian$|^русский$/i.test(String(v||'').trim())?'ru':(/^zh-(?:tw|hk|mo|hant)(?:-|$)/i.test(String(v||'').replace(/_/g,'-'))?'zh-TW':(/^zh(?:-|$)/i.test(String(v||''))?'zh-CN':'en')))/* CH20_ELIDE_END */||'en');
   const nav=ctx?.win?.navigator,sysRaw=curL==='auto'?[st.resolvedHostLocale,nav?.languages?.[0],nav?.language].find((v)=>typeof v==='string'&&v.trim()&&!/^auto$/i.test(v.trim())):'';
-  const effL=curL==='auto'?(sysRaw?nL(sysRaw):(b?.normalizeLang?.('auto',d,ctx?.win)||'en')):nL(curL),locOk=effL==='zh-CN'||effL==='zh-TW'||effL==='tr'||effL==='vi'||effL==='pt-BR';
+  const effL=curL==='auto'?(sysRaw?nL(sysRaw):(b?.normalizeLang?.('auto',d,ctx?.win)||'en')):nL(curL),locOk=effL==='zh-CN'||effL==='zh-TW'||effL==='tr'||effL==='vi'||effL==='pt-BR'||effL==='ru';
   const natLoc=d?.documentElement?.getAttribute?.('data-ag-native-i18n')||'',natYield=Boolean((natLoc&&!/^en(?:$|[-_])/i.test(natLoc))||ctx?.win?.__agPrismHostI18n?.getStatus?.()?.detectedProvider==='native-host-i18n');
   const lS=E('select',{class:'prism-select dock-input','data-dock-setting':'language',on:{change:()=>{void setC('language',lS.value).then((r)=>{if(!r||r.ok!==false)say(s('langUpdated'),'ok');if(!stale())renderGen(ph,d,ctx,st,stale);});}}},opt(LANGS,curL));
   lS.value=curL;
@@ -50,6 +50,7 @@ function renderGen(ph,d,ctx,st,stale){
     if(!ctx?.openModal)return shE({code:UE});
     om({title:aL,body:T('sysArchiveConfirmDesc'),confirmText:T('sysArchiveConfirmBtn'),onConfirm:async(cls)=>{
       an.disabled=true;const r=await dk(AR,{confirm:true}).catch((e)=>({_e:e}));an.disabled=false;
+      if(!r._e&&r?.ok&&r.onlineArchive===true){const sk=Number(r.skippedLockedCount)>0?` (${r.skippedLockedCount})`:'';say(T('sysArchiveOnlineDone',{n:r.movedCount||0,mb:fmtMb(r.movedMb)})+sk,'ok');applyHealth(r);if(detLoaded)loadDet(true);return true;}
       if(!r._e&&r?.ok&&!r.watcherRequired&&r.scheduled!==false){say(T('sysArchiveStarted'),'ok');return true;}
       let out=r._e?(r._e?.humanError||r._e?.code?r._e:{code:BO}):(r&&typeof r==='object'?r:{code:UE});
       if(!r._e&&!out.humanError?.what){const rc=(out.reason||'')+'|'+(out.code||''),isW=out.watcherRequired||/watcher_required_win32_sidecar/i.test(rc),isU=/watcher_handoff_unclaimed/i.test(rc),isB=/host_busy/i.test(rc),msg=String(out.error||out.message||'').trim();if(isW||isU||isB||(msg&&!out.offline&&out.code!==BO))out={...out,humanError:{code:isW?'watcher_required_win32_sidecar':(isU?'watcher_handoff_unclaimed':(isB?'host_busy':(out.code||UE))),what:T('er.gen.w'),why:msg||(isW?'Watcher required (watcher_required_win32_sidecar)':(isU?'Watcher did not claim task (WATCHER_HANDOFF_UNCLAIMED)':'Host busy (HOST_BUSY)')),action:T('er.gen.a')}};}
@@ -63,6 +64,7 @@ function renderGen(ph,d,ctx,st,stale){
   const fmtMb=(v)=>{const n=Number(v)||0;return n>=1024?`${(n/1024).toFixed(2)} GB`:`${Math.round(n)} MB`;};
   const hBadge=sp('dock-badge',T('sysHealthProbe'));hBadge.setAttribute?.('data-testid','prism-sys-storage-health-badge');
   const lastArcTag=sp('micro-badge is-warn',T('sysLastArchiveFail')),lastArcTs=sp('dock-muted dock-mono',''),lastArcMsg=mu(''),lastArcBlk=E('p','dock-muted dock-mono','');
+  const lastArcOk=E('p',{class:'dock-muted dock-mono',hidden:true,'data-testid':'prism-sys-last-archive-status'});
   const lastArcEl=dv('dock-notice-soft',[dv('dock-row-info',[dv('dock-row',[lastArcTag,lastArcTs]),lastArcMsg,lastArcBlk])],{'data-testid':'prism-sys-last-archive-error',role:'status',hidden:true});
   const applyHealth=(r)=>{
     if(!r||r.ok===false||r.offline)return;
@@ -73,14 +75,22 @@ function renderGen(ph,d,ctx,st,stale){
     const lr=r.lastArchiveResult;
     if(lr&&lr.ok===false&&(lr.error||lr.code)){
       const blks=Array.isArray(lr.blockers)?lr.blockers.map((x)=>x&&x.imageName?(x.pid?`${x.imageName} (${x.pid})`:x.imageName):'').filter(Boolean).slice(0,3):[];
-      const ts=fTs(lr.recordedAt),bk=blks.join(', ');
+      const ts=fTs(lr.recordedAt||lr.timestamp),bk=blks.join(', ');
       lastArcTs.textContent=ts;
       lastArcTs.hidden=!ts;
       lastArcMsg.textContent=lr.error||lr.code;
       lastArcBlk.textContent=bk;
       lastArcBlk.hidden=!bk;
       lastArcEl.hidden=false;
-    }else lastArcEl.hidden=true;
+      lastArcOk.hidden=true;
+    }else{
+      lastArcEl.hidden=true;
+      const ts=lr&&lr.ok?fTs(lr.recordedAt||lr.timestamp):'';
+      const md=lr&&(lr.mode||(lr.action==='auto-exit-archive'?'auto-exit':/^restore/.test(lr.action||'')?'restore':'manual'));
+      const mb=lr&&(lr.movedBytes>0?lr.movedBytes/1048576:lr.movedMb);
+      lastArcOk.textContent=lr&&lr.ok?[ts,md,md==='restore'?lr.restoredCount||0:lr.movedCount||0,mb>0?fmtMb(mb):'',lr.code].filter((x)=>x!==''&&x!=null).join(' · '):'';
+      lastArcOk.hidden=!lastArcOk.textContent;
+    }
   };
   const loadHealth=(force)=>{
     hRef.disabled=true;
@@ -126,6 +136,7 @@ function renderGen(ph,d,ctx,st,stale){
       onConfirm:async()=>{
         const bn=bSel.value;if(!bn){say(T('sysRestoreEmpty'),'warn');return false;}
         const r=await rp('restore-archive',{confirm:true,batchName:bn}).catch((e)=>({ok:false,error:String(e?.message||e)}));
+        if(r&&r.ok!==false&&r.onlineRestore===true){const sk=Number(r.skippedCount||0)+Number(r.skippedLockedCount||0);say(T('sysRestoreOnlineDone',{n:r.restoredCount||0})+(sk>0?` (${sk})`:''),'ok');applyHealth(r);if(detLoaded)loadDet(true);return true;}
         if(r&&r.ok!==false){say(T('sysArchiveStarted'),'ok');return true;}
         shE(r||{code:UE});return false;
       },
@@ -168,7 +179,7 @@ function renderGen(ph,d,ctx,st,stale){
     dv('dock-fold-body',[detPre,dv('dock-btn-row',[detRef,prepSub,prepOld])]),
   ]);
 
-  const healthRow=dv('dock-row is-stacked',[dv('dock-row',[sp('dock-row-label',T('sysHealthTitle')),hRef]),hBadge,lastArcEl],{'data-dock-section':'storage-health','data-field-id':'storageHealth'});
+  const healthRow=dv('dock-row is-stacked',[dv('dock-row',[sp('dock-row-label',T('sysHealthTitle')),hRef]),hBadge,lastArcOk,lastArcEl],{'data-dock-section':'storage-health','data-field-id':'storageHealth'});
   const goMemRow=dv('dock-row is-stacked',[dv('dock-row-info',[sp('dock-row-label',T('sysGoMemTitle')),E('p','ctrl-desc',T('sysGoMemDesc')),gmBadge]),dv('dock-inline-group',[gmSel,gmAp,gmCl])],{'data-prism-control':'goMemLimit','data-field-id':'goMemLimit'});
 
   const sl=dv('dock-snapshot-list');

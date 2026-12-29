@@ -22,6 +22,7 @@ const {
 } = require('./js-string-pool.cjs');
 const {
   RUNTIME_PARTS,
+  getCh1CssFiles,
   stripUnusedUpstreamMenuObserver,
   preprocessPartToUnits,
   desugarInterpolatedTemplateTokens,
@@ -54,21 +55,21 @@ function createCh1Compiler({
     return Boolean(_unifiedBundleCache.bundleCode);
   }
 
+  const cssFiles = getCh1CssFiles(rootDir);
+
   function getCssSig() {
-    const tPath = path.join(rootDir, 'src', 'theme', 'prism-theme-tokens.css');
-    const styleSig = getFileSig(path.join(rootDir, 'style.css'));
-    const tokSig = fs.existsSync(tPath) ? getFileSig(tPath) : '';
-    return tokSig ? `${tokSig}|${styleSig}` : styleSig;
+    return cssFiles.map(({ fullPath, optional }) =>
+      optional && !fs.existsSync(fullPath) ? '' : getFileSig(fullPath)
+    ).join('|');
   }
 
   function readCss() {
-    const p = path.join(rootDir, 'style.css');
-    const tPath = path.join(rootDir, 'src', 'theme', 'prism-theme-tokens.css');
     const sig = getCssSig();
     if (_cssCache.sig !== sig) {
       if (stats) stats.cssMinifyRuns += 1;
-      const rawTokens = fs.existsSync(tPath) ? `${fs.readFileSync(tPath, 'utf8')}\n` : '';
-      const minCss = minifyCss(`${rawTokens}${fs.readFileSync(p, 'utf8')}`);
+      const minCss = minifyCss(cssFiles.map(({ fullPath, optional }) =>
+        optional && !fs.existsSync(fullPath) ? '' : fs.readFileSync(fullPath, 'utf8')
+      ).join('\n'));
       _cssCache = { sig, minCss, flatMinCss: '', packedExpr: '' };
     }
     return _cssCache.minCss;
@@ -240,7 +241,8 @@ function createCh1Compiler({
     const unified = compileUnifiedBundle();
     const flatMinCss = readFlatMinCss();
     const combinedRaw = `${flatMinCss.length}|${flatMinCss}${unified.sharedPoolRaw || ''}`;
-    const b91Call = packDeflateBase91Expr(combinedRaw, { forceB91: true, callee: 'G.__agB91' });
+    // Smaller DEFLATE blocks compress the combined stylesheet and string pool better.
+    const b91Call = packDeflateBase91Expr(combinedRaw, { forceB91: true, callee: 'G.__agB91', memLevel: 6 });
     const useCombinedB91 = b91Call.startsWith('G.__agB91(');
     const packedCss = useCombinedB91
       ? `((W.__agB91=G.__agB91=${PACK_DEFLATE_B91_DEC}),${b91Call})`

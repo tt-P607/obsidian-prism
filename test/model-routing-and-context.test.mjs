@@ -55,7 +55,10 @@ test('S109-2: canonicalModelBase & zero-false-positive detectRouteMismatch acros
   assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Carbon (High)', routedModel: 'gemini-4-carbon-canary' }), true);
   assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Carbon (High)', routedModel: 'gemini-4-carbon-exp' }), true);
   assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Carbon (High)', routedModel: 'gemini-4-carbon-preview' }), true);
-  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Carbon (High)', routedModel: 'gemini-4-carbon-ab' }), false);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Carbon (High)', routedModel: 'gemini-4-carbon-ab' }), true);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Carbon (High)', routedModel: 'gemini-4-carbon-ultra' }), true);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Carbon (Ultra)', routedModel: 'gemini-4-carbon-ultra' }), false);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini Neon-S (XHigh)', routedModel: 'gemini-4-neon-s' }), false);
   assert.equal(
     detectRouteMismatch({
       selectedModel: 'Gemini 4 Carbon (High)',
@@ -787,7 +790,7 @@ test('Gemini Helium (2He) routing, 1M context capacity, RPC provider normalizati
   assert.equal(rollup.models.find((m) => m.id === 'Gemini Argon (High)')?.tokens, 75);
 });
 
-test('3-layer zero-false-positive routing matrix: 2.42.0 label drop, authoritative modelId, bare elements, Orchestrator, single-char suffixes (-s/-b/-n/-r), 1M capacity & ironclad mismatches', () => {
+test('3-layer maintenance-free routing matrix: 2.42.0 label drop, authoritative modelId, bare elements, Orchestrator, preserved sub-variants (-s/-b/-n/-r), ultra, 90 elements, canary M<N> & 1M capacity', () => {
   const known242 = new Map([
     ['1535', 'gemini-4-neon-xhigh'],
     ['MODEL_PLACEHOLDER_M535', 'gemini-4-neon-xhigh'],
@@ -798,30 +801,42 @@ test('3-layer zero-false-positive routing matrix: 2.42.0 label drop, authoritati
     ['1537', 'gemini-pro-orchestrator-neon'],
   ]);
 
-  // Core key extraction is generation-agnostic and neutral to effort, -tiered, bare elements & single-letter suffixes
+  // Core key extraction preserves sub-variant fingerprints (-s/-b/-n/-r/-ab), strips regular effort & -tiered, and strips -n only on 2.5/3.x
   assert.equal(extractCoreModelKey('Gemini Neon (XHigh)'), 'gemini:neon');
   assert.equal(extractCoreModelKey('gemini-4-neon'), 'gemini:neon');
   assert.equal(extractCoreModelKey('gemini-4-neon-tiered'), 'gemini:neon');
-  assert.equal(extractCoreModelKey('gemini-4-neon-s'), 'gemini:neon');
-  assert.equal(extractCoreModelKey('gemini-4-neon-b'), 'gemini:neon');
-  assert.equal(extractCoreModelKey('gemini-4-neon-n'), 'gemini:neon');
-  assert.equal(extractCoreModelKey('gemini-4-neon-r'), 'gemini:neon');
+  assert.equal(extractCoreModelKey('gemini-4-neon-s'), 'gemini:neon-s');
+  assert.equal(extractCoreModelKey('gemini-4-neon-s-xhigh'), 'gemini:neon-s');
+  assert.equal(extractCoreModelKey('gemini-4-neon-high-s'), 'gemini:neon-s');
+  assert.equal(extractCoreModelKey('gemini-4-neon-b'), 'gemini:neon-b');
+  assert.equal(extractCoreModelKey('gemini-4-neon-n'), 'gemini:neon-n');
+  assert.equal(extractCoreModelKey('gemini-4-neon-r'), 'gemini:neon-r');
+  assert.equal(extractCoreModelKey('gemini-3.8-flash-n'), 'gemini:flash');
+  assert.equal(extractCoreModelKey('gemini-2.5-pro-n'), 'gemini:pro');
   assert.equal(extractCoreModelKey('neon'), 'gemini:neon');
   assert.equal(extractCoreModelKey('carbon'), 'gemini:carbon');
   assert.equal(extractCoreModelKey('hydrogen'), 'gemini:hydrogen');
   assert.equal(extractCoreModelKey('helium'), 'gemini:helium');
+  assert.equal(extractCoreModelKey('krypton'), 'gemini:krypton');
   assert.equal(extractCoreModelKey('gemini-pro-orchestrator-helium'), 'gemini:orchestrator');
+  assert.equal(extractCoreModelKey('gemini-pro-orchestrator-krypton'), 'gemini:orchestrator');
   assert.equal(formatModelName('gemini-pro-orchestrator-helium'), 'Orchestrator (Helium)');
+  assert.equal(formatModelName('gemini-pro-orchestrator-krypton'), 'Orchestrator (Krypton)');
   assert.equal(formatModelName('gemini-4-neon-xhigh'), 'Gemini Neon (XHigh)');
+  assert.equal(formatModelName('gemini-4-neon-s'), 'Gemini Neon-S');
+  assert.equal(formatModelName('gemini-4-neon-s-xhigh'), 'Gemini Neon-S (XHigh)');
   assert.equal(formatModelName('gemini-4-carbon-high'), 'Gemini Carbon (High)');
+  assert.equal(formatModelName('gemini-4-carbon-ultra'), 'Gemini Carbon (Ultra)');
+  assert.equal(formatModelName('gemini-5-krypton-high'), 'Gemini 5 Krypton (High)');
   assert.equal(formatModelName('gemini-4-hydrogen-tiered'), 'Gemini Hydrogen');
+  assert.equal(formatModelName('gemini-3.8-flash-n'), 'Gemini 3.8 Flash');
 
-  // 1M reference capacity preserved for -tiered and single-letter suffixes (-s/-b/-n/-r)
-  for (const m of ['gemini-4-neon-s', 'gemini-4-neon-b', 'gemini-4-neon-n', 'gemini-4-neon-r', 'gemini-4-neon-tiered', 'gemini-4-neon-high-s', 'gemini-4-neon-s-high', 'gemini-helium-s', 'gemini-pro-orchestrator-helium']) {
+  // 1M reference capacity preserved for -tiered, sub-variants (-s/-b/-n/-r), ultra, and future 90-element families
+  for (const m of ['gemini-4-neon-s', 'gemini-4-neon-b', 'gemini-4-neon-n', 'gemini-4-neon-r', 'gemini-4-neon-tiered', 'gemini-4-neon-high-s', 'gemini-4-neon-s-high', 'gemini-helium-s', 'gemini-4-carbon-ultra', 'gemini-5-krypton-high', 'gemini-pro-orchestrator-helium']) {
     assert.equal(modelContextCapacity(m), 1048576, `${m} must retain 1M context capacity`);
   }
 
-  // Zero false positives across live 2.42.0 samples, renamed UI labels, bare names, -tiered, Orchestrator, and single-letter suffixes
+  // Zero false positives across live 2.42.0 samples, renamed UI labels, bare names, -tiered, Orchestrator, and explicitly selected sub-variants/ultra
   assert.equal(detectRouteMismatch({ selectedModel: 'Gemini Neon (XHigh)', routedModel: 'gemini-4-neon', modelEnum: 'MODEL_PLACEHOLDER_M535', knownModelEnums: known242 }), false);
   assert.equal(detectRouteMismatch({ selectedModel: 'Renamed Marketing Label (XHigh)', routedModel: 'gemini-4-neon', modelEnum: 'MODEL_PLACEHOLDER_M535', requestedEnum: '1535', knownModelEnums: known242 }), false);
   assert.equal(detectRouteMismatch({ selectedModel: 'Gemini Carbon (High)', routedModel: 'gemini-4-carbon' }), false);
@@ -831,9 +846,88 @@ test('3-layer zero-false-positive routing matrix: 2.42.0 label drop, authoritati
   assert.equal(detectRouteMismatch({ selectedModel: 'Gemini Helium (XHigh)', routedModel: 'gemini-helium' }), false);
   assert.equal(detectRouteMismatch({ selectedModel: 'Orchestrator (Neon)', routedModel: 'gemini-4-hydrogen' }), false);
   assert.equal(detectRouteMismatch({ selectedModel: 'Orchestrator (Helium)', routedModel: 'gemini-helium-xhigh' }), false);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini Neon-S (XHigh)', routedModel: 'gemini-4-neon-s', modelEnum: 'MODEL_PLACEHOLDER_M535', knownModelEnums: known242 }), false);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini Carbon (Ultra)', routedModel: 'gemini-4-carbon-ultra' }), false);
+
+  // Undisclosed sub-variants (-s/-b/-n/-r) and silent ultra swap MUST flag routeMismatch=true
   for (const suf of ['s', 'b', 'n', 'r']) {
-    assert.equal(detectRouteMismatch({ selectedModel: 'Gemini Neon (XHigh)', routedModel: `gemini-4-neon-${suf}`, modelEnum: 'MODEL_PLACEHOLDER_M535', knownModelEnums: known242 }), false);
+    assert.equal(detectRouteMismatch({ selectedModel: 'Gemini Neon (XHigh)', routedModel: `gemini-4-neon-${suf}`, modelEnum: 'MODEL_PLACEHOLDER_M535', knownModelEnums: known242 }), true);
   }
+  assert.equal(detectRouteMismatch({ selectedModel: 'Orchestrator (Neon)', routedModel: 'gemini-4-neon-s', knownModelEnums: known242 }), true);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Orchestrator (Neon)', routedModel: 'gemini-4-carbon-ultra', knownModelEnums: known242 }), true);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Orchestrator (Neon)', routedModel: 'gemini-4-neon-s', knownModelEnums: new Map([['1601', 'gemini-4-neon-s']]) }), false);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Orchestrator (Neon)', routedModel: 'MODEL_PLACEHOLDER_M465', knownModelEnums: known242 }), true);
+
+  // Unknown MODEL_PLACEHOLDER_M<N> (including Neon canary slots M465..468/M684..687/M721/M739 and arbitrary M999) NEVER hide behind selectedModel
+  const makeStepTraj = (chatModel) => ({
+    status: 'CASCADE_RUN_STATUS_IDLE',
+    numTotalSteps: 2,
+    trajectory: {
+      cascadeId: CID,
+      steps: [
+        { type: 'CORTEX_STEP_TYPE_USER_INPUT', status: 'CORTEX_STEP_STATUS_DONE', metadata: { createdAt: '2026-12-26T00:00:00.000Z' } },
+        { type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE', status: 'CORTEX_STEP_STATUS_DONE', metadata: { createdAt: '2026-12-26T00:00:01.000Z', completedAt: '2026-12-26T00:00:02.000Z' } },
+      ],
+      generatorMetadata: [{ stepIndices: [1], chatModel }],
+    },
+  });
+  for (const slot of ['M465', 'M466', 'M467', 'M468', 'M684', 'M685', 'M686', 'M687', 'M721', 'M739']) {
+    const res = trajectoryMetrics(makeStepTraj({
+      model: '1535',
+      selectedModel: 'Gemini Neon (XHigh)',
+      responseModelFull: `MODEL_PLACEHOLDER_${slot}`,
+      usage: { inputTokens: '500', outputTokens: '100', apiProvider: 24, responseId: `cn-${slot}` },
+    }), { knownModelEnums: known242 });
+    assert.equal(res.routeMismatch, true, `${slot} must flag routeMismatch=true`);
+    assert.equal(res.routedModel, `Gemini Neon Canary (${slot})`);
+    assert.equal(res.model, `Gemini Neon Canary (${slot})`);
+  }
+  const m999WithSel = trajectoryMetrics(makeStepTraj({
+    model: '1427',
+    selectedModel: 'Gemini Carbon (High)',
+    responseModelFull: 'MODEL_PLACEHOLDER_M999',
+    usage: { inputTokens: '500', outputTokens: '100', apiProvider: 24, responseId: 'cn-999a' },
+  }), { knownModelEnums: known242 });
+  assert.equal(m999WithSel.routeMismatch, true);
+  assert.equal(m999WithSel.routedModel, 'Gemini Carbon · M999');
+
+  const m999NoSel = trajectoryMetrics(makeStepTraj({
+    responseModelFull: 'MODEL_PLACEHOLDER_M999',
+    usage: { inputTokens: '500', outputTokens: '100', apiProvider: 24, responseId: 'cn-999b' },
+  }), { knownModelEnums: known242 });
+  assert.equal(m999NoSel.routeMismatch, true);
+  assert.equal(m999NoSel.routedModel, 'Canary (M999)');
+
+  // Explicitly requested unknown placeholder does NOT false-alarm as mismatch, while still formatting display cleanly
+  const m465Requested = trajectoryMetrics(makeStepTraj({
+    model: 'MODEL_PLACEHOLDER_M465',
+    selectedModel: 'Gemini Neon (XHigh)',
+    responseModelFull: 'MODEL_PLACEHOLDER_M465',
+    usage: { inputTokens: '500', outputTokens: '100', apiProvider: 24, responseId: 'cn-465-req' },
+  }), { knownModelEnums: known242 });
+  assert.equal(m465Requested.routeMismatch, false);
+  assert.equal(m465Requested.routedModel, 'Gemini Neon Canary (M465)');
+
+  // Silent sub-variant & 90-element RPC normalization / usage-core rollup compatibility
+  assert.equal(normalizeApiProvider(undefined, { responseModel: 'gemini-5-krypton-high' }), 'API_PROVIDER_GOOGLE_GEMINI');
+  assert.equal(normalizeApiProvider(undefined, { modelDisplayName: 'Krypton (High)' }), 'API_PROVIDER_GOOGLE_GEMINI');
+  const rollup90 = usageCore.aggregateUsageRollup([{
+    cascadeId: 'kr-1',
+    days: {
+      '2026-12-26': {
+        calls: 3, input: 300, output: 150, cacheRead: 0, cacheWrite: 0, total: 450, hours: new Array(24).fill(0),
+        models: {
+          'gemini-4-neon-s': { calls: 1, input: 100, output: 50, cacheRead: 0, cacheWrite: 0, total: 150 },
+          'gemini-4-carbon-ultra': { calls: 1, input: 100, output: 50, cacheRead: 0, cacheWrite: 0, total: 150 },
+          'gemini-5-krypton-high': { calls: 1, input: 100, output: 50, cacheRead: 0, cacheWrite: 0, total: 150 },
+        },
+      },
+    },
+  }], 'all', null, false, new Date('2026-12-26T12:00:00Z'));
+  const rIds = rollup90.models.map((m) => m.id);
+  assert.ok(rIds.includes('Gemini Neon-S'));
+  assert.ok(rIds.includes('Gemini Carbon (Ultra)'));
+  assert.ok(rIds.includes('Gemini 5 Krypton (High)'));
 
   // Ironclad true mismatches MUST still flag true
   assert.equal(detectRouteMismatch({ selectedModel: 'Gemini Neon (XHigh)', routedModel: 'gemini-3.8-flash' }), true);

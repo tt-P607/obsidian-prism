@@ -338,7 +338,7 @@ test('1) CSS bucket classifier: 0 mixed-rule misrouting, step-plan/overview rim-
   // Regression guard: step-plan & overview-shell rim canvas MUST stay in core with position:absolute!important
   const coreRules = cssPack.splitTopLevelCssRules(buckets.core);
   const rimPosRule = coreRules.find(
-    (r) => r.includes('[data-ag-cs-prism-mirror="1"]>.ag-cs-prism-rim-cv') && r.includes('[data-testid="step-plan"]>.ag-cs-prism-rim-cv')
+    (r) => r.includes('>.ag-cs-prism-rim-cv') && r.includes('[data-testid="step-plan"]') && r.includes('[data-ag-cs-prism-mirror="1"]')
   );
   assert.ok(rimPosRule && rimPosRule.includes('position:absolute!important'), 'step-plan & overview-shell .ag-cs-prism-rim-cv position:absolute!important must stay in core');
 

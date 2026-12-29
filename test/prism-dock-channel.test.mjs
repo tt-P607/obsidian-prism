@@ -1384,8 +1384,8 @@ test('10. Ch20 v3 11-locale dictionary parity, normalizeDockLocale/nLang vi & pt
   const { normalizeDockLocale, createPrismDockChannelBuilders } = require(BUILDER_FILE);
   const { resolveChannelLocaleSig } = require(path.join(ROOT, 'src', 'channels', 'channel-spec.cjs'));
 
-  const CANONICAL_11 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-  const NON_CJK_11 = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+  const CANONICAL_11 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
+  const NON_CJK_11 = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']);
 
   const cjkV3Path = path.join(VENDOR_DOCK_DIR, 'dock-i18n-v3-cjk.js');
   const latinV3Path = path.join(VENDOR_DOCK_DIR, 'dock-i18n-v3-latin.js');
@@ -1400,7 +1400,7 @@ test('10. Ch20 v3 11-locale dictionary parity, normalizeDockLocale/nLang vi & pt
   vm.runInContext(latinV3Src, v3Ctx, { filename: latinV3Path });
   const v3Packs = v3Box.__agPrismDockI18n?.packs || {};
   const v3Keys = Object.keys(v3Packs.en || {}).sort();
-  assert.equal(v3Keys.length, 71, 'v3 packs must expose 71 keys');
+  assert.equal(v3Keys.length, 83, 'v3 packs must expose 83 keys');
   assert.ok(v3Keys.includes('sysHostLocNativeYield'), 'v3 packs must include sysHostLocNativeYield');
   for (const borealisKey of ['appThemeBorealis', 'appBorealisHomePreset', 'ao.borealisTerracotta', 'ao.borealisPorcelain', 'ao.borealisLilacMint', 'ao.borealisDeepNight', 'tabThemes', 'themesExtHint', 'wpUnsupportedTitle', 'wpUnsupportedDesc', 'wpUnsupportedCta', 'masUnsupportedTitle', 'masUnsupportedDesc', 'modThemeUnsupported']) {
     assert.ok(v3Keys.includes(borealisKey), `v3 packs missing Borealis key: ${borealisKey}`);

@@ -16,6 +16,7 @@ import {
   markHeavyTrajectory,
 } from './telemetry-scope.mjs';
 import { getUsageDiskCacheScope, putUsageDiskCache } from './telemetry-cache.mjs';
+import { reconcileLocalTranscriptUsage } from './telemetry-transcript-reconcile.mjs';
 import {
   hasAnyLocalConversationFile,
   getDiscoveredSubagents,
@@ -271,6 +272,62 @@ export async function fetchUsageRollupBatch(tel, rawItems, opts = {}) {
   const routeState = { owner: tel, preferredEntry: entry, scopeKey };
 
   return RPC_ROUTE_STORAGE.run(routeState, async () => {
+    // Issue #548: when telemetryModule === 'off', allow read-only local disk cache & transcript.jsonl history with zero remote/quota RPC.
+    if (opts?.localHistoryOnly === true) {
+      const isRemoteEntry = Boolean(entry?.remoteAuthority && /^(?:ssh|remote|wsl|dev-container):/i.test(String(entry.remoteAuthority)));
+      if (scopeKey !== 'local' || isRemoteEntry) {
+        return { ok: true, disabled: true, scopeKey, records: [], summaries: [] };
+      }
+      const diskCache = getUsageDiskCacheScope(tel, 'local', false);
+      if (action === 'list-summaries') {
+        const localList = [];
+        const localById = new Map();
+        await enrichLocalDiskSummaries(tel, 'local', null, localList, localById, getUsageDiskCacheScope);
+        await reconcileLocalTranscriptUsage(tel, diskCache, { putUsageDiskCache, sanitizeUsageRecord, usageCore }).catch(() => {});
+        const cachedRecords = [];
+        const presentIds = new Set();
+        for (const s of localList) {
+          const sid = String(s?.id || '').trim();
+          if (!sid) continue;
+          const lowerId = sid.toLowerCase();
+          presentIds.add(lowerId);
+          const hit = diskCache.get(lowerId);
+          if (hit?.record?.days && !(s.isFork && !hit.forkSliced)) {
+            const clean = sanitizeUsageRecord(sid, hit.record);
+            cachedRecords.push({ id: sid, mode: 'full', record: hit.forkSliced && !clean.forkSliced ? { ...clean, forkSliced: 1 } : clean });
+          }
+        }
+        for (const [key, hit] of diskCache.entries()) {
+          if (presentIds.has(key) || !hit?.record?.days || !hasRealUsageRecord(hit.record)) continue;
+          const cleanArchived = sanitizeUsageRecord(hit.record.cascadeId || key, hit.record);
+          cachedRecords.push({ id: cleanArchived.cascadeId || key, mode: 'full', archived: true, record: cleanArchived });
+        }
+        return { ok: true, scopeKey: 'local', records: cachedRecords, summaries: localList, incomplete: true, localHistoryOnly: true };
+      }
+      const list = Array.isArray(rawItems) ? rawItems.slice(0, 16) : [];
+      const records = [];
+      for (const item of list) {
+        const id = String(item?.id || '');
+        if (!GUID_RE.test(id)) continue;
+        const lowId = id.toLowerCase();
+        const isForkConv = Boolean(isEphemeralFork(item));
+        const hit = diskCache.get(lowId);
+        if (hit?.record?.days && hasRealUsageRecord(hit.record) && !(isForkConv && !hit.forkSliced)) {
+          const clean = sanitizeUsageRecord(id, hit.record);
+          records.push({ id, mode: 'full', record: hit.forkSliced && !clean.forkSliced ? { ...clean, forkSliced: 1 } : clean });
+          continue;
+        }
+        const txRec = await resolveLocalTranscriptRollupRecord({
+          tel, id, stepCount: Math.max(0, Number(item?.stepCount || 0)),
+          lastModifiedSec: Math.max(0, Number(item?.lastModifiedSec || 0)),
+          isForkConv, allowForkTranscript: isForkConv, effSubagent: Boolean(item?.subagent),
+          effParentId: String(item?.parentId || ''), scopeKey: 'local',
+          allowDiskCache: true, writeMeta: isForkConv ? { forkSliced: 1 } : null, putUsageDiskCache,
+        }, false).catch(() => null);
+        if (txRec) records.push(txRec);
+      }
+      return { ok: true, scopeKey: 'local', records, localHistoryOnly: true };
+    }
     const hasEntrySession = Boolean(entry && entry.session && !entry.session.closed);
     const entryScopeVerified = Boolean(entry && entry._usageScopeVerified === true);
     let client =
@@ -295,6 +352,9 @@ export async function fetchUsageRollupBatch(tel, rawItems, opts = {}) {
 
     if (action === 'list-summaries') {
       if (backendPack.failed) return { ok: false, scopeKey, records: [], summaries: [] };
+      if (scopeKey === 'local' && allowDiskCache) {
+        await reconcileLocalTranscriptUsage(tel, diskCache, { putUsageDiskCache, sanitizeUsageRecord, usageCore }).catch(() => {});
+      }
       const cachedRecords = [];
       const presentIds = new Set();
       for (const s of backendPack.list) {

@@ -251,6 +251,7 @@ test('normalizeLanguage, LANG_OPTIONS, and UI_TABLE support all 11 required lang
       ['tr', 'Türkçe'],
       ['vi', 'Tiếng Việt'],
       ['pt-BR', 'Português (Brasil)'],
+      ['ru', 'Русский'],
     ]
   );
 
@@ -847,12 +848,12 @@ test('PR #50 & PR #41/#49: DEFAULT_CONFIG & config.example.json default to auto,
 
 test('i18n-ext-beta4 11-locale periodic picker copy removes low-power wording and labels 3D as high-load (0 CJK in non-CJK, 0 yue)', () => {
   const i18nExt = require('../src/runtime/i18n-ext-beta4.js');
-  const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-  const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+  const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
+  const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']);
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   const LOW_POWER_RE = /低功耗|low[\s-]?power|省電力|저전력|bajo\s+consumo|basse\s+conso|sparsam|düşük\s+güç/i;
 
-  assert.deepEqual([...i18nExt.LOCALES], CANONICAL_9, 'i18n-ext-beta4 must declare exact 11 canonical locales (0 yue)');
+  assert.deepEqual([...i18nExt.LOCALES], CANONICAL_9, 'i18n-ext-beta4 must declare exact 12 canonical locales (0 yue)');
   assert.equal(i18nExt.LOCALES.includes('yue'), false, 'i18n-ext-beta4 must not include standalone yue');
 
   for (const loc of CANONICAL_9) {

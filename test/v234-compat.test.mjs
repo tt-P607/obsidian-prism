@@ -2762,3 +2762,230 @@ test('v2.39.0 Fix 2 compat: GetUserStatus passive Redux modelQuotaApi.queries re
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('effort-slider localizes labels to official Antigravity native zh-CN (无/极低/低/中/高/极高/极致/最大) and all 12 locales incl. ru & ultra without CJK leaks', () => {
+  const mkAttrs = () => new Map();
+  const mkNode = (type, tag = '', text = '') => {
+    const attrs = mkAttrs();
+    const classes = new Set();
+    const listeners = new Map();
+    const node = {
+      nodeType: type,
+      tagName: tag ? tag.toUpperCase() : '',
+      parentNode: null,
+      childNodes: [],
+      _nodeValue: text,
+      style: { setProperty() {}, removeProperty() {}, getPropertyValue() { return ''; }, color: '', opacity: '', fontWeight: '' },
+      classList: {
+        add: (...cs) => cs.forEach((c) => c && classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        toggle: (c, f) => { const on = f === undefined ? !classes.has(c) : Boolean(f); if (on) classes.add(c); else classes.delete(c); return on; },
+        contains: (c) => classes.has(c),
+      },
+      get parentElement() { return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null; },
+      get children() { return this.childNodes.filter((c) => c.nodeType === 1); },
+      get firstChild() { return this.childNodes[0] || null; },
+      get firstElementChild() { return this.children[0] || null; },
+      get nextSibling() { const i = this.parentNode ? this.parentNode.childNodes.indexOf(this) : -1; return i >= 0 ? this.parentNode.childNodes[i + 1] || null : null; },
+      get nextElementSibling() { let c = this.nextSibling; while (c && c.nodeType !== 1) c = c.nextSibling; return c || null; },
+      get isConnected() { let c = this; while (c) { if (c === doc.documentElement) return true; c = c.parentNode; } return false; },
+      get className() { return [...classes].join(' '); },
+      set className(v) { classes.clear(); String(v || '').split(/\s+/).filter(Boolean).forEach((c) => classes.add(c)); },
+      get id() { return this.getAttribute('id') || ''; },
+      set id(v) { this.setAttribute('id', v); },
+      get nodeValue() { return this.nodeType === 3 ? this._nodeValue : null; },
+      set nodeValue(v) { if (this.nodeType === 3) this._nodeValue = String(v ?? ''); },
+      get textContent() { return this.nodeType === 3 ? this._nodeValue : this.childNodes.map((c) => c.textContent).join(''); },
+      set textContent(v) { if (this.nodeType === 3) { this._nodeValue = String(v ?? ''); return; } this.childNodes = []; const s = String(v ?? ''); if (s) this.appendChild(doc.createTextNode(s)); },
+      setAttribute(k, v) { attrs.set(k, String(v)); if (k === 'class') this.className = v; },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      hasAttribute(k) { return attrs.has(k); },
+      removeAttribute(k) { attrs.delete(k); },
+      appendChild(c) { if (c.parentNode) c.parentNode.removeChild(c); c.parentNode = this; c.ownerDocument = doc; this.childNodes.push(c); return c; },
+      insertBefore(c, ref) { if (!ref) return this.appendChild(c); if (c.parentNode) c.parentNode.removeChild(c); c.parentNode = this; c.ownerDocument = doc; const i = this.childNodes.indexOf(ref); if (i < 0) this.childNodes.push(c); else this.childNodes.splice(i, 0, c); return c; },
+      removeChild(c) { const i = this.childNodes.indexOf(c); if (i >= 0) { this.childNodes.splice(i, 1); c.parentNode = null; } return c; },
+      remove() { if (this.parentNode) this.parentNode.removeChild(this); },
+      contains(o) { let c = o; while (c) { if (c === this) return true; c = c.parentNode; } return false; },
+      matches(sel) { return String(sel || '').split(',').some((s) => matchSel(this, s.trim())); },
+      closest(sel) { let c = this; while (c && c.nodeType === 1) { if (c.matches(sel)) return c; c = c.parentElement; } return null; },
+      querySelectorAll(sel) { const out = []; const w = (n) => { for (const c of n.children) { if (c.matches(sel)) out.push(c); w(c); } }; w(this); return out; },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+      addEventListener(t, fn) { if (!listeners.has(t)) listeners.set(t, []); listeners.get(t).push(fn); },
+      removeEventListener(t, fn) { const a = listeners.get(t); if (a) { const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); } },
+      dispatchEvent(ev) { ev.target = ev.target || this; ev.preventDefault = ev.preventDefault || (() => {}); ev.stopPropagation = ev.stopPropagation || (() => {}); for (const fn of (listeners.get(ev.type) || []).slice()) fn.call(this, ev); return true; },
+      getBoundingClientRect() { return { left: 0, top: 0, width: 280, height: 28, right: 280, bottom: 28 }; },
+      getContext() { return { clearRect() {}, fillRect() {}, save() {}, restore() {}, createLinearGradient() { return { addColorStop() {} }; } }; },
+    };
+    return node;
+  };
+  const matchSel = (el, s) => {
+    if (!s || el.nodeType !== 1) return false;
+    if (s.includes(' ')) {
+      const parts = s.split(/\s+/);
+      if (!matchSel(el, parts[parts.length - 1])) return false;
+      let cur = el.parentElement;
+      for (let i = parts.length - 2; i >= 0; i--) { let ok = false; while (cur) { if (matchSel(cur, parts[i])) { ok = true; cur = cur.parentElement; break; } cur = cur.parentElement; } if (!ok) return false; }
+      return true;
+    }
+    let rem = s;
+    const tm = /^[a-zA-Z0-9-]+/.exec(rem);
+    if (tm) { if (el.tagName !== tm[0].toUpperCase()) return false; rem = rem.slice(tm[0].length); }
+    while (rem) {
+      if (rem[0] === '.') { const m = /^\.([a-zA-Z0-9_-]+)/.exec(rem); if (!m || !el.classList.contains(m[1])) return false; rem = rem.slice(m[0].length); }
+      else if (rem[0] === '#') { const m = /^#([a-zA-Z0-9_-]+)/.exec(rem); if (!m || el.id !== m[1]) return false; rem = rem.slice(m[0].length); }
+      else if (rem[0] === '[') { const m = /^\[([a-zA-Z0-9_-]+)(?:(\^=|=)["']?([^\]"']*)["']?)?\]/.exec(rem); if (!m) return false; const v = el.getAttribute(m[1]); if (!m[2]) { if (v === null) return false; } else if (m[2] === '=') { if (v !== m[3]) return false; } else if (m[2] === '^=') { if (!v || !v.startsWith(m[3])) return false; } rem = rem.slice(m[0].length); }
+      else return false;
+    }
+    return true;
+  };
+  const doc = {
+    nodeType: 9,
+    readyState: 'complete',
+    hidden: false,
+    createElement: (t) => mkNode(1, t),
+    createTextNode: (v) => mkNode(3, '', String(v ?? '')),
+    getElementById: (id) => doc.documentElement.querySelector(`#${id}`),
+    querySelector: (s) => doc.documentElement.querySelector(s),
+    querySelectorAll: (s) => doc.documentElement.querySelectorAll(s),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  doc.documentElement = doc.createElement('html');
+  doc.head = doc.createElement('head');
+  doc.body = doc.createElement('body');
+  doc.documentElement.appendChild(doc.head);
+  doc.documentElement.appendChild(doc.body);
+  const store = new Map();
+  const win = {
+    document: doc,
+    innerWidth: 1200,
+    innerHeight: 800,
+    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  doc.defaultView = win;
+
+  doc.documentElement.setAttribute('data-ag-cs-lang', 'zh-CN');
+  doc.documentElement.setAttribute('data-ag-native-i18n', 'zh-CN');
+
+  const hOff = { label: 'Gemini Helium (Off)', value: 1555 };
+  const hMin = { label: 'Gemini Helium (Minimal)', value: 1554 };
+  const hLow = { label: 'Gemini Helium (Low)', value: 1558 };
+  const hMed = { label: 'Gemini Helium (Medium)', value: 1557 };
+  const hHigh = { label: 'Gemini Helium (High)', value: 1556 };
+  const hXHigh = { label: 'Gemini Helium (XHigh)', value: 1559 };
+  const hUltra = { label: 'Gemini Helium (Ultra)', value: 1561 };
+  const hMax = { label: 'Gemini Helium (Max)', value: 1560 };
+  const all = [hOff, hMin, hLow, hMed, hHigh, hXHigh, hUltra, hMax];
+  let selected = hHigh;
+  const ctx = {
+    selectedModel: selected,
+    modelOptions: all,
+    effortIndex: new Map([
+      ['Gemini Helium', new Map([
+        ['off', hOff], ['minimal', hMin], ['low', hLow], ['medium', hMed], ['high', hHigh], ['xhigh', hXHigh], ['ultra', hUltra], ['max', hMax],
+      ])],
+    ]),
+    setModelConfigByLabelForConversation(lbl) {
+      const hit = all.find((o) => o.label === lbl);
+      if (hit) { selected = hit; ctx.selectedModel = hit; }
+    },
+  };
+
+  // Verify resolveModelEffortProfile across all 12 canonical locales (including ru & ultra)
+  const expectZhCn = ['无', '极低', '低', '中', '高', '极高', '极致', '最大'];
+  const profZh = effortSlider.resolveModelEffortProfile(ctx, hHigh, null, null, doc, win);
+  assert.deepEqual(profZh.levels.map((l) => l.label), expectZhCn);
+  assert.equal(profZh.currentLabel, '高');
+
+  doc.documentElement.setAttribute('data-ag-cs-lang', 'zh-TW');
+  const profTw = effortSlider.resolveModelEffortProfile(ctx, hXHigh, null, null, doc, win);
+  assert.deepEqual(profTw.levels.map((l) => l.label), ['無', '極低', '低', '中', '高', '極高', '極致', '最大']);
+  assert.equal(profTw.currentLabel, '極高');
+
+  doc.documentElement.setAttribute('data-ag-cs-lang', 'ru');
+  const profRu = effortSlider.resolveModelEffortProfile(ctx, hUltra, null, null, doc, win);
+  assert.deepEqual(profRu.levels.map((l) => l.label), ['Выкл.', 'Мин.', 'Низк.', 'Сред.', 'Выс.', 'Экстра', 'Ультра', 'Макс.']);
+  assert.equal(profRu.currentLabel, 'Ультра');
+  assert.equal(effortSlider.valueColorFor('Выкл.', 0, 8, false, true, false, 'follow'), '', 'Russian Выкл. must be recognized as Off level');
+
+  const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+  for (const loc of ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']) {
+    doc.documentElement.setAttribute('data-ag-cs-lang', loc);
+    const pr = effortSlider.resolveModelEffortProfile(ctx, hXHigh, null, null, doc, win);
+    assert.equal(pr.levels.length, 8);
+    for (const lv of pr.levels) {
+      assert.equal(cjkRe.test(lv.label), false, `CJK leak in effort label for ${loc}: ${lv.label}`);
+    }
+  }
+
+  // Fallback to data-ag-native-i18n when data-ag-cs-lang is absent
+  doc.documentElement.removeAttribute('data-ag-cs-lang');
+  doc.documentElement.setAttribute('data-ag-native-i18n', 'zh-CN');
+  assert.equal(effortSlider.resolveModelEffortProfile(ctx, hXHigh, null, null, doc, win).currentLabel, '极高');
+
+  // End-to-end slider mount + commit 高 -> 极高 -> 极致 keeps row, trigger, and slider value in official zh-CN
+  doc.documentElement.setAttribute('data-ag-cs-lang', 'zh-CN');
+  const trig = doc.createElement('button');
+  trig.setAttribute('data-testid', 'model-selector-trigger');
+  const outerSpan = doc.createElement('span');
+  outerSpan.className = 'min-w-0';
+  outerSpan.appendChild(doc.createTextNode('Gemini Helium'));
+  const trigEff = doc.createElement('span');
+  trigEff.className = 'opacity-70';
+  trigEff.textContent = ' 高';
+  outerSpan.appendChild(trigEff);
+  trig.appendChild(outerSpan);
+  const providerFiber = { memoizedProps: { value: ctx }, return: null };
+  trig.__reactFiber$natloc = { memoizedProps: ctx, return: providerFiber };
+  doc.body.appendChild(trig);
+
+  const panel = doc.createElement('div');
+  panel.setAttribute('data-testid', 'model-selector-panel');
+  const listWrap = doc.createElement('div');
+  const row = doc.createElement('div');
+  row.setAttribute('role', 'menuitem');
+  const grp = doc.createElement('span');
+  grp.setAttribute('data-testid', 'model-selector-effort-group');
+  grp.setAttribute('data-model-base', 'Gemini Helium');
+  grp.textContent = 'Gemini Helium';
+  const sib = doc.createElement('span');
+  sib.textContent = '高';
+  row.appendChild(grp);
+  row.appendChild(sib);
+  listWrap.appendChild(row);
+  panel.appendChild(listWrap);
+  panel.__reactFiber$natloc = { memoizedProps: ctx, return: providerFiber };
+  doc.body.appendChild(panel);
+
+  const inst = effortSlider.installAntigravityObserver({ document: doc, window: win });
+  try {
+    const valEl = panel.querySelector('.ces-ag-effort-value');
+    const sliderRoot = panel.querySelector('.ces-root');
+    assert.ok(valEl && sliderRoot);
+    assert.equal(valEl.textContent, '高');
+    assert.equal(sib.textContent, '高');
+    assert.equal(trigEff.textContent.trim(), '高');
+
+    // Step High -> XHigh via keyboard: must show 极高 everywhere, never English Extra High
+    sliderRoot.dispatchEvent({ type: 'keydown', key: 'ArrowRight' });
+    assert.equal(selected, hXHigh);
+    assert.equal(valEl.textContent, '极高');
+    assert.equal(sib.textContent, '极高');
+    assert.equal(trigEff.textContent.trim(), '极高');
+
+    // Switching root locale zh-CN -> ru -> en refreshes valEl immediately without animation glitches
+    doc.documentElement.setAttribute('data-ag-cs-lang', 'ru');
+    doc.documentElement.setAttribute('data-ag-native-i18n', 'ru');
+    inst.rescan();
+    assert.equal(valEl.textContent, 'Экстра');
+
+    doc.documentElement.setAttribute('data-ag-cs-lang', 'en');
+    doc.documentElement.setAttribute('data-ag-native-i18n', 'en');
+    inst.rescan();
+    assert.equal(valEl.textContent, 'Extra High');
+  } finally {
+    inst.stop();
+  }
+});

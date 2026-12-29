@@ -553,7 +553,7 @@ test('MO convergence into dom-bus & offscreen skipping across host-i18n, omni-cl
   assert.ok(omniSrc.includes("bus.subscribe('omni-root-attr'") && omniSrc.includes("bus.subscribe('omni-dom'"), 'omni-client MOs must converge into dom-bus');
 
   const fbSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'pulse-dashboard', 'inline-fallback.js'), 'utf8');
-  assert.ok(fbSrc.includes("subMo('pulse-blur'") && fbSrc.includes("subMo('pulse-seat'") && fbSrc.includes('borderBoxSize'), 'inline-fallback MOs & RO must converge into dom-bus + borderBoxSize');
+  assert.ok(fbSrc.includes("pulse-blur") && fbSrc.includes("pulse-seat") && fbSrc.includes('borderBoxSize'), 'inline-fallback MOs & RO must converge into dom-bus + borderBoxSize');
 
   const sugSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'prompt-suggester', 'suggester-client.js'), 'utf8');
   assert.ok(sugSrc.includes("domBus.subscribe('suggester-dom'"), 'suggester-client MO must converge into dom-bus');
@@ -562,7 +562,7 @@ test('MO convergence into dom-bus & offscreen skipping across host-i18n, omni-cl
   assert.ok(thSrc.includes('getDomBus()?.isSkipped?.(el)') && thSrc.includes("bus.scheduleTask('conv:thought-scan'"), 'thought-client must integrate domBus.isSkipped and background scheduleTask');
 
   const scSrc = fs.readFileSync(path.join(ROOT, 'stream-choreography.js'), 'utf8');
-  assert.ok(scSrc.includes('bus?.isSkipped?.(hdr)') && scSrc.includes('getBus()?.isSkipped?.(baseEl)') && scSrc.includes("bus.measure('sc:caustics-r'"), 'stream-choreography must integrate domBus.isSkipped and measure/mutate');
+  assert.ok(scSrc.includes('isSk = (e) => !!getBus()?.isSkipped?.(e)') && scSrc.includes("runBusMM('sc:caustics-r'"), 'stream-choreography must integrate domBus.isSkipped and measure/mutate');
 
   const rimSrc = fs.readFileSync(path.join(ROOT, 'prism-rim-canvas.js'), 'utf8');
   assert.ok(rimSrc.includes('bus.observeVisibility(p') && rimSrc.includes('bus.observeSize(box') && rimSrc.includes("bus.measure('rim:rects'"), 'prism-rim-canvas must integrate observeVisibility, observeSize and measure');
@@ -651,6 +651,7 @@ test('V8 hot-path equivalence: thought-client single-pass TOOL_PROTECT_RE matche
     cjk: (str.match(/[\u4e00-\u9fa5]/g) || []).length,
     kana: (str.match(/[\u3040-\u30ff]/g) || []).length,
     han: (str.match(/[\uac00-\ud7af]/g) || []).length,
+    cyr: (str.match(/[\u0400-\u04ff]/g) || []).length,
   });
   for (const s of [
     '',

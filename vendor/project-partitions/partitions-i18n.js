@@ -1,7 +1,6 @@
-// Obsidian Prism - Project Partitions 11-locale i18n dictionary
-(function (root) {
+// Obsidian Prism - Project Partitions 12-locale i18n dictionary
+(function (G) {
   'use strict';
-  const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
   if (!G) return;
 
   const I18N_KEYS = 'partition|newPartition|renamePartition|deletePartition|moveUp|moveDown|removeFromPartition|noPartitions|emptyProjects|emptyConvs|copyProjectName|projectSettings|revealInExplorer|deleteProject|newConvInProject|projectOptions|partitionOptions|showMore|showLess|inputPlaceholder|confirm|cancel|copied|movedTo|removedToast|createdToast|renamedToast|deletedToast|duplicateName|emptyName|untitled|now|pinConv|unpinConv|markUnread|markRead|renameConv|archiveConv|copyTitle|copyId|splitRight|splitDown|stopConv|deleteConv|delConvTitle|delConvMsg|archivedToast|undo|copiedTitle|copiedId|splitErr|actionFailed|moreOptions'.split('|');
@@ -17,16 +16,88 @@
     tr: 'Bölüm|Yeni Bölüm|Bölümü Yeniden Adlandır|Bölümü Sil|Yukarı Taşı|Aşağı Taşı|Bölümden Çıkar|Henüz bölüm yok|Proje yok|Sohbet yok|Proje Adını Kopyala|Proje Ayarları|Dosya Gezgininde Göster|Projeyi Sil|Projede Yeni Sohbet|Proje seçenekleri|Bölüm seçenekleri|Daha fazla göster|Daha az göster|Bölüm adı|Onayla|İptal|Proje adı kopyalandı|"{0}" bölümüne taşındı|Projects listesine geri taşındı|"{0}" bölümü oluşturuldu|"{0}" olarak yeniden adlandırıldı|Bölüm silindi; projeler Projects listesine döndü|Bu bölüm adı zaten var|Bölüm adı boş olamaz|Adsız|şimdi|Sabitle|Kaldır|Okunmadı|Okundu|Adlandır|Arşivle|Başlığı kopyala|Kimliği kopyala|Sağa böl|Aşağı böl|Durdur|Sil|Sohbeti sil|"{0}" silinsin mi?|"{0}" arşivlendi|Geri Al|Başlık kopyalandı|Kimlik kopyalandı|Önce sohbeti açın|Başarısız|Diğer seçenekler',
     vi: 'Phân vùng|Phân vùng mới|Đổi tên phân vùng|Xóa phân vùng|Chuyển lên|Chuyển xuống|Bỏ khỏi phân vùng|Chưa có phân vùng|Chưa có dự án|Chưa có hội thoại|Chép tên dự án|Cài đặt dự án|Mở trong File Explorer|Xóa dự án|Hội thoại mới trong dự án|Tùy chọn dự án|Tùy chọn phân vùng|Hiện thêm|Thu gọn|Tên phân vùng|Xác nhận|Hủy|Đã chép tên dự án|Đã chuyển vào "{0}"|Đã trả về Projects|Đã tạo phân vùng "{0}"|Đã đổi tên thành "{0}"|Đã xóa phân vùng; dự án trả về Projects|Tên phân vùng đã tồn tại|Tên phân vùng không được trống|Chưa đặt tên|vừa xong|Ghim|Bỏ ghim|Đánh dấu chưa đọc|Đánh dấu đã đọc|Đổi tên|Lưu trữ|Chép tiêu đề|Chép ID|Chia sang phải|Chia xuống dưới|Dừng|Xóa|Xóa hội thoại|Xóa vĩnh viễn "{0}"?|Đã lưu trữ "{0}"|Hoàn tác|Đã chép tiêu đề|Đã chép ID|Mở hội thoại trước khi chia|Thao tác thất bại|Tùy chọn khác',
     'pt-BR': 'Partição|Nova Partição|Renomear Partição|Excluir Partição|Mover para Cima|Mover para Baixo|Remover da Partição|Nenhuma partição ainda|Sem projetos|Sem conversas|Copiar Nome do Projeto|Configurações do Projeto|Mostrar no Explorador|Excluir Projeto|Nova Conversa no Projeto|Opções do projeto|Opções da partição|Mostrar mais|Mostrar menos|Nome da partição|Confirmar|Cancelar|Nome do projeto copiado|Movido para "{0}"|Movido de volta para Projects|Partição "{0}" criada|Renomeado para "{0}"|Partição excluída; projetos retornaram para Projects|Este nome de partição já existe|O nome da partição não pode ficar vazio|Sem título|agora|Fixar|Desafixar|Não lida|Lida|Renomear|Arquivar|Copiar título|Copiar ID|Dividir à direita|Dividir abaixo|Parar|Excluir|Excluir conversa|Excluir "{0}"?|"{0}" arquivada|Desfazer|Título copiado|ID copiado|Abra a conversa primeiro|Falhou|Mais opções',
+    ru: 'Раздел|Новый раздел|Переименовать раздел|Удалить раздел|Переместить вверх|Переместить вниз|Убрать из раздела|Разделов пока нет|Нет проектов|Нет чатов|Копировать имя|Настройки проекта|Показать в проводнике|Удалить проект|Новый чат в проекте|Опции проекта|Опции раздела|Показать ещё|Свернуть|Имя раздела|Подтвердить|Отмена|Имя скопировано|Перемещено в «{0}»|Возвращено в Projects|Создан раздел «{0}»|Переименовано в «{0}»|Раздел удалён; проекты в Projects|Раздел уже существует|Имя не может быть пустым|Без названия|сейчас|Закрепить|Открепить|Не прочитано|Прочитано|Переименовать|В архив|Копировать заголовок|Копировать ID|Разделить вправо|Разделить вниз|Остановить|Удалить|Удалить чат|Удалить «{0}» навсегда?|В архиве: «{0}»|Отменить|Заголовок скопирован|ID скопирован|Сначала откройте чат|Ошибка|Ещё',
   };
-  const I18N = {};
-  for (const [k, raw] of Object.entries(I18N_PACKS)) {
-    const arr = raw.split('|');
-    const obj = {};
-    for (let i = 0; i < I18N_KEYS.length; i++) obj[I18N_KEYS[i]] = arr[i] || '';
-    I18N[k] = obj;
+  const packDict = (keys, packs, frz) => {
+    const out = {};
+    for (const [k, raw] of Object.entries(packs)) {
+      const arr = raw.split('|'), obj = {};
+      for (let i = 0; i < keys.length; i++) obj[keys[i]] = arr[i] || '';
+      out[k] = frz ? Object.freeze(obj) : obj;
+    }
+    return frz ? Object.freeze(out) : out;
+  };
+  const I18N = packDict(I18N_KEYS, I18N_PACKS);
+
+  const DND_I18N = packDict('expandAll|collapseAll|addProj|dropOut|autoAssigned|draggingPart|draggingProj'.split('|'), {
+    'zh-CN': '展开分区内全部项目|收起分区内全部项目|在此分区新建项目|拖出分区（归入未分组）|新项目已自动归入「{name}」|调整分区排序|拖动项目',
+    'zh-TW': '展開分區內全部專案|收合分區內全部專案|在此分區新增專案|拖出分區（歸入未分組）|新專案已自動歸入「{name}」|調整分區排序|拖曳專案',
+    en: 'Expand all projects in partition|Collapse all projects in partition|New project in this partition|Remove from partition|New project auto-assigned to "{name}"|Reorder partition|Move project',
+    ja: 'パーティション内をすべて展開|パーティション内をすべて折りたたむ|このパーティションに新規プロジェクト|パーティションから外す|新規プロジェクトを「{name}」へ自動分類しました|パーティション並べ替え|プロジェクトを移動',
+    ko: '파티션 내 모든 프로젝트 펼치기|파티션 내 모든 프로젝트 접기|이 파티션에 새 프로젝트 추가|파티션에서 빼기|새 프로젝트가 "{name}"에 자동 분류되었습니다|파티션 순서 변경|프로젝트 이동',
+    es: 'Expandir todos los proyectos|Contraer todos los proyectos|Nuevo proyecto en esta particion|Sacar de la particion|Proyecto nuevo asignado a "{name}"|Reordenar particion|Mover proyecto',
+    fr: 'Tout deplier dans la partition|Tout replier dans la partition|Nouveau projet dans cette partition|Retirer de la partition|Nouveau projet classe dans "{name}"|Reordonner la partition|Deplacer le projet',
+    de: 'Alle Projekte aufklappen|Alle Projekte einklappen|Neues Projekt in dieser Partition|Aus Partition entfernen|Neues Projekt zu "{name}" zugeordnet|Partition sortieren|Projekt verschieben',
+    tr: 'Bolumdeki tum projeleri ac|Bolumdeki tum projeleri kapat|Bu bolumde yeni proje|Bolumden cikar|Yeni proje "{name}" bolumune atandi|Bolum sirasini degistir|Projeyi tasi',
+    vi: 'Mo rong tat ca du an|Thu gon tat ca du an|Du an moi trong phan vung nay|Bo khoi phan vung|Du an moi da tu gan vao "{name}"|Sap xep phan vung|Di chuyen du an',
+    'pt-BR': 'Expandir todos os projetos|Recolher todos os projetos|Novo projeto nesta particao|Remover da particao|Novo projeto atribuido a "{name}"|Reordenar particao|Mover projeto',
+    ru: 'Развернуть все проекты|Свернуть все проекты|Новый проект в разделе|Убрать из раздела|Новый проект добавлен в «{name}»|Порядок разделов|Перенос проекта',
+  }, 1);
+
+  function resolveLang(raw, win) {
+    let s = String(raw || '').trim().toLowerCase().replace(/_/g, '-');
+    if (!s || s === 'auto') s = String(win?.navigator?.language || 'en').toLowerCase().replace(/_/g, '-');
+    if (/^zh-(?:tw|hk|mo|hant)/.test(s)) return 'zh-TW';
+    if (/^(?:zh|yue(?:-|$))|cantonese/.test(s)) return 'zh-CN';
+    if (/^(?:tr|turkish|türkçe|turkce)$|^tr-/.test(s)) return 'tr';
+    if (/^(?:vi|vietnamese|tiếng việt|tieng viet)$|^vi-/.test(s)) return 'vi';
+    if (/^(?:pt(?:-|$)|portuguese|portugu[eê]s)/.test(s)) return 'pt-BR';
+    if (/^(?:ru|russian|русск)/.test(s)) return 'ru';
+    const m = s.match(/^(ja|ko|es|fr|de|tr|vi|ru)\b/);
+    return m ? m[1] : 'en';
   }
+  Object.defineProperties(I18N, { DND_I18N: { value: DND_I18N }, resolveLang: { value: resolveLang } });
+
+  const F0 = 'M3 7.5A2 2 0 0 1 5 5.5H9.6L11.4 7.5H19A2 2 0 0 1 21 9.5V17A2 2 0 0 1 19 19H5A2 2 0 0 1 3 17Z';
+  const F1 = 'M3 7.5A2 2 0 0 1 5 5.5H9.4L11.2 7.5H18.5A1.5 1.5 0 0 1 20 9V10.5H5.5L3 17.5Z';
+  const F2 = 'M5.5 10.5H21L18.8 18A1.5 1.5 0 0 1 17.4 19H4.2A1.2 1.2 0 0 1 3.1 17.4Z';
+  const ICON_PATHS = {
+    partition: ['M3 6.5A1.5 1.5 0 0 1 4.5 5H10l1.6 1.8H19.5A1.5 1.5 0 0 1 21 8.3V17.5A1.5 1.5 0 0 1 19.5 19H4.5A1.5 1.5 0 0 1 3 17.5Z', 'M3 10.5H21'],
+    partitionAdd: ['M3 6.5A1.5 1.5 0 0 1 4.5 5H10l1.6 1.8H19.5A1.5 1.5 0 0 1 21 8.3V11', 'M3 10.5H13', 'M3 6.5V17.5A1.5 1.5 0 0 0 4.5 19H12', 'M17.5 13.5V20.5', 'M14 17H21'],
+    folder: [F0],
+    folderOpen: [F1, F2],
+    cloudFolder: ['M6.5 17.5H17.5A4 4 0 0 0 18.2 9.6A5.2 5.2 0 0 0 8.1 8.1A3.7 3.7 0 0 0 6.5 17.5Z'],
+    cloudFolderOpen: ['M3.1 17.6V11.2C3.1 9.1 4.6 7.8 6.5 8.1C7.4 5.4 10.1 4.2 12.6 5C14.3 5.5 15.4 6.8 15.8 8.3C17.6 8.2 19.1 9.4 19.1 11.4', 'M5.4 11.4H21.2L18.9 18.2A1.4 1.4 0 0 1 17.5 19.2H4.2A1.2 1.2 0 0 1 3.1 17.7Z'],
+    remoteFolder: [F0, 'M8.5 12.8A4.6 4.6 0 0 1 15.5 12.8', 'M10.4 14.8A2.3 2.3 0 0 1 13.6 14.8', 'M12 16.6H12.01'],
+    remoteFolderOpen: [F1, F2, 'M9.3 14.4A3.8 3.8 0 0 1 15.3 14.4', 'M12.3 16.4H12.31'],
+    sshFolder: [F0, 'M8 12L10.5 14L8 16', 'M12.5 16H16'],
+    sshFolderOpen: [F1, F2, 'M9 13.4L11 15L9 16.6', 'M12.8 16.4H15.8'],
+    chevronRight: ['M9 6L15 12L9 18'],
+    check: ['M5 12.5L9.5 17L19 7.5'],
+    plus: ['M12 5V19', 'M5 12H19'],
+    moreVert: ['M12 5.5A1 1 0 1 0 12 7.5A1 1 0 1 0 12 5.5Z', 'M12 11A1 1 0 1 0 12 13A1 1 0 1 0 12 11Z', 'M12 16.5A1 1 0 1 0 12 18.5A1 1 0 1 0 12 16.5Z'],
+    copy: ['M9 9H19V19H9Z', 'M5 15H4A1.5 1.5 0 0 1 2.5 13.5V4.5A1.5 1.5 0 0 1 4 3H13A1.5 1.5 0 0 1 14.5 4.5V5.5'],
+    settings: ['M12 15A3 3 0 1 0 12 9A3 3 0 0 0 12 15Z', 'M12 7A5 5 0 1 0 12 17A5 5 0 0 0 12 7Z', 'M12 2V4M12 20V22M4.9 4.9L6.3 6.3M17.7 17.7L19.1 19.1M2 12H4M20 12H22M4.9 19.1L6.3 17.7M17.7 6.3L19.1 4.9'],
+    external: ['M14 4H20V10', 'M10 14L20 4', 'M20 14V18.5A1.5 1.5 0 0 1 18.5 20H5.5A1.5 1.5 0 0 1 4 18.5V5.5A1.5 1.5 0 0 1 5.5 4H10'],
+    trash: ['M3 6H21', 'M8 6V4H16V6', 'M6 6L7 20A1.5 1.5 0 0 0 8.5 21H15.5A1.5 1.5 0 0 0 17 20L18 6'],
+    edit: ['M12 20H21', 'M16.5 3.5A2.12 2.12 0 0 1 19.5 6.5L7 19L3 20L4 16Z'],
+    arrowUp: ['M12 19V5', 'M6 11L12 5L18 11'],
+    arrowDown: ['M12 5V19', 'M6 13L12 19L18 13'],
+    undo: ['M9 14L4 9L9 4', 'M20 20V13A4 4 0 0 0 16 9H4'],
+    pin: ['M12 17V22', 'M5 17H19V15L17 13V7L19 5V4H5V5L7 7V13L5 15Z'],
+    unpin: ['M12 17V22', 'M5 17H19V15L17 13V9', 'M9 4H17V5L15 7V10', 'M3 3L21 21'],
+    unread: ['M21 12A9 9 0 1 1 13 3.1', 'M19 5A2.5 2.5 0 1 1 14 5A2.5 2.5 0 1 1 19 5Z'],
+    archive: ['M3 6H21V9H3Z', 'M5 9V19A2 2 0 0 0 7 21H17A2 2 0 0 0 19 19V9', 'M10 13H14'],
+    split: ['M4 5H20V19H4Z', 'M12 5V19'],
+    splitDown: ['M4 5H20V19H4Z', 'M4 12H20'],
+    stop: ['M6 6H18V18H6Z'],
+  };
 
   G.__agPrismProjectPartitionsI18n = I18N;
-  if (typeof window !== 'undefined') window.__agPrismProjectPartitionsI18n = I18N;
+  G.__agPrismProjectPartitionsIcons = ICON_PATHS;
+  if (typeof window !== 'undefined') {
+    window.__agPrismProjectPartitionsI18n = I18N;
+    window.__agPrismProjectPartitionsIcons = ICON_PATHS;
+  }
   if (typeof module === 'object' && module.exports) module.exports = I18N;
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);

@@ -61,14 +61,8 @@ const MP4_BRANDS = new Set([
 ]);
 const AVIF_BRANDS = new Set(['avif', 'avis']);
 
-export function isPlainObject(val) {
-  return Boolean(val && typeof val === 'object' && !Array.isArray(val));
-}
-
-export function hasOwn(obj, key) {
-  return Boolean(obj && !FORBIDDEN_OBJECT_KEYS.has(key) && Object.prototype.hasOwnProperty.call(obj, key));
-}
-
+export function isPlainObject(val) { return Boolean(val && typeof val === 'object' && !Array.isArray(val)); }
+export function hasOwn(obj, key) { return Boolean(obj && !FORBIDDEN_OBJECT_KEYS.has(key) && Object.prototype.hasOwnProperty.call(obj, key)); }
 export function clampNumber(val, min, max, fallback, decimals = 2) {
   const n = Number(val);
   if (!Number.isFinite(n)) return fallback;
@@ -77,31 +71,34 @@ export function clampNumber(val, min, max, fallback, decimals = 2) {
   const factor = 10 ** decimals;
   return Math.round(clamped * factor) / factor;
 }
-
 export function stripTrailingSlashes(str) {
   let s = String(str || '');
-  while (s.endsWith('/')) {
-    s = s.slice(0, -1);
-  }
+  while (s.endsWith('/')) s = s.slice(0, -1);
   return s;
 }
-
 export function stripExtendedWinPrefix(p) {
   const s = String(p || '');
-  if (/^\\\\\?\\[a-zA-Z]:\\/.test(s)) {
-    return s.slice(4);
-  }
-  return s;
+  return /^\\\\\?\\[a-zA-Z]:\\/.test(s) ? s.slice(4) : s;
 }
-
+export const OPEN_NOFOLLOW_RDONLY = fs.constants.O_RDONLY | (typeof fs.constants.O_NOFOLLOW === 'number' ? fs.constants.O_NOFOLLOW : 0);
 export function realpathNativeCleanSync(targetPath) {
   const fn = typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native : fs.realpathSync;
   return stripExtendedWinPrefix(fn(targetPath));
 }
-
-export function normalizePosixLower(p) {
-  return String(p || '').replace(/\\/g, '/').toLowerCase();
+export async function realpathNativeCleanAsync(targetPath) { return stripExtendedWinPrefix(await fs.promises.realpath(targetPath)); }
+export function etagMatchesHeader(ifNoneMatch, etag) {
+  if (!ifNoneMatch || !etag) return false;
+  const raw = String(ifNoneMatch).trim();
+  if (!raw) return false;
+  if (raw === '*' || raw === etag) return true;
+  const normTarget = etag.startsWith('W/') ? etag.slice(2) : etag;
+  for (const part of raw.split(',')) {
+    const tok = part.trim();
+    if (tok && (tok.startsWith('W/') ? tok.slice(2) : tok) === normTarget) return true;
+  }
+  return false;
 }
+export const normalizePosixLower = (p) => String(p || '').replace(/\\/g, '/').toLowerCase();
 
 export function isWindowsShortNameSegment(seg) {
   const idx = seg.lastIndexOf('~');
@@ -164,12 +161,21 @@ export function hasSymlinkInChain(targetPath, stopRoot = '') {
   let cur = path.resolve(targetPath);
   const stop = stopRoot ? normalizeCmpPath(stopRoot) : '';
   for (let depth = 0; depth < 64; depth++) {
-    try {
-      const st = fs.lstatSync(cur);
-      if (st.isSymbolicLink() && !isTrustedWinGeminiJunctionPath(cur)) return true;
-    } catch (err) {
-      if (err && err.code !== 'ENOENT') return true;
-    }
+    try { if (fs.lstatSync(cur).isSymbolicLink() && !isTrustedWinGeminiJunctionPath(cur)) return true; }
+    catch (err) { if (err && err.code !== 'ENOENT') return true; }
+    if (stop && normalizeCmpPath(cur) === stop) break;
+    const parent = path.dirname(cur);
+    if (!parent || parent === cur) break;
+    cur = parent;
+  }
+  return false;
+}
+export async function hasSymlinkInChainAsync(targetPath, stopRoot = '') {
+  let cur = path.resolve(targetPath);
+  const stop = stopRoot ? normalizeCmpPath(stopRoot) : '';
+  for (let depth = 0; depth < 64; depth++) {
+    try { if ((await fs.promises.lstat(cur)).isSymbolicLink() && !isTrustedWinGeminiJunctionPath(cur)) return true; }
+    catch (err) { if (err && err.code !== 'ENOENT') return true; }
     if (stop && normalizeCmpPath(cur) === stop) break;
     const parent = path.dirname(cur);
     if (!parent || parent === cur) break;
@@ -518,172 +524,164 @@ export function verifyMediaMagicBytes(ext, headerBuf, bytesRead = headerBuf?.len
   return false;
 }
 
-export function validateWallpaperMediaPath(rawPath, opts = {}) {
-  if (typeof rawPath !== 'string') {
-    return { ok: false, code: 'invalid-path', error: 'Media path must be a non-empty string' };
-  }
+function resolveMediaMaxBytes(opts, mediaType) {
+  const maxImg = Number.isFinite(Number(opts.maxImageBytes)) && Number(opts.maxImageBytes) > 0 ? Number(opts.maxImageBytes) : MAX_IMAGE_FILE_BYTES;
+  const maxVid = Number.isFinite(Number(opts.maxVideoBytes)) && Number(opts.maxVideoBytes) > 0 ? Number(opts.maxVideoBytes) : MAX_VIDEO_FILE_BYTES;
+  return mediaType === 'video' ? maxVid : maxImg;
+}
+
+function precheckMediaPathInput(rawPath, opts = {}) {
+  if (typeof rawPath !== 'string') return { ok: false, code: 'invalid-path', error: 'Media path must be a non-empty string' };
   const trimmed = rawPath.trim();
-  if (!trimmed || trimmed.length > 4096) {
-    return { ok: false, code: 'invalid-path', error: 'Media path is empty or too long' };
-  }
-  if (CONTROL_CHAR_RE.test(trimmed)) {
-    return { ok: false, code: 'invalid-path', error: 'Media path contains illegal control characters' };
-  }
-  if (URL_SCHEME_RE.test(trimmed)) {
-    return { ok: false, code: 'invalid-scheme', error: 'Only local file paths are allowed' };
-  }
-  if (isUncOrDevicePath(trimmed)) {
-    return { ok: false, code: 'blocked-unc-or-device', error: 'UNC and NT device paths are not allowed' };
-  }
-
+  if (!trimmed || trimmed.length > 4096) return { ok: false, code: 'invalid-path', error: 'Media path is empty or too long' };
+  if (CONTROL_CHAR_RE.test(trimmed)) return { ok: false, code: 'invalid-path', error: 'Media path contains illegal control characters' };
+  if (URL_SCHEME_RE.test(trimmed)) return { ok: false, code: 'invalid-scheme', error: 'Only local file paths are allowed' };
+  if (isUncOrDevicePath(trimmed)) return { ok: false, code: 'blocked-unc-or-device', error: 'UNC and NT device paths are not allowed' };
   const expanded = expandLeadingTilde(trimmed);
-  if (isUncOrDevicePath(expanded)) {
-    return { ok: false, code: 'blocked-unc-or-device', error: 'UNC and NT device paths are not allowed' };
-  }
-
+  if (isUncOrDevicePath(expanded)) return { ok: false, code: 'blocked-unc-or-device', error: 'UNC and NT device paths are not allowed' };
   const rawExt = path.extname(expanded).toLowerCase();
-  const rawSpec = Object.prototype.hasOwnProperty.call(ALLOWED_MEDIA_EXTENSIONS, rawExt)
-    ? ALLOWED_MEDIA_EXTENSIONS[rawExt]
-    : null;
-  if (!rawSpec) {
-    return {
-      ok: false,
-      code: 'unsupported-extension',
-      error: `Unsupported wallpaper extension: ${rawExt || '(none)'}`,
-    };
-  }
-
+  const rawSpec = Object.prototype.hasOwnProperty.call(ALLOWED_MEDIA_EXTENSIONS, rawExt) ? ALLOWED_MEDIA_EXTENSIONS[rawExt] : null;
+  if (!rawSpec) return { ok: false, code: 'unsupported-extension', error: `Unsupported wallpaper extension: ${rawExt || '(none)'}` };
   if (isSensitiveSystemOrCredentialPath(trimmed, opts) || isSensitiveSystemOrCredentialPath(expanded, opts)) {
-    return {
-      ok: false,
-      code: 'blocked-sensitive-path',
-      error: 'Access to sensitive system or credential directories is forbidden',
-    };
+    return { ok: false, code: 'blocked-sensitive-path', error: 'Access to sensitive system or credential directories is forbidden' };
   }
-
   const resolved = path.resolve(expanded);
-  if (isUncOrDevicePath(resolved)) {
-    return { ok: false, code: 'blocked-unc-or-device', error: 'UNC and NT device paths are not allowed' };
-  }
+  if (isUncOrDevicePath(resolved)) return { ok: false, code: 'blocked-unc-or-device', error: 'UNC and NT device paths are not allowed' };
   if (isSensitiveSystemOrCredentialPath(resolved, opts)) {
-    return {
-      ok: false,
-      code: 'blocked-sensitive-path',
-      error: 'Access to sensitive system or credential directories is forbidden',
-    };
+    return { ok: false, code: 'blocked-sensitive-path', error: 'Access to sensitive system or credential directories is forbidden' };
   }
+  return { ok: true, resolved, rawExt, rawSpec };
+}
 
+function checkCanonicalMediaTarget(realPath, rawExt, opts = {}) {
+  if (isUncOrDevicePath(realPath)) return { ok: false, code: 'blocked-unc-or-device', error: 'Resolved path points to UNC or device path' };
+  if (hasWindowsShortNameSegment(realPath)) return { ok: false, code: 'blocked-sensitive-path', error: 'Unexpanded Windows 8.3 short path segment is not allowed' };
+  if (isSensitiveSystemOrCredentialPath(realPath, opts)) return { ok: false, code: 'blocked-sensitive-path', error: 'Resolved path escapes into a sensitive system or credential directory' };
+  if (opts.expectedRootDir && !isStrictlyWithinDir(realPath, opts.expectedRootDir)) {
+    return { ok: false, code: 'path-outside-root', error: 'Resolved media path escapes authorized workshop root' };
+  }
+  const realExt = path.extname(realPath).toLowerCase();
+  const realSpec = Object.prototype.hasOwnProperty.call(ALLOWED_MEDIA_EXTENSIONS, realExt) ? ALLOWED_MEDIA_EXTENSIONS[realExt] : null;
+  if (!realSpec || realExt !== rawExt) return { ok: false, code: 'unsupported-extension', error: 'Canonical file extension does not match allowlist' };
+  return { ok: true, realExt, realSpec, maxBytes: resolveMediaMaxBytes(opts, realSpec.mediaType) };
+}
+
+function checkOpenedMediaStat(lstat, stat, maxBytes) {
+  if (!stat.isFile()) return { ok: false, code: 'not-a-regular-file', error: 'Canonical wallpaper target is not a regular file' };
+  if (lstat.ino && stat.ino && (lstat.ino !== stat.ino || lstat.dev !== stat.dev)) {
+    return { ok: false, code: 'file-unreadable', error: 'Wallpaper file inode changed during verification' };
+  }
+  const size = Number(stat.size);
+  if (size <= 0) return { ok: false, code: 'empty-file', error: 'Wallpaper file is empty' };
+  if (size > maxBytes) return { ok: false, code: 'file-too-large', error: `Wallpaper file exceeds max allowed size (${maxBytes} bytes)` };
+  return { ok: true, size };
+}
+
+export function isSameStatIdentity(a, b) {
+  if (!a || !b || a.size !== b.size || a.mtimeMs !== b.mtimeMs || a.ctimeMs !== b.ctimeMs) return false;
+  if (a.mtimeNs !== undefined && b.mtimeNs !== undefined && a.mtimeNs !== b.mtimeNs) return false;
+  if (a.ctimeNs !== undefined && b.ctimeNs !== undefined && a.ctimeNs !== b.ctimeNs) return false;
+  return !(a.ino && b.ino && (a.ino !== b.ino || a.dev !== b.dev));
+}
+
+export function captureStatIdentity(st) {
+  return { ino: st.ino, dev: st.dev, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, mtimeNs: st.mtimeNs, ctimeNs: st.ctimeNs };
+}
+
+export function validateWallpaperMediaPath(rawPath, opts = {}) {
+  const pre = precheckMediaPathInput(rawPath, opts);
+  if (!pre.ok) return pre;
   let lstat;
-  try {
-    lstat = fs.lstatSync(resolved);
-  } catch (err) {
+  try { lstat = fs.lstatSync(pre.resolved); } catch (err) {
     const code = err && err.code === 'ENOENT' ? 'file-not-found' : 'file-unreadable';
     return { ok: false, code, error: `Wallpaper file not accessible: ${code}` };
   }
-
-  if (lstat.isSymbolicLink()) {
-    return { ok: false, code: 'symlink-not-allowed', error: 'Symbolic link wallpaper files are not allowed' };
-  }
-  if (!lstat.isFile()) {
-    return { ok: false, code: 'not-a-regular-file', error: 'Wallpaper path must point to a regular file' };
-  }
-
+  if (lstat.isSymbolicLink()) return { ok: false, code: 'symlink-not-allowed', error: 'Symbolic link wallpaper files are not allowed' };
+  if (!lstat.isFile()) return { ok: false, code: 'not-a-regular-file', error: 'Wallpaper path must point to a regular file' };
   let realPath;
-  try {
-    realPath = realpathNativeCleanSync(resolved);
-  } catch {
+  try { realPath = realpathNativeCleanSync(pre.resolved); } catch {
     return { ok: false, code: 'file-unreadable', error: 'Failed to resolve canonical wallpaper path' };
   }
-
-  if (isUncOrDevicePath(realPath)) {
-    return { ok: false, code: 'blocked-unc-or-device', error: 'Resolved path points to UNC or device path' };
-  }
-  if (hasWindowsShortNameSegment(realPath)) {
-    return {
-      ok: false,
-      code: 'blocked-sensitive-path',
-      error: 'Unexpanded Windows 8.3 short path segment is not allowed',
-    };
-  }
-  if (isSensitiveSystemOrCredentialPath(realPath, opts)) {
-    return {
-      ok: false,
-      code: 'blocked-sensitive-path',
-      error: 'Resolved path escapes into a sensitive system or credential directory',
-    };
-  }
-  if (opts.expectedRootDir && !isStrictlyWithinDir(realPath, opts.expectedRootDir)) {
-    return {
-      ok: false,
-      code: 'path-outside-root',
-      error: 'Resolved media path escapes authorized workshop root',
-    };
-  }
-
-  const realExt = path.extname(realPath).toLowerCase();
-  const realSpec = Object.prototype.hasOwnProperty.call(ALLOWED_MEDIA_EXTENSIONS, realExt)
-    ? ALLOWED_MEDIA_EXTENSIONS[realExt]
-    : null;
-  if (!realSpec || realExt !== rawExt) {
-    return { ok: false, code: 'unsupported-extension', error: 'Canonical file extension does not match allowlist' };
-  }
-
-  const maxImageBytes =
-    Number.isFinite(Number(opts.maxImageBytes)) && Number(opts.maxImageBytes) > 0
-      ? Number(opts.maxImageBytes)
-      : MAX_IMAGE_FILE_BYTES;
-  const maxVideoBytes =
-    Number.isFinite(Number(opts.maxVideoBytes)) && Number(opts.maxVideoBytes) > 0
-      ? Number(opts.maxVideoBytes)
-      : MAX_VIDEO_FILE_BYTES;
-  const maxBytes = realSpec.mediaType === 'video' ? maxVideoBytes : maxImageBytes;
-
+  const canon = checkCanonicalMediaTarget(realPath, pre.rawExt, opts);
+  if (!canon.ok) return canon;
   const header = Buffer.alloc(64);
-  let bytesRead = 0;
-  let stat = null;
-  let fd = null;
+  let bytesRead = 0, stat = null, fd = null;
   try {
     fd = fs.openSync(realPath, 'r');
     stat = fs.fstatSync(fd);
-    if (!stat.isFile()) {
-      return { ok: false, code: 'not-a-regular-file', error: 'Canonical wallpaper target is not a regular file' };
-    }
-    if (lstat.ino && stat.ino && (lstat.ino !== stat.ino || lstat.dev !== stat.dev)) {
-      return { ok: false, code: 'file-unreadable', error: 'Wallpaper file inode changed during verification' };
-    }
-    if (stat.size <= 0) {
-      return { ok: false, code: 'empty-file', error: 'Wallpaper file is empty' };
-    }
-    if (stat.size > maxBytes) {
-      return { ok: false, code: 'file-too-large', error: `Wallpaper file exceeds max allowed size (${maxBytes} bytes)` };
-    }
+    const sz = checkOpenedMediaStat(lstat, stat, canon.maxBytes);
+    if (!sz.ok) return sz;
     bytesRead = fs.readSync(fd, header, 0, header.length, 0);
   } catch {
     return { ok: false, code: 'file-unreadable', error: 'Failed to read wallpaper file header' };
   } finally {
-    if (fd !== null) {
-      try {
-        fs.closeSync(fd);
-      } catch {}
+    if (fd !== null) { try { fs.closeSync(fd); } catch {} }
+  }
+  if (!verifyMediaMagicBytes(canon.realExt, header, bytesRead)) {
+    return { ok: false, code: 'invalid-magic-bytes', error: `File signature does not match declared ${canon.realExt} media format` };
+  }
+  return { ok: true, realPath, ext: canon.realExt, mediaType: canon.realSpec.mediaType, mimeType: canon.realSpec.mimeType, size: stat.size };
+}
+
+export async function validateWallpaperMediaPathAsync(rawPath, opts = {}, verifyCache = null) {
+  const pre = precheckMediaPathInput(rawPath, opts);
+  if (!pre.ok) return pre;
+  const { resolved, rawExt, rawSpec } = pre;
+  const parentDir = path.dirname(resolved);
+  let lstat, parentLstat = null;
+  try {
+    [lstat, parentLstat] = await Promise.all([
+      fs.promises.lstat(resolved, { bigint: true }),
+      verifyCache ? fs.promises.lstat(parentDir, { bigint: true }).catch(() => null) : Promise.resolve(null),
+    ]);
+  } catch (err) {
+    verifyCache?.deletePath?.(resolved);
+    const code = err && err.code === 'ENOENT' ? 'file-not-found' : 'file-unreadable';
+    return { ok: false, code, error: `Wallpaper file not accessible: ${code}` };
+  }
+  if (lstat.isSymbolicLink()) { verifyCache?.deletePath?.(resolved); return { ok: false, code: 'symlink-not-allowed', error: 'Symbolic link wallpaper files are not allowed' }; }
+  if (!lstat.isFile()) { verifyCache?.deletePath?.(resolved); return { ok: false, code: 'not-a-regular-file', error: 'Wallpaper path must point to a regular file' }; }
+  const preSize = checkOpenedMediaStat(lstat, lstat, resolveMediaMaxBytes(opts, rawSpec.mediaType));
+  if (!preSize.ok) { if (preSize.code === 'empty-file') verifyCache?.deletePath?.(resolved); return preSize; }
+  if (verifyCache && parentLstat && !parentLstat.isSymbolicLink() && parentLstat.isDirectory()) {
+    const cached = verifyCache.getPath?.(resolved, opts);
+    if (
+      cached && isSameStatIdentity(lstat, cached.stat) &&
+      cached.parentIno === parentLstat.ino && cached.parentDev === parentLstat.dev &&
+      cached.ext === rawExt && checkCanonicalMediaTarget(cached.realPath, rawExt, opts).ok
+    ) {
+      return { ok: true, realPath: cached.realPath, ext: cached.ext, mediaType: cached.mediaType, mimeType: cached.mimeType, size: preSize.size, _preverifiedStat: cached.stat };
     }
   }
-
-  if (!verifyMediaMagicBytes(realExt, header, bytesRead)) {
-    return {
-      ok: false,
-      code: 'invalid-magic-bytes',
-      error: `File signature does not match declared ${realExt} media format`,
-    };
+  let realPath;
+  try { realPath = await realpathNativeCleanAsync(resolved); } catch {
+    verifyCache?.deletePath?.(resolved);
+    return { ok: false, code: 'file-unreadable', error: 'Failed to resolve canonical wallpaper path' };
   }
-
-  return {
-    ok: true,
-    realPath,
-    ext: realExt,
-    mediaType: realSpec.mediaType,
-    mimeType: realSpec.mimeType,
-    size: stat.size,
-  };
+  const canon = checkCanonicalMediaTarget(realPath, rawExt, opts);
+  if (!canon.ok) return canon;
+  const header = Buffer.alloc(64);
+  let bytesRead = 0, stat = null, fh = null;
+  try {
+    fh = await fs.promises.open(realPath, OPEN_NOFOLLOW_RDONLY);
+    stat = await fh.stat({ bigint: true });
+    const sz = checkOpenedMediaStat(lstat, stat, canon.maxBytes);
+    if (!sz.ok) return sz;
+    bytesRead = (await fh.read(header, 0, header.length, 0)).bytesRead;
+  } catch (err) {
+    return { ok: false, code: err && err.code === 'ELOOP' ? 'symlink-not-allowed' : 'file-unreadable', error: 'Failed to read wallpaper file header' };
+  } finally {
+    if (fh) { try { await fh.close(); } catch {} }
+  }
+  if (!verifyMediaMagicBytes(canon.realExt, header, bytesRead)) {
+    verifyCache?.deletePath?.(resolved);
+    return { ok: false, code: 'invalid-magic-bytes', error: `File signature does not match declared ${canon.realExt} media format` };
+  }
+  const statId = captureStatIdentity(stat);
+  if (verifyCache && parentLstat && !parentLstat.isSymbolicLink() && parentLstat.isDirectory()) {
+    verifyCache.setPath?.(resolved, opts, { realPath, ext: canon.realExt, mediaType: canon.realSpec.mediaType, mimeType: canon.realSpec.mimeType, stat: statId, parentIno: parentLstat.ino, parentDev: parentLstat.dev });
+  }
+  return { ok: true, realPath, ext: canon.realExt, mediaType: canon.realSpec.mediaType, mimeType: canon.realSpec.mimeType, size: Number(stat.size), _preverifiedStat: statId };
 }
 
 export function findCompanionDepthAssets(mediaPath, opts = {}) {

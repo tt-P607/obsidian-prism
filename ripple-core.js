@@ -2,7 +2,7 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.__agCsRippleCore = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : window, function () {
-  const M = Math, isFin = Number.isFinite, isA = Array.isArray, clamp = (v, a, b) => M.max(a, M.min(b, v)), _c01 = (v) => clamp(v, 0, 1);
+  const M = Math, isFin = Number.isFinite, isA = Array.isArray, isFn = (v) => typeof v === 'function', freeze = Object.freeze, f32 = (n) => new Float32Array(n), u8 = (n) => new Uint8Array(n), tlow = (v) => String(v || '').trim().toLowerCase(), clamp = (v, a, b) => M.max(a, M.min(b, v)), _c01 = (v) => clamp(v, 0, 1);
   const RIPPLE = {
     fontSize: 10,
     cellWidth: 7,
@@ -112,7 +112,7 @@
     return digit ? M.floor(pick * DIGITS.length) : DIGITS.length + M.floor(pick * LETTERS.length);
   }
   function smooth(value) {
-    const clamped = M.max(0, M.min(1, value));
+    const clamped = _c01(value);
     return clamped * clamped * (3 - 2 * clamped);
   }
   function cloudClear(x, y) {
@@ -184,12 +184,7 @@
   function createWaveField(columns, rows, random = M.random) {
     columns = clampDim(columns);
     rows = clampDim(rows);
-    const cells = columns * rows;
-    const height = new Float32Array(cells);
-    const velocity = new Float32Array(cells);
-    const speedSquared = new Float32Array(cells);
-    const speedFactor = new Float32Array(cells);
-    const damping = new Float32Array(cells);
+    const cells = columns * rows, height = f32(cells), velocity = f32(cells), speedSquared = f32(cells), speedFactor = f32(cells), damping = f32(cells);
     const seed = random() * 1000;
     const { cellWidth, cellHeight } = RIPPLE;
     const widthSquared = cellWidth * cellWidth;
@@ -218,7 +213,7 @@
     if (columns >= 32 && rows >= 16) {
       const gCols = M.ceil(columns / 2) + 1;
       const gRows = M.ceil(rows / 2) + 1;
-      const coarse = new Float32Array(gCols * gRows);
+      const coarse = f32(gCols * gRows);
       for (let gr = 0; gr < gRows; gr++) {
         const r = M.min(rows - 1, gr * 2);
         const ny = (r * cellHeight) / RIPPLE.turbulenceScale + seed;
@@ -459,7 +454,7 @@
         const pt = clampCoord(column, row);
         if (!pt) return;
         const { c, r } = pt;
-        const s = isFin(Number(speedNorm)) ? _c01(Number(speedNorm)) : 0.5;
+        const s = clampFinite(speedNorm, 0.5, 0, 1);
         raiseWakeSpeeds(c, r, s);
         const amp = (0.048 + 0.088 * s) * skimmerGain();
         const last = sources.length > 0 ? sources[sources.length - 1] : null;
@@ -495,17 +490,11 @@
     const s = String(cssColor || '').trim();
     if (!s) return null;
     if (s[0] === '#') {
-      const hex = s.slice(1);
-      if (hex.length === 3) {
-        return [parseInt(hex[0] + hex[0], 16), parseInt(hex[1] + hex[1], 16), parseInt(hex[2] + hex[2], 16)];
-      }
-      if (hex.length >= 6) {
-        return [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
-      }
+      const x = s.slice(1), h = x.length === 3 ? x[0] + x[0] + x[1] + x[1] + x[2] + x[2] : (x.length >= 6 ? x : '');
+      if (h) return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
     }
     const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i.exec(s);
-    if (m) return [M.round(Number(m[1])), M.round(Number(m[2])), M.round(Number(m[3]))];
-    return null;
+    return m ? [1, 2, 3].map((i) => M.round(+m[i])) : null;
   }
   const VERTEX_SHADER = `#version 300 es
 void main() {
@@ -666,13 +655,8 @@ color = vec4(rgb * a, a);
     return bank[specCode] || (dark === false ? SPECTRUM_LIGHT : SPECTRUM);
   }
   function readAura(palette) {
-    const cfg = palette.aura && palette.aura.active ? palette.aura : null;
-    return {
-      x: cfg ? Number(cfg.x || 0) : 0,
-      y: cfg ? Number(cfg.y || 0) : 0,
-      radius: cfg ? M.max(1, Number(cfg.radius || 230)) : 230,
-      strength: cfg ? M.max(0, M.min(1, Number(cfg.strength ?? 1))) : 0,
-    };
+    const cfg = palette.aura?.active ? palette.aura : null;
+    return { x: cfg ? Number(cfg.x || 0) : 0, y: cfg ? Number(cfg.y || 0) : 0, radius: cfg ? M.max(1, Number(cfg.radius || 230)) : 230, strength: cfg ? _c01(Number(cfg.strength ?? 1)) : 0 };
   }
   function packFieldDrawParams(pal, rd) {
     const amb = clampFinite(pal.ambientIntensity, 1, 0, 1), sc = Number(pal.spectrumCode ?? 0);
@@ -694,6 +678,17 @@ color = vec4(rgb * a, a);
   }
   function glClearDraw(gl) { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, 3); }
   function glDispose(gl, free, keep) { free(); if (!keep) try { gl.getExtension?.('WEBGL_lose_context')?.loseContext?.(); } catch {} }
+  const mkGlU = (gl) => ({
+    u1: (l, v) => { if (l) gl.uniform1f(l, v); },
+    u2: (l, a, b) => { if (l) gl.uniform2f(l, a, b); },
+    u3: (l, v) => { if (l && isFn(gl.uniform3f)) gl.uniform3f(l, v[0], v[1], v[2]); },
+    u4: (l, v) => { if (l && isFn(gl.uniform4f)) gl.uniform4f(l, v[0], v[1], v[2], v[3]); },
+  });
+  function bindCtxEv(canvas, onLost, onRest) {
+    const fn = (m) => { if (canvas?.[m]) { canvas[m]('webglcontextlost', onLost); canvas[m]('webglcontextrestored', onRest); } };
+    fn('addEventListener');
+    return () => fn('removeEventListener');
+  }
   function linkGlProgram(gl, vsSrc, fsSrc, uniformNames) {
     const comp = (t, s) => {
       const sh = gl.createShader(t);
@@ -724,13 +719,12 @@ color = vec4(rgb * a, a);
     if (!gl || gl.isContextLost?.()) return null;
     const atlasCanvas = canvas.ownerDocument.createElement('canvas'), atlasContext = atlasCanvas.getContext('2d');
     if (!atlasContext) return null;
-    let cols = columns, rowsN = rows, data = new Uint8Array(cols * rowsN * 4);
+    let cols = columns, rowsN = rows, data = u8(cols * rowsN * 4);
     let program, cellTexture, atlasTexture, uniforms, atlasKey = '';
     const createTex = (unit, filter) => {
-      const tex = gl.createTexture();
-      gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const tex = gl.createTexture(), T = gl.TEXTURE_2D, C = gl.CLAMP_TO_EDGE;
+      gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(T, tex);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, C], [gl.TEXTURE_WRAP_T, C]]) gl.texParameteri(T, k, v);
       return tex;
     };
     const allocCellTex = () => { if (cellTexture) gl.deleteTexture(cellTexture); cellTexture = createTex(0, gl.NEAREST); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, cols, rowsN); };
@@ -754,28 +748,25 @@ color = vec4(rgb * a, a);
       atlasKey = key;
     }
     try { build(); } catch { try { free(); } catch {} return null; }
-    const u3 = (l, v) => { if (l) gl.uniform3f(l, v[0], v[1], v[2]); }, u4 = (l, v) => { if (l) gl.uniform4f(l, v[0], v[1], v[2], v[3]); };
+    const { u1, u2, u3, u4 } = mkGlU(gl);
     const api = {
       mode: 'webgl2', gpuIdleMod: true, data, build,
       resize(nc, nr) {
         if (!program || gl.isContextLost?.() || nc <= 0 || nr <= 0) return false;
-        cols = nc; rowsN = nr; data = new Uint8Array(cols * rowsN * 4); api.data = data; allocCellTex(); return true;
+        cols = nc; rowsN = nr; data = u8(cols * rowsN * 4); api.data = data; allocCellTex(); return true;
       },
-      isContextLost: () => Boolean(gl.isContextLost?.()),
+      isContextLost: () => !!(gl.isContextLost?.()),
       draw(palette, dpr, uploadCells = true) {
         if (!program || gl.isContextLost?.()) return;
-        const p = packFieldDrawParams(palette, dpr);
+        const p = packFieldDrawParams(palette, dpr), un = uniforms;
         buildAtlas(p.font, dpr);
         gl.viewport(0, 0, canvas.width, canvas.height);
-        gl.uniform2f(uniforms.size, canvas.width, canvas.height);
-        gl.uniform2f(uniforms.grid, cols, rowsN);
-        gl.uniform2f(uniforms.cellPixels, RIPPLE.cellWidth * dpr, RIPPLE.cellHeight * dpr);
-        u3(uniforms.ink, p.ink); u3(uniforms.wave, p.wave);
-        u4(uniforms.aura, p.aura); u4(uniforms.optics, p.optics);
-        gl.uniform1f(uniforms.auraLift, p.auraLift); gl.uniform1f(uniforms.auraPhase, p.auraPhase); gl.uniform1f(uniforms.lightMode, p.lightMode);
-        u3(uniforms.uSpec0, p.sp0); u3(uniforms.uSpec1, p.sp1); u3(uniforms.uSpec2, p.sp2); u3(uniforms.uSpec3, p.sp3);
-        u4(uniforms.uIdleParams, p.idle); u4(uniforms.neb0, p.n0); u4(uniforms.neb1, p.n1); u4(uniforms.neb2, p.n2);
-        u4(uniforms.nebOpt, p.nOpt); gl.uniform1f(uniforms.nebulaLift, p.nLift);
+        u2(un.size, canvas.width, canvas.height); u2(un.grid, cols, rowsN); u2(un.cellPixels, RIPPLE.cellWidth * dpr, RIPPLE.cellHeight * dpr);
+        u3(un.ink, p.ink); u3(un.wave, p.wave); u4(un.aura, p.aura); u4(un.optics, p.optics);
+        u1(un.auraLift, p.auraLift); u1(un.auraPhase, p.auraPhase); u1(un.lightMode, p.lightMode);
+        u3(un.uSpec0, p.sp0); u3(un.uSpec1, p.sp1); u3(un.uSpec2, p.sp2); u3(un.uSpec3, p.sp3);
+        u4(un.uIdleParams, p.idle); u4(un.neb0, p.n0); u4(un.neb1, p.n1); u4(un.neb2, p.n2);
+        u4(un.nebOpt, p.nOpt); u1(un.nebulaLift, p.nLift);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cellTexture);
         if (uploadCells !== false) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cols, rowsN, gl.RGBA, gl.UNSIGNED_BYTE, data);
         glClearDraw(gl);
@@ -792,13 +783,9 @@ color = vec4(rgb * a, a);
     const atlas = doc && doc.createElement ? doc.createElement('canvas') : null;
     const atlasCtx = atlas ? atlas.getContext('2d', { willReadFrequently: true }) : null;
     if (!atlasCtx) return null;
-    let cols = columns, rowsN = rows, data = new Uint8Array(cols * rowsN * 4);
+    let cols = columns, rowsN = rows, data = u8(cols * rowsN * 4);
     const auraTintRgb = [0, 0, 0], prismTintRgb = [0, 0, 0], nebSampleRgb = [0, 0, 0];
-    const nebLobeScaled = [
-      { x: 0, y: 0, r: 1, r2: 1, s: 0, hue: 0 },
-      { x: 0, y: 0, r: 1, r2: 1, s: 0, hue: 0 },
-      { x: 0, y: 0, r: 1, r2: 1, s: 0, hue: 0 },
-    ];
+    const nebLobeScaled = [0, 1, 2].map(() => ({ x: 0, y: 0, r: 1, r2: 1, s: 0, hue: 0, dy: 0, dy2: 0 }));
     let mask = null, atlasKey = '', gw = 1, gh = 1, image = null, pixels = null;
     function buildAtlas(font, dpr) {
       const key = font + '|' + dpr;
@@ -807,7 +794,7 @@ color = vec4(rgb * a, a);
       gw = sz.w; gh = sz.h;
       const src = atlasCtx.getImageData(0, 0, atlas.width, gh).data;
       const stride = atlas.width;
-      mask = new Uint8Array(GLYPHS.length * gw * gh);
+      mask = u8(GLYPHS.length * gw * gh);
       for (let g = 0; g < GLYPHS.length; g++) {
         for (let y = 0; y < gh; y++) {
           for (let x = 0; x < gw; x++) {
@@ -830,7 +817,7 @@ color = vec4(rgb * a, a);
       resize(nc, nr) {
         if (nc <= 0 || nr <= 0) return false;
         cols = nc; rowsN = nr;
-        data = new Uint8Array(cols * rowsN * 4);
+        data = u8(cols * rowsN * 4);
         api2d.data = data;
         return true;
       },
@@ -843,7 +830,7 @@ color = vec4(rgb * a, a);
         const ink = palette.ink;
         const wave = palette.wave;
         const isLight = palette.dark === false;
-        const amb = isFin(Number(palette.ambientIntensity)) ? M.max(0, M.min(1, Number(palette.ambientIntensity))) : 1;
+        const amb = clampFinite(palette.ambientIntensity, 1, 0, 1);
         const specCode = Number(palette.spectrumCode ?? 0);
         const aura = readAura(palette);
         const auraStrength = aura.strength * amb;
@@ -884,14 +871,8 @@ color = vec4(rgb * a, a);
           if (dy0 >= H) break;
           const hRows = M.min(gh, H - dy0);
           const cyPx = r * stepY + stepY / 2;
-          const py = cyPx - ay;
-          const py2 = py * py;
-          const ndy0 = cyPx - nebLobeScaled[0].y;
-          const ndy1 = cyPx - nebLobeScaled[1].y;
-          const ndy2 = cyPx - nebLobeScaled[2].y;
-          const ndy02 = ndy0 * ndy0;
-          const ndy12 = ndy1 * ndy1;
-          const ndy22 = ndy2 * ndy2;
+          const py = cyPx - ay, py2 = py * py;
+          for (let i = 0; i < 3; i++) { const lb = nebLobeScaled[i]; lb.dy = cyPx - lb.y; lb.dy2 = lb.dy * lb.dy; }
           for (let c = 0; c < cols; c++) {
             const at = (r * cols + c) * 4;
             let alpha = data[at + 1] / 255;
@@ -926,16 +907,10 @@ color = vec4(rgb * a, a);
               for (let i = 0; i < 3; i++) {
                 const lb = nebLobeScaled[i];
                 if (lb.s <= 0) continue;
-                const ndx = cxPx - lb.x;
-                const ndy = i === 0 ? ndy0 : (i === 1 ? ndy1 : ndy2);
-                const nd2 = ndx * ndx + (i === 0 ? ndy02 : (i === 1 ? ndy12 : ndy22));
+                const ndx = cxPx - lb.x, nd2 = ndx * ndx + lb.dy2;
                 if (nd2 < lb.r2) {
-                  const rn = M.sqrt(nd2) / lb.r;
-                  const u = 1 - rn;
-                  const s = u * u * (3 - 2 * u);
-                  const wi = s * (0.30 + 0.70 * s) * lb.s;
-                  const nang = M.atan2(ndy, ndx + 1e-5) / TAU;
-                  spectrumRgb(lb.hue + nang * 0.22 - rn * 0.26, nebSampleRgb, !isLight, specCode);
+                  const rn = M.sqrt(nd2) / lb.r, u = 1 - rn, s = u * u * (3 - 2 * u), wi = s * (0.30 + 0.70 * s) * lb.s;
+                  spectrumRgb(lb.hue + (M.atan2(lb.dy, ndx + 1e-5) / TAU) * 0.22 - rn * 0.26, nebSampleRgb, !isLight, specCode);
                   wNeb += wi;
                   nebR += nebSampleRgb[0] * wi;
                   nebG += nebSampleRgb[1] * wi;
@@ -1004,11 +979,8 @@ color = vec4(rgb * a, a);
       const h = Number(z.h ?? z.height);
       if (![x, y, w, h].every(isFin) || w <= 0 || h <= 0) continue;
       out.push({
-        x,
-        y,
-        w,
-        h,
-        alpha: isFin(Number(z.alpha)) ? M.max(0, M.min(1, Number(z.alpha))) : RIPPLE.calmAlpha,
+        x, y, w, h,
+        alpha: clampFinite(z.alpha, RIPPLE.calmAlpha, 0, 1),
         feather: isFin(Number(z.feather)) ? M.max(1, Number(z.feather)) : RIPPLE.calmFeather,
       });
     }
@@ -1024,18 +996,18 @@ color = vec4(rgb * a, a);
     return isFin(n) ? clamp(n, min, max) : fallback;
   }
   function isCanvasDocHidden(canvas) {
-    const owner = canvas && canvas.ownerDocument;
+    const owner = canvas?.ownerDocument;
     if (owner && typeof owner.hidden === 'boolean') return owner.hidden;
-    return typeof document !== 'undefined' && Boolean(document && document.hidden === true);
+    return typeof document !== 'undefined' && document?.hidden === true;
   }
   const readPerfMode = (m) => {
-    if (typeof m === 'string') return m.trim().toLowerCase();
+    if (typeof m === 'string') return tlow(m);
     const h = m?.documentElement || m?.ownerDocument?.documentElement || (typeof document !== 'undefined' ? document.documentElement : null);
-    return String(h?.dataset?.agCsPerfMode || h?.getAttribute?.('data-ag-cs-perf-mode') || '').trim().toLowerCase();
+    return tlow(h?.dataset?.agCsPerfMode || h?.getAttribute?.('data-ag-cs-perf-mode'));
   };
   const pickRen = (cv, o, glFn, c2dFn) => {
     if (o?.externalRenderer) return o.externalRenderer;
-    const h2 = Boolean(o?.force2D) || (typeof globalThis !== 'undefined' && globalThis.__agRippleForce2D === true);
+    const h2 = !!(o?.force2D) || (typeof globalThis !== 'undefined' && globalThis.__agRippleForce2D === true);
     const m = readPerfMode(cv);
     return (h2 || o?.prefer2D ? null : glFn()) || (!h2 && (o?.no2DFallback || m === 'performance' || m === 'eco') ? null : c2dFn());
   };
@@ -1045,25 +1017,21 @@ color = vec4(rgb * a, a);
     const renderer = (columns > 0 && rows > 0)
       ? pickRen(canvas, options, () => createWebGL2Renderer(canvas, columns, rows), () => create2DRenderer(canvas, columns, rows))
       : null;
-    const isGpuMod = Boolean(renderer && (renderer.gpuIdleMod || renderer.mode === 'webgl2' || renderer.mode === 'worker-webgl2'));
+    const isGpuMod = !!(renderer && (renderer.gpuIdleMod || renderer.mode === 'webgl2' || renderer.mode === 'worker-webgl2'));
     const { cellWidth, cellHeight } = RIPPLE;
     let cells = 0, glow, patch, glyphs, edge, mask, breathSin, breathCos, wasLit, colClouds;
     let lastIdleRefreshMs = -Infinity, lastIdleDark = null, lastIdleAlphaScale = -1;
     const cloudColumns = new Map();
-    const nebulaState = [
-      { x: 0, y: 0, radius: 1, strength: 0, hue: 0 },
-      { x: 0, y: 0, radius: 1, strength: 0, hue: 0 },
-      { x: 0, y: 0, radius: 1, strength: 0, hue: 0 },
-    ];
+    const nebulaState = [0, 1, 2].map(() => ({ x: 0, y: 0, radius: 1, strength: 0, hue: 0 }));
     const effective = { dark: true, ink: [0, 0, 0], wave: [0, 0, 0], fontFamily: 'monospace', aura: null, nebula: nebulaState, prismStrength: 1, auraPhase: 0, ambientIntensity: 1, spectrumCode: 0, alphaScale: 1, nebulaLiftScale: 1, auraLiftScale: 1, cloudDriftPx: 0, breathSinW: 0, breathCosW: 1 };
     let lastNebulaEnabled = true, instanceZones = normalizeZones(options && options.calmZones);
     let appliedKey = null, lastZonesRef = null, lastZonesNormalized = [];
     let lastTick = -1, lastDrift = -1, lastDraw = -Infinity, glowing = false, prismBurst = 0, stale = true;
     function initGrid(cN, rN) {
       columns = clampDim(cN); rows = clampDim(rN); cells = columns * rows;
-      glow = new Float32Array(cells); patch = new Float32Array(cells); glyphs = new Uint8Array(cells);
-      edge = new Float32Array(cells); mask = new Float32Array(cells);
-      breathSin = new Float32Array(cells); breathCos = new Float32Array(cells); wasLit = new Uint8Array(cells);
+      glow = f32(cells); patch = f32(cells); glyphs = u8(cells);
+      edge = f32(cells); mask = f32(cells);
+      breathSin = f32(cells); breathCos = f32(cells); wasLit = u8(cells);
       colClouds = new Array(M.max(0, columns));
       cloudColumns.clear();
       appliedKey = null; lastTick = -1; lastDrift = -1; lastIdleRefreshMs = -Infinity; glowing = false; stale = true;
@@ -1120,17 +1088,14 @@ color = vec4(rgb * a, a);
       }
       return lastZonesNormalized;
     }
-    const onContextLost = (e) => { e?.preventDefault?.(); try { options?.onContextLost?.(e); } catch {} };
-    const onContextRestored = () => { try { renderer?.build?.(); } catch {} stale = true; };
-    const ctxEv = (m) => { if (canvas?.[m]) { canvas[m]('webglcontextlost', onContextLost); canvas[m]('webglcontextrestored', onContextRestored); } };
-    ctxEv('addEventListener');
+    const unbindCtx = bindCtxEv(canvas, (e) => { e?.preventDefault?.(); try { options?.onContextLost?.(e); } catch {} }, () => { try { renderer?.build?.(); } catch {} stale = true; });
     function tickAt(now, still) {
       return still ? 0 : M.floor((now / 1000) * RIPPLE.changeRate);
     }
     function cloudColumn(absolute) {
       let col = cloudColumns.get(absolute);
       if (!col) {
-        col = new Float32Array(rows);
+        col = f32(rows);
         for (let row = 0; row < rows; row++) {
           col[row] = cloudClear(absolute * cellWidth + cellWidth / 2, row * cellHeight + cellHeight / 2);
         }
@@ -1168,28 +1133,25 @@ color = vec4(rgb * a, a);
         effective.nebula = null;
         lastNebulaEnabled = false;
       } else {
-        effective.nebula = computeNebulaLobes(seconds, columns * cellWidth, rows * cellHeight, Boolean(still), nebulaState);
+        effective.nebula = computeNebulaLobes(seconds, columns * cellWidth, rows * cellHeight, !!still, nebulaState);
         lastNebulaEnabled = true;
       }
-      const ps = Number(palette.prismStrength ?? (palette.aura && palette.aura.active ? palette.aura.strength : 1));
-      effective.prismStrength = (isFin(ps) ? M.max(0, M.min(1, ps)) : 1) * ambient;
+      effective.prismStrength = clampFinite(palette.prismStrength ?? (palette.aura?.active ? palette.aura.strength : 1), 1, 0, 1) * ambient;
       const ph = isFin(Number(palette.auraPhase)) ? Number(palette.auraPhase) : seconds * 0.12;
       effective.auraPhase = ph - M.floor(ph);
       return effective;
     }
-    function isFieldBusy() {
-      return Boolean(waves && waves.active()) || glowing || prismBurst > 0;
-    }
+    const isFieldBusy = () => !!(waves?.active()) || glowing || prismBurst > 0;
     return {
       mode: renderer ? renderer.mode : 'none',
-      isContextLost: () => Boolean(renderer && renderer.isContextLost && renderer.isContextLost()),
-      getBufferSize: () => (renderer && renderer.getBufferSize ? renderer.getBufferSize() : { width: canvas?.width || 0, height: canvas?.height || 0 }),
+      isContextLost: () => !!(renderer?.isContextLost?.()),
+      getBufferSize: () => (renderer?.getBufferSize ? renderer.getBufferSize() : { width: canvas?.width || 0, height: canvas?.height || 0 }),
       releaseBackingStore() { renderer?.releaseBackingStore?.(); },
       invalidate() { stale = true; },
       resize(nextCols, nextRows, nextWaves, nextDpr) {
         if (nextWaves) waves = nextWaves;
         const nc = clampDim(nextCols), nr = clampDim(nextRows);
-        if (!renderer || typeof renderer.resize !== 'function' || nc <= 0 || nr <= 0) return false;
+        if (!isFn(renderer?.resize) || nc <= 0 || nr <= 0) return false;
         if (nc === columns && nr === rows) {
           if (renderer.mode === 'worker-webgl2' && nextDpr) renderer.resize(nc, nr, nextDpr);
           stale = true;
@@ -1206,32 +1168,19 @@ color = vec4(rgb * a, a);
       busy: isFieldBusy,
       isSettled: () => !isFieldBusy(),
       triggerLiftoffBurst(normX = 0.5, normY = 0.62) {
-        if (!waves || typeof waves.disturb !== 'function' || columns <= 0 || rows <= 0) return false;
-        const nx = clampFinite(normX, 0.5, 0, 1);
-        const ny = clampFinite(normY, 0.62, 0, 1);
-        const col = clamp(M.round(nx * (columns - 1)), 0, columns - 1);
-        const row = clamp(M.round(ny * (rows - 1)), 0, rows - 1);
-        waves.disturb(col, row, {
-          amplitudeScale: 1.55,
-          radiusScale: 1.45,
-          duration: 0.42,
-          frequency: 6.4,
-          loadWeight: 0.22,
-        });
-        waves.disturb(col, M.max(0, row - 1), {
-          amplitudeScale: 1.28,
-          radiusScale: 2.35,
-          duration: 0.56,
-          frequency: 4.5,
-          delay: 0.035,
-          loadWeight: 0.22,
-        });
+        if (!isFn(waves?.disturb) || columns <= 0 || rows <= 0) return false;
+        const col = clamp(M.round(clampFinite(normX, 0.5, 0, 1) * (columns - 1)), 0, columns - 1);
+        const row = clamp(M.round(clampFinite(normY, 0.62, 0, 1) * (rows - 1)), 0, rows - 1);
+        for (const [r, amplitudeScale, radiusScale, duration, frequency, delay] of [
+          [row, 1.55, 1.45, 0.42, 6.4, 0],
+          [M.max(0, row - 1), 1.28, 2.35, 0.56, 4.5, 0.035],
+        ]) waves.disturb(col, r, { amplitudeScale, radiusScale, duration, frequency, ...(delay ? { delay } : null), loadWeight: 0.22 });
         prismBurst = 1;
         stale = true;
         return true;
       },
       triggerTideSwell() {
-        if (!waves || typeof waves.disturb !== 'function' || columns <= 0 || rows <= 0) return false;
+        if (!isFn(waves?.disturb) || columns <= 0 || rows <= 0) return false;
         const baseRow = M.max(0, rows - 1 - M.min(2, M.floor(rows * 0.06)));
         for (const [nx, delay, amplitudeScale, radiusScale, duration, frequency] of [
           [0.5, 0, 0.78, 1.32, 0.62, 3.2],
@@ -1430,45 +1379,18 @@ color = vec4(rgb * a, a);
         stale = false;
       },
       dispose(keep) {
-        ctxEv('removeEventListener');
+        unbindCtx();
         if (renderer) renderer.dispose(keep);
       },
     };
   }
-  const DEFAULT_HORIZON_AURA = Object.freeze({
-    reach: 0.47,
-    prism: 0,
-    surge: 0,
-    speed: 1,
-  });
-
-  const HORIZON_SPECTRUM_MODES = Object.freeze({
-    default: 0,
-    follow: 0,
-    warm: 1,
-    alabaster: 1,
-    claude: 1,
-    cobalt: 2,
-    iris: 3,
-    amber: 4,
-    mono: 5,
-    graphite: 5,
-    neon: 6,
-  });
-
-  const HORIZON_SEMANTIC_MODES = Object.freeze({
-    none: 0,
-    'awaiting-decision': 1,
-    decision: 1,
-    'error-halted': 2,
-    error: 2,
-    'long-task-complete': 3,
-    'complete-jade': 3,
-  });
+  const DEFAULT_HORIZON_AURA = freeze({ reach: 0.47, prism: 0, surge: 0, speed: 1 });
+  const HORIZON_SPECTRUM_MODES = freeze({ default: 0, follow: 0, warm: 1, alabaster: 1, claude: 1, cobalt: 2, iris: 3, amber: 4, mono: 5, graphite: 5, neon: 6 });
+  const HORIZON_SEMANTIC_MODES = freeze({ none: 0, 'awaiting-decision': 1, decision: 1, 'error-halted': 2, error: 2, 'long-task-complete': 3, 'complete-jade': 3 });
 
   const resolveCode = (v, tbl, max) => {
     if (typeof v === 'number' && isFin(v)) return clamp(M.round(v), 0, max);
-    const key = String(v || '').trim().toLowerCase();
+    const key = tlow(v);
     return Object.prototype.hasOwnProperty.call(tbl, key) ? tbl[key] : 0;
   };
   const resolveHorizonSpectrumCode = (m) => resolveCode(m, HORIZON_SPECTRUM_MODES, 6);
@@ -1488,12 +1410,12 @@ color = vec4(rgb * a, a);
     try {
       const doc = (canvas && canvas.ownerDocument) || (typeof document !== 'undefined' ? document : null);
       const html = doc && doc.documentElement;
-      if (!html || typeof html.getAttribute !== 'function') return 0;
+      if (!html || !isFn(html.getAttribute)) return 0;
       const ga = (k) => html.getAttribute(k), ac = resolveHorizonSpectrumCode(ga('data-ag-cs-accent'));
       if (ac) return ac;
-      const pal = String(ga('data-ag-cs-palette') || '').trim().toLowerCase();
+      const pal = tlow(ga('data-ag-cs-palette'));
       if (pal === 'warm' || pal === 'claude') return 1;
-      if (!dark && String(ga('data-ag-cs-light-preset') || '').trim().toLowerCase() === 'alabaster') return 1;
+      if (!dark && tlow(ga('data-ag-cs-light-preset')) === 'alabaster') return 1;
       if (dark && ga('data-ag-cs-dark-aura-style') === 'neon') return 6;
     } catch {}
     return 0;
@@ -1514,11 +1436,7 @@ color = vec4(rgb * a, a);
   function horizonPrismRgb(t, out, dark = true) {
     return linLoop(t, dark === 2 ? HORIZON_NEON_STOPS : dark === 3 ? HORIZON_WARM_STOPS : dark !== false ? HORIZON_PRISM_STOPS : HORIZON_DAYLIGHT_STOPS, out, dark !== false);
   }
-  const GLOW_VERT_SHADER = `#version 300 es
-void main() {
-vec2 corner = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
-}`;
+  const GLOW_VERT_SHADER = VERTEX_SHADER;
   const HORIZON_FRAGMENT_SHADER = `#version 300 es
 precision mediump float;
 uniform highp vec2 uRes;
@@ -1533,63 +1451,36 @@ uniform float uSemantic;
 uniform vec4 uPre0,uPre1,uSpecModes;
 uniform vec3 uBaseA,uBaseB,uPrismA,uPrismB,uLightA,uLightB,uSurgeLead,uChimeLead,uHotAnchor,uSemA,uSemB;
 out vec4 outColor;
-const float PI2 = 6.2831853;
-const float INV_FIELD_NORM = 1.1304178;
-float hash(highp vec2 p) {
-p = fract(p * vec2(123.34, 456.21));
-p += dot(p, p + 45.32);
-return fract(p.x * p.y);
+const float PI2=6.2831853,INV_FIELD_NORM=1.1304178;
+float hash(highp vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float ign(highp vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
+float noise(highp vec2 p){
+highp vec2 i=floor(p);vec2 f=fract(p),u=f*f*f*(f*(f*6.-15.)+10.);
+return mix(mix(hash(i),hash(i+vec2(1.,0.)),u.x),mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),u.x),u.y);
 }
-float ign(highp vec2 p) {
-return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715))));
-}
-float noise(highp vec2 p) {
-highp vec2 i = floor(p);
-vec2 f = fract(p);
-vec2 u = f * f * (3. - 2. * f);
-return mix(mix(hash(i), hash(i + vec2(1., 0.)), u.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), u.x), u.y);
-}
-float fbm(highp vec2 p) {
-float v = 0., a = .5;
-for (int i = 0; i < 4; i++) {
-v += a * noise(p);
-p = p * 2.03 + 17.1;
-a *= .5;
-}
-return v;
-}
-float fbm3(highp vec2 p) {
-float v = 0.0625, a = .5;
-for (int i = 0; i < 3; i++) {
-v += a * noise(p);
-p = p * 2.03 + 17.1;
-a *= .5;
-}
-return v;
-}
-float ss(float a, float b, float x) { return smoothstep(a, b, x); }
-float cl(float x) { return clamp(x, 0., 1.); }
-vec3 cl3(vec3 x) { return clamp(x, 0., 1.); }
-float lu(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
-float halftone(highp vec2 px, highp vec2 res, float y, highp float t, float cell, float msk) {
-float ps = 1. / (.55 + y);
-highp vec2 g = vec2((px.x - res.x * .5) * ps, res.y * log(.55 + y));
-g.y += 10. * sin(g.x * .007 + t * .42) + 3.2 * sin(g.x * .019 - t * .28) - t * 1.5;
-float dist = length(fract(g / cell) - .5);
-float aa = clamp(fwidth(dist) * 1.15, .035, .14);
-float r = .08 + .16 * msk;
-return (1. - ss(r - aa, r + aa * .35, dist)) * msk;
+float fbm(highp vec2 p){float v=0.,a=.5;for(int i=0;i<4;i++){v+=a*noise(p);p=p*2.03+17.1;a*=.5;}return v;}
+float fbm3(highp vec2 p){float v=0.0625,a=.5;for(int i=0;i<3;i++){v+=a*noise(p);p=p*2.03+17.1;a*=.5;}return v;}
+float ss(float a,float b,float x){return smoothstep(a,b,x);}
+float cl(float x){return clamp(x,0.,1.);}
+vec3 cl3(vec3 x){return clamp(x,0.,1.);}
+float lu(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+float halftone(highp vec2 px,highp vec2 res,float y,highp float t,float cell,float msk){
+float ps=1./(.55+y);
+highp vec2 g=vec2((px.x-res.x*.5)*ps,res.y*log(.55+y));
+g.y+=10.*sin(g.x*.007+t*.42)+3.2*sin(g.x*.019-t*.28)-t*1.5;
+float dist=length(fract(g/cell)-.5),aa=clamp(fwidth(dist)*1.15,.035,.14),r=.08+.16*msk;
+return(1.-ss(r-aa,r+aa*.35,dist))*msk;
 }
 const vec3 ZENITH_BLUE=vec3(.192,.525,1.),SKY_BLUE=vec3(.361,.776,.988),PRISM_COBALT=vec3(.247,.490,.878),PRISM_IRIS=vec3(.529,.392,.784),DAY_COBALT=vec3(.145,.388,.922),DAY_IRIS=vec3(.486,.227,.929),DAY_CORAL=vec3(.918,.263,.208),DAY_AMBER=vec3(.851,.467,.024),DAY_CERULEAN=vec3(.008,.518,.780),DAY_TERRACOTTA=vec3(.761,.349,.204),ICE_MIST=vec3(.839,.933,1.),WARM_DARK_B=vec3(.851,.467,.341),MONO_DARK_HI=vec3(.847,.878,.929);
 highp float sf(highp float t){return smoothstep(0.,1.,fract(t));}
 highp vec3 lmix(highp vec3 a,highp vec3 b,highp float f){return sqrt(max(mix(a*a,b*b,clamp(f,0.,1.)),vec3(0.)));}
 highp vec3 q4(highp float x,vec3 c0,vec3 c1,vec3 c2,vec3 c3){
-highp float t=fract(x)*4.,f=sf(t);
-return t<1.?lmix(c0,c1,f):t<2.?lmix(c1,c2,f):t<3.?lmix(c2,c3,f):lmix(c3,c0,f);
+highp float a=x*PI2,co=cos(a),si=sin(a);highp vec4 w=1.+vec4(co,si,-co,-si);w*=w*w*.1;
+return sqrt(max(c0*c0*w.x+c1*c1*w.y+c2*c2*w.z+c3*c3*w.w,vec3(0.)));
 }
 highp vec3 blueLoop(highp float x){
-highp float t=fract(x)*4.,f=sf(t);highp vec3 i=lmix(vec3(.059,.090,.227),ZENITH_BLUE,.84),c=lmix(SKY_BLUE,vec3(.733,.886,1.),.35);
-return t<1.?lmix(ZENITH_BLUE,i,f):t<2.?lmix(i,SKY_BLUE,f):t<3.?lmix(SKY_BLUE,c,f):lmix(c,ZENITH_BLUE,f);
+highp vec3 i=lmix(vec3(.059,.090,.227),ZENITH_BLUE,.84),c=lmix(SKY_BLUE,vec3(.733,.886,1.),.35);
+return q4(x,ZENITH_BLUE,i,SKY_BLUE,c);
 }
 highp vec3 prismLoop(highp float x){
 highp float t=fract(x)*6.,f=sf(t);highp vec3 cr=vec3(.808,.345,.424),ir=vec3(.494,.408,.831),sk=vec3(.29,.643,.847),em=vec3(.176,.604,.51);
@@ -1597,151 +1488,111 @@ return t<1.?lmix(PRISM_COBALT,PRISM_IRIS,f):t<2.?lmix(PRISM_IRIS,cr,f):t<3.?lmix
 }
 highp vec3 neonLoop(highp float x){return q4(x,vec3(.15,.75,.92),vec3(.23,.48,.96),PRISM_IRIS,vec3(.79,.34,.72));}
 highp vec3 warmLoop(highp float x){return q4(x,vec3(.86,.41,.25),vec3(.95,.62,.25),vec3(.96,.76,.39),vec3(.71,.33,.24));}
-vec3 daylightInkLoop(float x) {
-float t = fract(x) * 5., f = sf(t);
-return t < 1. ? mix(DAY_COBALT, DAY_IRIS, f)
-: t < 2. ? mix(DAY_IRIS, DAY_CORAL, f)
-: t < 3. ? mix(DAY_CORAL, DAY_AMBER, f)
-: t < 4. ? mix(DAY_AMBER, DAY_CERULEAN, f)
-: mix(DAY_CERULEAN, DAY_COBALT, f);
+vec3 daylightInkLoop(float x){
+float t=fract(x)*5.,f=sf(t);
+return t<1.?mix(DAY_COBALT,DAY_IRIS,f):t<2.?mix(DAY_IRIS,DAY_CORAL,f):t<3.?mix(DAY_CORAL,DAY_AMBER,f):t<4.?mix(DAY_AMBER,DAY_CERULEAN,f):mix(DAY_CERULEAN,DAY_COBALT,f);
 }
-highp vec3 evalBaseDark(highp float ph) {
-return uSpecModes.x > .5 ? lmix(uBaseA, uBaseB, .5 + .5 * sin(ph * PI2)) : blueLoop(ph);
+highp vec3 evalBaseDark(highp float ph){return uSpecModes.x>.5?lmix(uBaseA,uBaseB,.5+.5*sin(ph*PI2)):blueLoop(ph);}
+highp vec3 evalPrismDark(highp float ph){
+float m=uSpecModes.y;
+return m<.5?prismLoop(ph):m<1.5?lmix(uPrismA,uPrismB,.5+.5*sin(ph*PI2+1.1)):m<2.5?neonLoop(ph):warmLoop(ph);
 }
-highp vec3 evalPrismDark(highp float ph) {
-float m = uSpecModes.y;
-return m < .5 ? prismLoop(ph)
-: m < 1.5 ? lmix(uPrismA, uPrismB, .5 + .5 * sin(ph * PI2 + 1.1))
-: m < 2.5 ? neonLoop(ph)
-: warmLoop(ph);
+vec3 evalInkLight(float ph,float wP){
+float m=uSpecModes.z;
+if(m<.5)return daylightInkLoop(ph);
+float w=.5+.5*sin(ph*PI2),sw=.5+.5*sin(wP);
+return m<1.5?mix(uLightA,uLightB,w):m<2.5?mix(DAY_TERRACOTTA,mix(DAY_AMBER,vec3(.635,.247,.141),sw),.45+.45*w):m<3.5?mix(uLightA,uLightB,sw):mix(uLightA,uLightB,.5*(w+sw));
 }
-vec3 evalInkLight(float ph, float wP) {
-float m = uSpecModes.z;
-if (m < .5) return daylightInkLoop(ph);
-float w = .5 + .5 * sin(ph * PI2);
-float sw = .5 + .5 * sin(wP);
-return m < 1.5 ? mix(uLightA, uLightB, w)
-: m < 2.5 ? mix(DAY_TERRACOTTA, mix(DAY_AMBER, vec3(.635, .247, .141), sw), .45 + .45 * w)
-: m < 3.5 ? mix(uLightA, uLightB, sw)
-: mix(uLightA, uLightB, .5 * (w + sw));
-}
-vec3 sm(vec3 a, float p) {
-return uPre1.y > .001 ? mix(a, mix(uSemA, uSemB, .5 + .5 * sin(p * PI2)), uPre1.y) : a;
-}
-void main() {
-highp vec2 uv = gl_FragCoord.xy / max(uRes, vec2(1.));
-float reach = max(uReach, .01), stretch = uPre1.w, sU = max(uSurge, 0.);
+vec3 sm(vec3 a,float p){return uPre1.y>.001?mix(a,mix(uSemA,uSemB,.5+.5*sin(p*PI2)),uPre1.y):a;}
+void main(){
+highp vec2 uv=gl_FragCoord.xy/max(uRes,vec2(1.));
+float reach=max(uReach,.01),stretch=uPre1.w,sU=max(uSurge,0.);
 bool dk=uDark>.5,cv=dk&&uPre1.x>4.,isP=uSpecModes.w>.5;
 highp float y=uv.y/reach,yCut=y-.25*stretch;
-if (yCut > (cv ? 1.78 : 1.6) + .22 * sU) { outColor = vec4(0.); return; }
-highp float t = uTime;
-float fc = cv ? ss(.06, .52, uPresence) : 1.;
-highp float topFeather = 1. - ss((cv ? 1.08 : 1.15) + .14 * sU, (cv ? 1.72 : 1.58) + .22 * sU, yCut);
-if (cv) topFeather *= 1. - ss(.68, .99, uv.y);
-highp float wA = sin(uv.x * 5.2 - t * .68), wB = sin(uv.x * 8.6 + t * .46 + 1.4);
-highp float cu = .5 + .32 * wA + .18 * wB;
+if(yCut>(cv?1.78:1.6)+.22*sU){outColor=vec4(0.);return;}
+highp float t=uTime;
+float fc=cv?ss(.06,.52,uPresence):1.;
+highp float topFeather=1.-ss((cv?1.08:1.15)+.14*sU,(cv?1.72:1.58)+.22*sU,yCut);
+if(cv)topFeather*=1.-ss(.68,.99,uv.y);
+highp float wA=sin(uv.x*5.2-t*.68),wB=sin(uv.x*8.6+t*.46+1.4),cu=.5+.32*wA+.18*wB;
 highp float xD=(abs(uv.x-.5)-.33)/.14;
-highp float xE = cv
-? mix(.56, 1., ss(0., .16, uv.x) * (1. - ss(.84, 1., uv.x))) * (1. + .16 * exp(-xD*xD))
-: mix(.35, 1., ss(0., .3, uv.x) * (1. - ss(.7, 1., uv.x)));
-highp float jW = (wA * .65 + wB * .35) * .24;
-highp float hMin = max(y + stretch * (.36 * (-.2975 + jW) - .048125), 0.);
-highp float glowUpper = (cv
-? (.76 * exp(-hMin * hMin * 2.75) + .24 * exp(-hMin * 2.15)) * (.78 + .4 * cu) + exp(-uv.y * 4.5) * .18 * (1. - ss(.6, 1.3, y))
-: exp(-hMin * hMin * 4.) * (.76 + .42 * cu)) * xE;
+highp float xE=cv?mix(.56,1.,ss(0.,.16,uv.x)*(1.-ss(.84,1.,uv.x)))*(1.+.16*exp(-xD*xD)):mix(.35,1.,ss(0.,.3,uv.x)*(1.-ss(.7,1.,uv.x)));
+highp float jW=(wA*.65+wB*.35)*.24,hMin=max(y+stretch*(.36*(-.2975+jW)-.048125),0.);
+highp float glowUpper=(cv?(.76*exp(-hMin*hMin*2.75)+.24*exp(-hMin*2.15))*(.78+.4*cu)+exp(-uv.y*4.5)*.18*(1.-ss(.6,1.3,y)):exp(-hMin*hMin*4.)*(.76+.42*cu))*xE;
 if (glowUpper * topFeather < 0.0008 && abs(uSurge) < 1e-4) { outColor = vec4(0.); return; }
-highp vec2 px = gl_FragCoord.xy / max(uDpr, .5), res = uRes / max(uDpr, .5), p = (px - res * .5) / max(res.y, 1.);
-highp vec2 q = p + .09 * vec2(fbm3(p * 2.0 + vec2(t * .16, 0.)), fbm3(p * 2.0 + vec2(3.1, -t * .13))) - .045;
-highp float jut = (fbm3(vec2(px.x / 220. + t * .18, t * .11)) - .5) * .68 + jW;
-highp float h = max(y + stretch * (.36 * jut + .11 * (fbm3(vec2(px.x / 90. - t * .21, t * .14 + 3.)) - .5)), 0.);
+highp vec2 px=gl_FragCoord.xy/max(uDpr,.5),res=uRes/max(uDpr,.5),p=(px-res*.5)/max(res.y,1.);
+highp vec2 q=p+.09*vec2(fbm3(p * 2.0 + vec2(t*.16,0.)),fbm3(p * 2.0 + vec2(3.1,-t*.13)))-.045;
+highp vec2 jC=vec2(.24*sin(uv.y*3.8-t*.15)+.16*q.x,uv.y*1.35+.28*sin(uv.x*3.1+t*.22)+.18*q.y);
+highp float jut=(fbm3(vec2(px.x/220.+t*.18,t*.11)+jC)-.5)*.68+jW;
+highp float h=max(y+stretch*(.36*jut+.11*(fbm3(vec2(px.x/90.-t*.21,t*.14+3.)+jC*1.4)-.5)),0.);
 highp float glow=cv?((.76*exp(-h*h*mix(2.75,3.45,fc))+.24*exp(-h*mix(2.25,2.15,fc)))*(.78+.4*cu)+exp(-uv.y*4.5)*.18*(.15+.85*fc)*(1.-ss(.6,1.3,y))*ss(.02,.25,uPre1.z+uPresence*.35))*xE:exp(-h*h*4.)*(.76+.42*cu)*xE;
 if (glow * topFeather < 0.0008 && abs(uSurge) < 1e-4) { outColor = vec4(0.); return; }
-highp float xQ=uv.x+.055*sin(uv.x*PI2),basePhase=cv ? xQ * .85 + t * .11 + .18 * fbm3(q * 1.45) : px.x / max(res.x, 1.) * .9 + t * .15 + .22 * fbm3(q * 1.5);
-float sW = uPre1.y, eP = uPre1.z, pP = 0., dPM = 0., dB = 0., sA = 0., sDy = 0., cW = 0., cPh = 0.;
+highp float xQ=uv.x+.055*sin(uv.x*PI2),basePhase=cv?xQ*.85+t*.11+.18*fbm3(q*1.45):px.x/max(res.x,1.)*.9+t*.15+.22*fbm3(q*1.5),pP=0.;
+float sW=uPre1.y,eP=uPre1.z,dPM=0.,dB=0.,sA=0.,sDy=0.,cW=0.,cPh=0.;
 highp vec3 base=sm(evalBaseDark(basePhase),basePhase);
-highp float n = fbm(q * 3. + t * .16), fd = (1. - exp(-1.8 * glow * (.75 + .45 * n))) * INV_FIELD_NORM;
-if (!dk || eP > 1e-4 || abs(uSurge) > 1e-4) {
-pP = cv
-? xQ * (isP ? .78 : 1.05) - t * .11 + (isP ? .06 : 0.) + .31 * fbm3(q * 1.75 + vec2(t * .06, -t * .1)) + .24 * y + .1 * jut
-: uv.x * 1.18 - t * .18 + .28 * fbm3(q * 2.1 + vec2(0., t * .12)) + .14 * y;
-}
-vec3 dPT = vec3(0.);
-if (eP > 1e-4 || abs(uSurge) > 1e-4) {
-vec3 pC = sm(evalPrismDark(pP), pP);
-if (eP > 1e-4) {
-float ca = .62 + .38 * ss(-.24, .26, jut);
-if (cv) {
-highp vec3 pL = pC * pC, cL = base * base;
-float pm = ss(0., 1., eP), bL = lu(cL);
-float pu = .82 + .14 * ss(.25, .92, uPresence * .55 + eP * .45);
+highp float n=fbm(q*3.+t*.16),fd=(1.-exp(-1.8*glow*(.75+.45*n)))*INV_FIELD_NORM;
+if(!dk||eP>1e-4||abs(uSurge)>1e-4)pP=cv?xQ*(isP?.78:1.05)-t*.11+(isP?.06:0.)+.31*fbm3(q*1.75+vec2(t*.06,-t*.1))+.24*y+.1*jut:uv.x*1.18-t*.18+.28*fbm3(q*2.1+vec2(0.,t*.12))+.14*y;
+vec3 dPT=vec3(0.);
+if(eP>1e-4||abs(uSurge)>1e-4){
+vec3 pC=sm(evalPrismDark(pP),pP);
+if(eP>1e-4){
+float ca=.62+.38*ss(-.36,.38,jut);
+if(cv){
+highp vec3 pL=pC*pC,cL=base*base;
+float pm=ss(0.,1.,eP),bL=lu(cL),pu=.82+.14*ss(.25,.92,uPresence*.55+eP*.45);
 float wM = cl((pL.r - max(pL.b, isP ? pL.g * .82 : 0.)) * 1.65);
-cL = mix(mix(cL, bL * vec3(1.14, .94, .66), wM * ss(.04, .52, pm)), mix(vec3(lu(pL)), pL, pu), pm);
-base = sqrt(max(cL, vec3(0.)));
-} else if (dk) {
-float wing = ss(.04, .34, fd) * (1. - .18 * ss(.76, .99, fd));
-base = mix(base, pC, cl(eP * 1.45)) * (.86 + .28 * wing * ca);
+cL=mix(mix(cL,bL * vec3(1.14, .94, .66), wM * ss(.04, .52, pm)),mix(vec3(lu(pL)),pL,pu),pm);
+base=sqrt(max(cL,vec3(0.)));
+}else if(dk){float wing=ss(.04,.34,fd)*(1.-.18*ss(.76,.99,fd));base=mix(base,pC,cl(eP*1.45))*(.86+.28*wing*ca);}
+dPT=pC;dPM=clamp(eP*1.25*(.45+.55*ca),0.,.78);
 }
-dPT = pC;
-dPM = clamp(eP * 1.25 * (.45 + .55 * ca), 0., .78);
-}
-if (uSurge > 1e-4) {
-float sp = cl(uSurge), xR = (uv.x - .5) * 2., dy = y - (uPre0.y - .15 * xR * xR + .06 * jut);
-float arc = (dy >= 0. ? exp(-dy * dy * 24.) : exp(-dy * dy * 5.2)) * uPre0.x * ss(0., .22, uv.x) * (1. - ss(.78, 1., uv.x));
-sA = arc; sDy = dy - sp * .35;
-vec3 sC = mix(sm(uSurgeLead, pP + .2), sm(evalPrismDark(pP + sDy * 1.3), pP + sDy * 1.3), .62);
-fd = cl(fd + arc * (cv ? .4 : .52));
-if (dk) base = cv ? lmix(base, min(sC * 1.12, 1.), clamp(arc * .68, 0., .78)) : mix(base, sC, clamp(arc * .78, 0., .85));
-dB += arc * .58;
-dPT = mix(dPT, sC, cl(arc * .85));
-dPM = max(dPM, clamp(arc * .82, 0., .85));
-} else if (uSurge < -1e-4) {
-float cp = cl(-uSurge), rx = abs(uv.x - .5), dr = (rx - uPre0.y) / .135, ds = y - uPre0.z;
-float ch = (exp(-dr * dr) + .32 * (1. - cp) * exp(-rx * rx * 18.)) * exp(-ds * ds * 13.5) * (1. - ss(1.05, 1.35, y)) * uPre0.x;
-cW = ch; cPh = uv.x * 1.5 + rx * 2. - cp * .35;
-vec3 cL = sm(uChimeLead, cPh), cC = mix(mix(cL, evalPrismDark(cPh), .22), cL, sW);
-fd = cl(fd + ch * .46);
-if (dk) base = cv ? lmix(base, min(cC * 1.08, 1.), clamp(ch * .78, 0., .86)) : mix(base, cC, clamp(ch * .82, 0., .88));
-dB += ch * .42;
-dPT = mix(dPT, cC, cl(ch * .8));
-dPM = max(dPM, clamp(ch * .75, 0., .82));
+if(uSurge>1e-4){
+float sp=cl(uSurge),xR=(uv.x-.5)*2.,dy=y-(uPre0.y-.15*xR*xR+.06*jut);
+float arc=(dy>=0.?exp(-dy*dy*24.):exp(-dy*dy*5.2))*uPre0.x*ss(0.,.22,uv.x)*(1.-ss(.78,1.,uv.x));
+sA=arc;sDy=dy-sp*.35;
+vec3 sC=mix(sm(uSurgeLead,pP+.2),sm(evalPrismDark(pP+sDy*1.3),pP+sDy*1.3),.62);
+fd=cl(fd+arc*(cv?.4:.52));
+if(dk)base=cv?lmix(base,min(sC*1.12,1.),clamp(arc*.68,0.,.78)):mix(base,sC,clamp(arc*.78,0.,.85));
+dB+=arc*.58;dPT=mix(dPT,sC,cl(arc*.85));dPM=max(dPM,clamp(arc*.82,0.,.85));
+}else if(uSurge<-1e-4){
+float cp=cl(-uSurge),rx=abs(uv.x-.5),dr=(rx-uPre0.y)/.135,ds=y-uPre0.z;
+float ch=(exp(-dr*dr)+.32*(1.-cp)*exp(-rx*rx*18.))*exp(-ds*ds*13.5)*(1.-ss(1.05,1.35,y))*uPre0.x;
+cW=ch;cPh=uv.x*1.5+rx*2.-cp*.35;
+vec3 cL=sm(uChimeLead,cPh),cC=mix(mix(cL,evalPrismDark(cPh),.22),cL,sW);
+fd=cl(fd+ch*.46);
+if(dk)base=cv?lmix(base,min(cC*1.08,1.),clamp(ch*.78,0.,.86)):mix(base,cC,clamp(ch*.82,0.,.88));
+dB+=ch*.42;dPT=mix(dPT,cC,cl(ch*.8));dPM=max(dPM,clamp(ch*.75,0.,.82));
 }
 }
-float hot = .75 * ss(.65, 1., fd);
-fd *= topFeather; dB *= topFeather;
-float dotMsk = cl((cv
-? ss(.18, .44, fd) * (1. - ss(.74, .99, fd)) * (.88 * (.45 + .55 * fc)) * (.34 + .66 * ss(-.1, .24, -jut))
-: ss(.3, .55, fd) * (1. - ss(.7, .98, fd)) * .8 * ss(.12, .32, -jut)) + dB);
+float hot=.75*ss(.65,1.,fd);
+fd*=topFeather;dB*=topFeather;
+float dotMsk=cl((cv?ss(.18,.44,fd)*(1.-ss(.74,.99,fd))*(.88*(.45+.55*fc))*(.34+.66*ss(-.22,.34,-jut)):ss(.3,.55,fd)*(1.-ss(.7,.98,fd))*.8*ss(-.06,.38,-jut))+dB);
 float dA = dotMsk > 0.001 ? halftone(px,res,uv.y,t,cv?10.5:7.,dotMsk) : 0.;
-float gr = hash(px + fract(t * 7.) * 91.) - .5, a, da;
-vec3 c, dc;
-if (cv) {
-highp vec3 fl = base * base * (1.18 + .24 * ss(-.22, .26, jut) * ss(.06, .38, fd) * (1. - .14 * ss(.76, .99, fd)) * (.45 + .55 * fc))
-* (1. + .24 * hot * (.5 + .5 * fc)) * mix(.94, 1.18, cl(uIntensity));
-fl /= (1. + .26 * fl);
-c = cl3(sqrt(max(fl, vec3(0.))) + gr * .015);
-dc = cl3(sqrt(max(fl * 1.72 + vec3(.048), vec3(0.))));
-if (dPM > 1e-4) dc = mix(dc, cl3(dPT * 1.24 + .1), dPM * .74);
-a = clamp(fd * .7 * mix(.78, 1.18, cl(uIntensity)) * uPresence, 0., .86);
-da = clamp(dA * sqrt(a) * .74, 0., .7);
-} else if (dk) {
-vec3 fill = base * (1. + .28 * hot) * mix(.92, 1.24, uIntensity);
-c = fill + gr * .024;
-dc = min(fill * 1.6, 1.);
-if (dPM > 1e-4) dc = mix(dc, cl3(dPT * 1.22 + .08), dPM);
-a = clamp(fd * .56 * mix(.68, 1.24, cl(uIntensity)) * uPresence, 0., 1.);
-da = clamp(dA * sqrt(a) * .78, 0., 1.);
-} else {
-float wP = uv.x * 3.1 + t * .48 + 1.3 * n;
-float dW = clamp((.48 + .46 * eP) * (.58 + .42 * (.48 + .52 * ss(-.24, .26, jut))), 0., .94), ePr = uPre0.w;
-vec3 pI = sm(evalInkLight(pP, wP), pP);
-vec3 wB = sm(isP ? mix(DAY_COBALT, DAY_CERULEAN, .5 + .5 * sin(wP)) : evalInkLight(basePhase, wP), basePhase);
-vec3 iR = mix(wB, pI, dW);
-if (sA > 1e-4) iR = mix(iR, sm(mix(wB, evalInkLight(pP + sDy * 1.3, wP), .68), pP + sDy * 1.3), clamp(sA * .85, 0., .9));
-else if (cW > 1e-4) iR = mix(iR, sm(mix(wB, evalInkLight(cPh, wP), .45), cPh), clamp(cW * .86, 0., .9));
-c = cl3(mix(iR, mix(uHotAnchor, wB * .88, sW), hot * .24) + gr * .022);
-dc = cl3(mix(wB * .86, pI * .92, clamp(.26 + dPM * .68, 0., .9)));
-a = clamp(fd * .66 * mix(1.02, 1.62, cl(uIntensity)) * ePr, 0., .84);
-da = clamp(dA * (.52 + .44 * sqrt(a)) * ePr, 0., .88);
+float gr=hash(px+fract(t*7.)*91.)-.5,a,da;
+vec3 c,dc;
+if(cv){
+highp vec3 fl=base*base*(1.18+.24*ss(-.34,.36,jut)*ss(.06,.38,fd)*(1.-.14*ss(.76,.99,fd))*(.45+.55*fc))*(1.+.24*hot*(.5+.5*fc))*mix(.94,1.18,cl(uIntensity));
+fl/=(1.+.26*fl);
+c=cl3(sqrt(max(fl,vec3(0.)))+gr*.015);
+dc=cl3(sqrt(max(fl*1.72+vec3(.048),vec3(0.))));
+if(dPM>1e-4)dc=mix(dc,cl3(dPT*1.24+.1),dPM*.74);
+a=clamp(fd*.7*mix(.78,1.18,cl(uIntensity))*uPresence,0.,.86);
+da=clamp(dA*sqrt(a)*.74,0.,.7);
+}else if(dk){
+vec3 fill=base*(1.+.28*hot)*mix(.92,1.24,uIntensity);
+c=fill+gr*.024;dc=min(fill*1.6,1.);
+if(dPM>1e-4)dc=mix(dc,cl3(dPT*1.22+.08),dPM);
+a=clamp(fd*.56*mix(.68,1.24,cl(uIntensity))*uPresence,0.,1.);
+da=clamp(dA*sqrt(a)*.78,0.,1.);
+}else{
+float wP=uv.x*3.1+t*.48+1.3*n,dW=clamp((.48+.46*eP)*(.58+.42*(.48+.52*ss(-.36,.38,jut))),0.,.94),ePr=uPre0.w;
+vec3 pI=sm(evalInkLight(pP,wP),pP),wB=sm(isP?mix(DAY_COBALT,DAY_CERULEAN,.5+.5*sin(wP)):evalInkLight(basePhase,wP),basePhase),iR=mix(wB,pI,dW);
+if(sA>1e-4)iR=mix(iR,sm(mix(wB,evalInkLight(pP+sDy*1.3,wP),.68),pP+sDy*1.3),clamp(sA*.85,0.,.9));
+else if(cW>1e-4)iR=mix(iR,sm(mix(wB,evalInkLight(cPh,wP),.45),cPh),clamp(cW*.86,0.,.9));
+c=cl3(mix(iR,mix(uHotAnchor,wB*.88,sW),hot*.24)+gr*.022);
+dc=cl3(mix(wB*.86,pI*.92,clamp(.26+dPM*.68,0.,.9)));
+a=clamp(fd*.66*mix(1.02,1.62,cl(uIntensity))*ePr,0.,.84);
+da=clamp(dA*(.52+.44*sqrt(a))*ePr,0.,.88);
 }
 highp float outAlpha=clamp(a+da*(1.-a),0.,1.);
 highp vec3 premulRgb=clamp(c,0.,1.)*a*(1.-da)+clamp(dc,0.,1.)*da;
@@ -1849,9 +1700,7 @@ outColor = clamp(vec4(premulRgb, outAlpha), 0., 1.);
       prog = built.prog; u = built.u;
     }
     try { build(); } catch { try { free(); } catch {} return null; }
-    const u1 = (loc, v) => { if (loc) gl.uniform1f(loc, v); };
-    const u3 = (loc, v) => { if (loc && typeof gl.uniform3f === 'function') gl.uniform3f(loc, v[0], v[1], v[2]); };
-    const u4 = (loc, v) => { if (loc && typeof gl.uniform4f === 'function') gl.uniform4f(loc, v[0], v[1], v[2], v[3]); };
+    const { u1, u2, u3, u4 } = mkGlU(gl);
     return {
       mode: 'webgl2', build, isContextLost: () => !!(gl.isContextLost?.()),
       clear() { if (!prog || gl.isContextLost?.()) return; gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); },
@@ -1859,7 +1708,7 @@ outColor = clamp(vec4(premulRgb, outAlpha), 0., 1.);
         if (!prog || gl.isContextLost?.()) return;
         const hu = computeHorizonUniforms(dark, presence, prism, surge, speed, spectrumCode, semanticCode);
         gl.viewport(0, 0, w, h); gl.useProgram(prog);
-        gl.uniform2f(u.uRes, w, h); u1(u.uDpr, dpr); u1(u.uTime, timeSec);
+        u2(u.uRes, w, h); u1(u.uDpr, dpr); u1(u.uTime, timeSec);
         u1(u.uDark, dark ? 1 : 0); u1(u.uReach, reach); u1(u.uIntensity, intensity);
         u1(u.uPresence, presence); u1(u.uPrism, prism); u1(u.uSurge, surge);
         u1(u.uSpeed, speed); u1(u.uSpectrum, spectrumCode); u1(u.uSemantic, semanticCode);
@@ -1900,7 +1749,7 @@ outColor = clamp(vec4(premulRgb, outAlpha), 0., 1.);
     return {
       mode: '2d', build() {},
       clear() {
-        if (typeof ctx.clearRect === 'function') ctx.clearRect(0, 0, canvas.width || 0, canvas.height || 0);
+        if (isFn(ctx.clearRect)) ctx.clearRect(0, 0, canvas.width || 0, canvas.height || 0);
         else if (canvas.width > 0 && canvas.height > 0) { ensureImage(canvas.width, canvas.height); pixels.fill(0); ctx.putImageData(image, 0, 0); }
       },
       draw(w, h, dpr, tS, dk, it, pr, rch = DEFAULT_HORIZON_AURA.reach, pm = 0, sg = 0, spd = 1, sC = 0, seC = 0) {
@@ -2041,9 +1890,7 @@ outColor = clamp(vec4(premulRgb, outAlpha), 0., 1.);
     let startMs = null, lastClk = null, lastRaw = null, flowSec = 0, lastDraw = -Infinity;
     let lDark = null, lStr = -1, lReach = -1, lPrism = -1, lSurge = -9, lSpeed = -1, lConv = null;
     let lSpec = -1, lSem = -1, lPal = '', semMix = 0, holdSem = 0, clrZ = false, stale = true, slp = false;
-    const onCL = (e) => { e?.preventDefault?.(); try { opts?.onContextLost?.(e); } catch {} };
-    const onCR = () => { try { ren?.build?.(); } catch {} stale = true; };
-    if (!extRen && canvas.addEventListener) { canvas.addEventListener('webglcontextlost', onCL); canvas.addEventListener('webglcontextrestored', onCR); }
+    const unbindCtx = extRen ? null : bindCtxEv(canvas, (e) => { e?.preventDefault?.(); try { opts?.onContextLost?.(e); } catch {} }, () => { try { ren?.build?.(); } catch {} stale = true; });
     function syncSize(w, h, ndIn) {
       const nw = mx(0, M.round(Number(w || 0))), nh = mx(0, M.round(Number(h || 0)));
       const nd = capGlowDpr(nw, nh, ndIn || dpr || 1);
@@ -2154,12 +2001,12 @@ outColor = clamp(vec4(premulRgb, outAlpha), 0., 1.);
       drawStaticSnapshot: (n, a = {}, s, e) => { stale = true; return renderIn(n, a, s, e, true); },
       dispose(keep) {
         slp = true;
-        if (!extRen && canvas.removeEventListener) { canvas.removeEventListener('webglcontextlost', onCL); canvas.removeEventListener('webglcontextrestored', onCR); }
+        unbindCtx?.();
         ren?.dispose(keep);
       },
     };
   }
-  const WORKER_SHADERS = Object.freeze({ glowVs: GLOW_VERT_SHADER, glowFs: HORIZON_FRAGMENT_SHADER, fieldVs: VERTEX_SHADER, fieldFs: FRAGMENT_SHADER });
+  const WORKER_SHADERS = freeze({ glowVs: GLOW_VERT_SHADER, glowFs: HORIZON_FRAGMENT_SHADER, fieldVs: VERTEX_SHADER, fieldFs: FRAGMENT_SHADER });
   return {
     RIPPLE, SPECTRUM, SPECTRUM_LIGHT, HORIZON_SPECTRUM, HORIZON_PRISM_STOPS, HORIZON_DAYLIGHT_STOPS,
     HORIZON_SPECTRUM_MODES, HORIZON_SEMANTIC_MODES, HORIZON_FRAGMENT_SHADER, GLOW_VERT_SHADER, GLOW_FRAG_SHADER,

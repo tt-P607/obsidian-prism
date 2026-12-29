@@ -306,6 +306,7 @@ test('FSM 2: Per-Channel circuit breaker trips to cooldown after 3 consecutive f
       sideStage: 'off',
       nativeSkin: 'off',
       convReorder: 'off',
+      motionLevel: 'off',
     },
   });
   daemon.cdp.shouldEnableThought = () => true;
@@ -840,7 +841,7 @@ test('Phase 4D: all 16 channel builders wrap execution in structured try/catch e
   };
 
   for (const ch of cdp.CHANNEL_REGISTRY) {
-    const cfgForCh = ch.id === 'mascot' || ch.id === 'mascotBond' || ch.id === 'homeStudio' ? { ...allEnabledCfg, themeId: 'classic' } : allEnabledCfg;
+    const cfgForCh = ch.id === 'mascot' || ch.id === 'mascotBond' || ch.id === 'homeStudio' || ch.id === 'holidaySnow' ? { ...allEnabledCfg, themeId: 'classic' } : allEnabledCfg;
     let expr = ch._buildForReport(cfgForCh, { noDiskCache: true });
     if (ch.id === 'themePack' && !expr) {
       const cssText = ':root{--ag-sample-theme:1;}';
@@ -852,10 +853,8 @@ test('Phase 4D: all 16 channel builders wrap execution in structured try/catch e
     }
     assert.ok(typeof expr === 'string' && expr.length > 0, `Channel ${ch.id} must build non-empty expression`);
     assert.doesNotThrow(() => new vm.Script(expr), `Channel ${ch.id} expression with error boundary must parse cleanly`);
-    assert.ok(
-      expr.includes(`status: 'error', channel: '${ch.id}'`),
-      `Channel ${ch.id} expression must declare structured error boundary with channel: '${ch.id}'`
-    );
+    // Runtime structured error boundary ({ ok: false, status: 'error', channel: ch.id }) is verified via hostile VM execution below
+    // so minified and string-pooled channels (thought, telemetry, contextMenu, composerDrafts) are checked by behavior rather than source spacing.
 
     // Inject a hostile getter on window/document that throws synchronously inside the channel shell
     const bomb = new TypeError(`simulated-${ch.id}-crash`);

@@ -23,6 +23,7 @@ function matchLocaleTag(lo) {
   if (/^tr(?:$|-)/.test(lo) || lo === 'turkish' || lo === 'türkçe' || lo === 'turkce') return 'tr';
   if (/^vi(?:$|-)/.test(lo) || lo === 'vietnamese' || lo === 'tiếng việt' || lo === 'tieng viet') return 'vi';
   if (/^pt(?:$|-)/.test(lo) || lo === 'portuguese' || lo === 'português' || lo === 'portugues') return 'pt-BR';
+  if (/^ru(?:$|-)/.test(lo) || lo === 'russian' || lo === 'русский' || lo === 'russkiy') return 'ru';
   return 'en';
 }
 

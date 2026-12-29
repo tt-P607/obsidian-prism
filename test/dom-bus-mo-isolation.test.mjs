@@ -1110,3 +1110,47 @@ test('dom-bus P1-3: isEditorChildListTarget WeakMap pre-filter skips Lexical typ
   uHigh(); uNormal(); uLow(); uOptIn();
   bus.dispose(doc, win);
 });
+
+test('dom-bus Battle A: setDragResizing mirrors both HTML lock attrs (and clears on dispose) & dispatchMo skips dual-owned targets unless includeOwned', () => {
+  const { doc, win, mos } = createEnv();
+  const bus = domBusMod.createInstance(doc, win);
+  assert.equal(typeof bus.isOwnedNode, 'function');
+
+  const ownA = doc.createElement('div', { 'data-ag-owned': '1' });
+  const ownB = doc.createElement('div', { 'data-ag-prism-theme-pack-owned': '1' });
+  const hostEl = doc.createElement('div');
+  doc.body.appendChild(ownA);
+  doc.body.appendChild(ownB);
+  doc.body.appendChild(hostEl);
+  assert.equal(bus.isOwnedNode(ownA), true);
+  assert.equal(bus.isOwnedNode(ownB), true);
+  assert.equal(bus.isOwnedNode(hostEl), false);
+
+  const normalHits = [], optInHits = [];
+  const u1 = bus.subscribe('normal-skip-owned', (ms) => normalHits.push(...ms), { priority: 'normal', filter: () => true, observeOptions: { attributes: true, subtree: true } });
+  const u2 = bus.subscribe('opt-in-owned', (ms) => optInHits.push(...ms), { priority: 'normal', includeOwned: true, filter: () => true, observeOptions: { attributes: true, subtree: true } });
+  const rootMo = mos.find((m) => m.connected);
+  assert.ok(rootMo);
+
+  const recA = { type: 'attributes', attributeName: 'style', target: ownA };
+  const recB = { type: 'attributes', attributeName: 'class', target: ownB };
+  const recH = { type: 'attributes', attributeName: 'class', target: hostEl };
+  rootMo.emit([recA, recB, recH]);
+  assert.deepEqual(normalHits, [recH], 'default subscriber must ignore both data-ag-owned and data-ag-prism-theme-pack-owned targets');
+  assert.deepEqual(optInHits, [recA, recB, recH], 'includeOwned:true subscriber receives all records');
+
+  bus.setDragResizing(true);
+  assert.equal(doc.documentElement.getAttribute('data-ag-cs-resizing'), '1');
+  assert.equal(doc.documentElement.getAttribute('data-ag-cs-drag-sorting'), '1');
+  bus.setDragResizing(false);
+  assert.equal(doc.documentElement.getAttribute('data-ag-cs-resizing'), null);
+  assert.equal(doc.documentElement.getAttribute('data-ag-cs-drag-sorting'), null);
+
+  // Also cleared cleanly on dispose()
+  bus.setDragResizing(true);
+  assert.equal(doc.documentElement.getAttribute('data-ag-cs-drag-sorting'), '1');
+  u1(); u2();
+  bus.dispose(doc, win);
+  assert.equal(doc.documentElement.getAttribute('data-ag-cs-resizing'), null);
+  assert.equal(doc.documentElement.getAttribute('data-ag-cs-drag-sorting'), null);
+});

@@ -684,6 +684,7 @@ test('Prism Theme Token semantic contract layer, Ad Astra/host pass-through, Ch1
     fs.copyFileSync(path.join(ROOT, 'style.css'), path.join(tmpRoot, 'style.css'));
     const tmpTok = path.join(tmpRoot, 'src', 'theme', 'prism-theme-tokens.css');
     fs.copyFileSync(tokensPath, tmpTok);
+    fs.copyFileSync(path.join(ROOT, 'src/theme/step-expand.css'), path.join(tmpRoot, 'src/theme/step-expand.css'));
     const compiler = createCh1Compiler({ rootDir: tmpRoot, pluginVersion: '1.0.9' });
     const sig1 = compiler.getCssSig();
     const css1 = compiler.readCss();

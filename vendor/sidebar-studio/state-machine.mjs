@@ -2,6 +2,7 @@
 import { TR_GREETING_POOL, TR_HERO_GREETING_POOL } from './greetings-tr.mjs';
 import { VI_GREETING_POOL, VI_HERO_GREETING_POOL } from './greetings-vi.mjs';
 import { PT_BR_GREETING_POOL, PT_BR_HERO_GREETING_POOL } from './greetings-pt-br.mjs';
+import { RU_GREETING_POOL, RU_HERO_GREETING_POOL } from './greetings-ru.mjs';
 
 export const SCHEMA_VERSION = 2;
 
@@ -196,6 +197,7 @@ export const GREETING_POOLS = Object.freeze({
   tr: TR_GREETING_POOL,
   vi: VI_GREETING_POOL,
   'pt-BR': PT_BR_GREETING_POOL,
+  ru: RU_GREETING_POOL,
 });
 
 export function normalizeGreetingLang(rawLang) {
@@ -210,6 +212,7 @@ export function normalizeGreetingLang(rawLang) {
   if (s.startsWith('tr') || s === 'turkish' || s === 'türkçe') return 'tr';
   if (s.startsWith('vi') || s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
   if (/^pt(?:$|-)|^portugu[eê]s|^portuguese/.test(s)) return 'pt-BR';
+  if (/^ru(?:$|-)|^russian|^русск/.test(s)) return 'ru';
   if (s.startsWith('en')) return 'en';
   return 'zh-CN';
 }
@@ -367,6 +370,7 @@ export const HERO_GREETING_POOLS = Object.freeze({
   tr: TR_HERO_GREETING_POOL,
   vi: VI_HERO_GREETING_POOL,
   'pt-BR': PT_BR_HERO_GREETING_POOL,
+  ru: RU_HERO_GREETING_POOL,
 });
 
 export function formatHeroGreeting(lang = 'zh-CN', userName = '', seedIndex = 0) {

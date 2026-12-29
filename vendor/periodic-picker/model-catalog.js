@@ -36,23 +36,23 @@
     var AUX_PAGE_SIZE = 6;
     var DEFAULT_MAX_CONTEXT_TOKENS = 524288; /* Antigravity 512K standard context capacity */
 
-    var EFFORT_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
-    var EFFORT_NORM_MAP={off:0.12,minimal:0.2,low:0.25,medium:0.5,high:0.78,xhigh:1.0,max:1.0};
-    var EFFORT_LABELS={off:'Off',minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'Extra',max:'Max'};
-    var EFFORT_LABELS_ZH={off:'关闭',minimal:'极低',low:'低思考',medium:'中思考',high:'高思考',xhigh:'超高',max:'极高'};
-    var EFFORT_LABELS_ZH_TW={off:'關閉',minimal:'極低',low:'低思考',medium:'中思考',high:'高思考',xhigh:'超高',max:'極高'};
+    var EFFORT_ORDER = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'ultra', 'max'];
+    var EFFORT_NORM_MAP={off:0.12,minimal:0.2,low:0.25,medium:0.5,high:0.78,xhigh:0.94,ultra:1.0,max:1.0};
+    var EFFORT_LABELS={off:'Off',minimal:'Minimal',low:'Low',medium:'Medium',high:'High',xhigh:'Extra',ultra:'Ultra',max:'Max'};
+    var EFFORT_LABELS_ZH={off:'无',minimal:'极低',low:'低',medium:'中',high:'高',xhigh:'极高',ultra:'极致',max:'最大'};
+    var EFFORT_LABELS_ZH_TW={off:'無',minimal:'極低',low:'低',medium:'中',high:'高',xhigh:'極高',ultra:'極致',max:'最大'};
 
     var MODEL_TRIGGER_TEXT_RE =
       /(?:gemini|hydrogen|helium|carbon|neon|argon|flash|claude|sonnet|opus|haiku|gpt|openai|o1|o3|o4|codex|orchestrator|编排|调度器)/i;
 
     var EXCLUDED_FAMILY_RE =
-      /\b(?:orchestrator|claude|anthropic|sonnet|opus|haiku|gpt|openai|codex|deepseek|llama|mistral|qwen)\b|\bo[134](?:-[a-z0-9]+)?\b|编排|调度器/i;
+      /\b(?:orchestrator|flash|banana|image|imagen|claude|anthropic|sonnet|opus|haiku|gpt|openai|codex|deepseek|llama|mistral|qwen)\b|\bo[134](?:-[a-z0-9]+)?\b|编排|调度器/i;
 
     var ZH_EFFORT_PAREN_RE =
-      /\s*[（(]\s*(超高|极高|極高|特高|很高|超深|高思考|高推理|中思考|中等思考|低思考|低推理|极低|極低|最小|最低|极简|極簡|最高|最大|极限|極限|深度思考|思考中?|中等|高|中|低|自动|自動|关闭|關閉|不推理)\s*[)）]\s*$/;
+      /\s*[（(]\s*(超高|极高|極高|特高|很高|超深|极致思考|極致思考|极致|極致|高思考|高推理|中思考|中等思考|低思考|低推理|极低|極低|最小|最低|极简|極簡|最高|最大|极限|極限|深度思考|思考中?|中等|高|中|低|自动|自動|关闭|關閉|不推理|无|無)\s*[)）]\s*$/;
 
     var EN_EFFORT_PAREN_RE =
-      /\s*\(\s*(off|minimal|low|medium|med|high|xhigh|extra(?:\s+high)?|max|auto)(?:\s+thinking)?\s*\)\s*$/i;
+      /\s*\(\s*(off|minimal|low|medium|med|high|xhigh|extra(?:\s+high)?|ultra|max|auto)(?:\s+thinking)?\s*\)\s*$/i;
 
     /* Compact 90-slot main periodic table (18 cols x 7 rows): [z,sym,name,zh,mass,row,col,group,numLabel?] */
     var RAW_SLOTS_90 = [
@@ -262,46 +262,10 @@
     };
 
     var MINI_BADGE_THEME_SUBSTRATES = {
-      'obsidian-dark': {
-        surfaceRgb: [255, 255, 255],
-        surfaceBaseAlpha: 0.038,
-        tintSurfaceAlpha: 0.092,
-        borderRgb: [218, 228, 255],
-        borderAlpha: 0.19,
-        fgRgb: [204, 212, 226],
-        fgTintMix: 0.36,
-        borderTintMix: 0.28,
-      },
-      'warm-dark': {
-        surfaceRgb: [245, 236, 222],
-        surfaceBaseAlpha: 0.046,
-        tintSurfaceAlpha: 0.096,
-        borderRgb: [232, 206, 174],
-        borderAlpha: 0.22,
-        fgRgb: [218, 208, 194],
-        fgTintMix: 0.38,
-        borderTintMix: 0.30,
-      },
-      'crystal-light': {
-        surfaceRgb: [15, 23, 42],
-        surfaceBaseAlpha: 0.056,
-        tintSurfaceAlpha: 0.096,
-        borderRgb: [15, 23, 42],
-        borderAlpha: 0.22,
-        fgRgb: [26, 36, 52],
-        fgTintMix: 0.24,
-        borderTintMix: 0.26,
-      },
-      'alabaster-light': {
-        surfaceRgb: [42, 32, 20],
-        surfaceBaseAlpha: 0.062,
-        tintSurfaceAlpha: 0.096,
-        borderRgb: [42, 32, 20],
-        borderAlpha: 0.23,
-        fgRgb: [36, 30, 24],
-        fgTintMix: 0.22,
-        borderTintMix: 0.24,
-      },
+      'obsidian-dark': { surfaceRgb: [255, 255, 255], surfaceBaseAlpha: 0.038, tintSurfaceAlpha: 0.092, borderRgb: [218, 228, 255], borderAlpha: 0.19, fgRgb: [204, 212, 226], fgTintMix: 0.36, borderTintMix: 0.28 },
+      'warm-dark': { surfaceRgb: [245, 236, 222], surfaceBaseAlpha: 0.046, tintSurfaceAlpha: 0.096, borderRgb: [232, 206, 174], borderAlpha: 0.22, fgRgb: [218, 208, 194], fgTintMix: 0.38, borderTintMix: 0.30 },
+      'crystal-light': { surfaceRgb: [15, 23, 42], surfaceBaseAlpha: 0.056, tintSurfaceAlpha: 0.096, borderRgb: [15, 23, 42], borderAlpha: 0.22, fgRgb: [26, 36, 52], fgTintMix: 0.24, borderTintMix: 0.26 },
+      'alabaster-light': { surfaceRgb: [42, 32, 20], surfaceBaseAlpha: 0.062, tintSurfaceAlpha: 0.096, borderRgb: [42, 32, 20], borderAlpha: 0.23, fgRgb: [36, 30, 24], fgTintMix: 0.22, borderTintMix: 0.24 },
     };
 
     /* V14 Google DeepMind Official Spectrum HUD Gem Tokens */
@@ -414,119 +378,18 @@
       { key: 'tps', zh: '吞吐极速', en: 'Velocity', vertexZh: '极速', vertexEn: 'Speed' },
     ];
 
-    var BENCHMARK_CEILINGS = {
-      aa: 100,
-      term: 100,
-      'HLE-D': 100,
-      'GPQA-D': 100,
-      'MMLU-Pro': 100,
-      'SWE-Pro': 100,
-      AutoBench: 100,
-      DeepSWE: 100,
-      'SWE-Ver': 100,
-      'SWE-Verified': 100,
-      tps: 400,
-    };
+    var BENCHMARK_CEILINGS = { aa: 100, term: 100, 'HLE-D': 100, 'GPQA-D': 100, 'MMLU-Pro': 100, 'SWE-Pro': 100, AutoBench: 100, DeepSWE: 100, 'SWE-Ver': 100, 'SWE-Verified': 100, tps: 400 };
 
     var BENCHMARK_2026Q4_DB = {
-      10: {
-        sciName: 'HLE-D',
-        sweName: 'AutoBench',
-        tps: 110,
-        tiers: {
-          low: { aa: 47, term: 32.8, sci: 54.2, swe: 64.0 },
-          medium: { aa: 55, term: 51.4, sci: 62.8, swe: 72.5 },
-          high: { aa: 60, term: 61.9, sci: 68.4, swe: 77.8 },
-          xhigh: { aa: 61, term: 63.6, sci: 71.3, swe: 79.3 },
-        },
-        defaultTier: 'high',
-      },
-      6: {
-        sciName: 'HLE-D',
-        sweName: 'SWE-Pro',
-        tps: 68,
-        tiers: {
-          low: { aa: 50, term: 46.5, sci: 55.0, swe: 74.0 },
-          medium: { aa: 56, term: 58.4, sci: 63.5, swe: 80.6 },
-          high: { aa: 60, term: 65.2, sci: 69.1, swe: 84.5 },
-        },
-        defaultTier: 'high',
-      },
-      18: {
-        sciName: 'HLE-D',
-        sweName: 'AutoBench',
-        tps: 82,
-        tiers: {
-          low: { aa: 42, term: 44.0, sci: 45.0, swe: 62.0 },
-          medium: { aa: 47, term: 57.1, sci: 52.4, swe: 69.5 },
-          high: { aa: 50, term: 55.1, sci: 56.7, swe: 72.4 },
-        },
-        defaultTier: 'high',
-      },
-      1: {
-        sciName: 'HLE-D', sweName: 'AutoBench', tps: 168,
-        tiers: {
-          low: { aa: 38, term: 18.5, sci: 32.2, swe: 60.5 },
-          medium: { aa: 46, term: 41.2, sci: 46.5, swe: 68.4 },
-          high: { aa: 51, term: 54.0, sci: 54.6, swe: 74.2 },
-          xhigh: { aa: 54, term: 53.5, sci: 58.8, swe: 76.1 },
-        },
-        defaultTier: 'high',
-      },
-      2: {
-        sciName: 'HLE-D', sweName: 'AutoBench', tps: 195,
-        tiers: {
-          low: { aa: 41, term: 26.4, sci: 36.8, swe: 63.2 },
-          medium: { aa: 49, term: 46.8, sci: 49.4, swe: 71.0 },
-          high: { aa: 54, term: 58.2, sci: 57.6, swe: 76.5 },
-          xhigh: { aa: 57, term: 60.4, sci: 62.1, swe: 78.4 },
-        },
-        defaultTier: 'high',
-      },
-      'claude-opus': {
-        sciName: 'GPQA-D',
-        sweName: 'SWE-Pro',
-        tps: 54,
-        tiers: {
-          low: { aa: 51, term: 54.2, sci: 86.4, swe: 79.5 },
-          medium: { aa: 57, term: 61.5, sci: 91.2, swe: 85.8 },
-          high: { aa: 60, term: 66.4, sci: 93.9, swe: 89.9 },
-        },
-        defaultTier: 'high',
-      },
-      'claude-sonnet': {
-        sciName: 'GPQA-D',
-        sweName: 'SWE-Pro',
-        tps: 88,
-        tiers: {
-          low: { aa: 46, term: 53.0, sci: 85.0, swe: 71.2 },
-          medium: { aa: 52, term: 61.8, sci: 90.8, swe: 77.4 },
-          high: { aa: 56, term: 70.6, sci: 94.1, swe: 81.3 },
-        },
-        defaultTier: 'high',
-      },
-      flash: {
-        sciName: 'GPQA-D',
-        sweName: 'DeepSWE',
-        tps: 215,
-        tiers: {
-          low: { aa: 25, term: 14.2, sci: 84.0, swe: 64.2 },
-          medium: { aa: 28, term: 17.5, sci: 91.5, swe: 70.1 },
-          high: { aa: 31, term: 19.7, sci: 95.3, swe: 73.7 },
-        },
-        defaultTier: 'high',
-      },
-      'gpt-oss': {
-        sciName: 'MMLU-Pro',
-        sweName: 'SWE-Verified',
-        tps: 135,
-        tiers: {
-          low: { aa: 44, term: 31.4, sci: 79.2, swe: 33.6 },
-          medium: { aa: 44, term: 31.4, sci: 79.2, swe: 33.6 },
-          high: { aa: 44, term: 31.4, sci: 79.2, swe: 33.6 },
-        },
-        defaultTier: 'high',
-      },
+      10: { sciName: 'HLE-D', sweName: 'AutoBench', tps: 110, defaultTier: 'high', tiers: { low: { aa: 47, term: 32.8, sci: 54.2, swe: 64.0 }, medium: { aa: 55, term: 51.4, sci: 62.8, swe: 72.5 }, high: { aa: 60, term: 61.9, sci: 68.4, swe: 77.8 }, xhigh: { aa: 61, term: 63.6, sci: 71.3, swe: 79.3 } } },
+      6: { sciName: 'HLE-D', sweName: 'SWE-Pro', tps: 68, defaultTier: 'high', tiers: { low: { aa: 50, term: 46.5, sci: 55.0, swe: 74.0 }, medium: { aa: 56, term: 58.4, sci: 63.5, swe: 80.6 }, high: { aa: 60, term: 65.2, sci: 69.1, swe: 84.5 } } },
+      18: { sciName: 'HLE-D', sweName: 'AutoBench', tps: 82, defaultTier: 'high', tiers: { low: { aa: 42, term: 44.0, sci: 45.0, swe: 62.0 }, medium: { aa: 47, term: 57.1, sci: 52.4, swe: 69.5 }, high: { aa: 50, term: 55.1, sci: 56.7, swe: 72.4 } } },
+      1: { sciName: 'HLE-D', sweName: 'AutoBench', tps: 168, defaultTier: 'high', tiers: { low: { aa: 38, term: 18.5, sci: 32.2, swe: 60.5 }, medium: { aa: 46, term: 41.2, sci: 46.5, swe: 68.4 }, high: { aa: 51, term: 54.0, sci: 54.6, swe: 74.2 }, xhigh: { aa: 54, term: 53.5, sci: 58.8, swe: 76.1 } } },
+      2: { sciName: 'HLE-D', sweName: 'AutoBench', tps: 195, defaultTier: 'high', tiers: { low: { aa: 41, term: 26.4, sci: 36.8, swe: 63.2 }, medium: { aa: 49, term: 46.8, sci: 49.4, swe: 71.0 }, high: { aa: 54, term: 58.2, sci: 57.6, swe: 76.5 }, xhigh: { aa: 57, term: 60.4, sci: 62.1, swe: 78.4 } } },
+      'claude-opus': { sciName: 'GPQA-D', sweName: 'SWE-Pro', tps: 54, defaultTier: 'high', tiers: { low: { aa: 51, term: 54.2, sci: 86.4, swe: 79.5 }, medium: { aa: 57, term: 61.5, sci: 91.2, swe: 85.8 }, high: { aa: 60, term: 66.4, sci: 93.9, swe: 89.9 } } },
+      'claude-sonnet': { sciName: 'GPQA-D', sweName: 'SWE-Pro', tps: 88, defaultTier: 'high', tiers: { low: { aa: 46, term: 53.0, sci: 85.0, swe: 71.2 }, medium: { aa: 52, term: 61.8, sci: 90.8, swe: 77.4 }, high: { aa: 56, term: 70.6, sci: 94.1, swe: 81.3 } } },
+      flash: { sciName: 'GPQA-D', sweName: 'DeepSWE', tps: 215, defaultTier: 'high', tiers: { low: { aa: 25, term: 14.2, sci: 84.0, swe: 64.2 }, medium: { aa: 28, term: 17.5, sci: 91.5, swe: 70.1 }, high: { aa: 31, term: 19.7, sci: 95.3, swe: 73.7 } } },
+      'gpt-oss': { sciName: 'MMLU-Pro', sweName: 'SWE-Verified', tps: 135, defaultTier: 'high', tiers: { low: { aa: 44, term: 31.4, sci: 79.2, swe: 33.6 }, medium: { aa: 44, term: 31.4, sci: 79.2, swe: 33.6 }, high: { aa: 44, term: 31.4, sci: 79.2, swe: 33.6 } } },
     };
 
     var ELEMENT_SPEC_PROFILES = {
@@ -543,191 +406,78 @@
         scenesZh: ['高速执行', '512K 并发', '敏捷迭代'], scenesEn: ['Fast Exec', '512K Fast', 'Agile Flow'],
       },
       6: {
-        badge: '06 · C · PRO',
-        accentHex: '#3B82F6',
-        secondaryHex: '#67E8F9',
-        accentHexLight: '#1D4ED8',
-        secondaryHexLight: '#0284C7',
-        glowRgba: 'rgba(59, 130, 246, 0.30)',
-        roleTag: 'COBALT · PRO',
-        switchSpecZh: 'Cobalt Diamond Prism',
-        switchSpecEn: 'Cobalt Diamond Prism',
-        taglineZh: '第 14 族四价碳基核心 · 旗舰深度合成与复杂工程主力',
-        taglineEn: 'Group 14 Tetravalent Carbon · Flagship Deep Synthesis & Architecture',
-        scenesZh: ['深度推理', '512K 架构', '代码主力'],
-        scenesEn: ['Reasoning', '512K Arch', 'Code Pro'],
+        badge: '06 · C · PRO', accentHex: '#3B82F6', secondaryHex: '#67E8F9', accentHexLight: '#1D4ED8', secondaryHexLight: '#0284C7',
+        glowRgba: 'rgba(59, 130, 246, 0.30)', roleTag: 'COBALT · PRO', switchSpecZh: 'Cobalt Diamond Prism', switchSpecEn: 'Cobalt Diamond Prism',
+        taglineZh: '第 14 族四价碳基核心 · 旗舰深度合成与复杂工程主力', taglineEn: 'Group 14 Tetravalent Carbon · Flagship Deep Synthesis & Architecture',
+        scenesZh: ['深度推理', '512K 架构', '代码主力'], scenesEn: ['Reasoning', '512K Arch', 'Code Pro'],
       },
       10: {
-        badge: '10 · Ne · FLOW',
-        accentHex: '#FF6B4A',
-        secondaryHex: '#FFB347',
-        accentHexLight: '#EA580C',
-        secondaryHexLight: '#D97706',
-        glowRgba: 'rgba(255, 107, 74, 0.30)',
-        roleTag: 'CORAL · FLOW',
-        switchSpecZh: 'Coral-Gold Glass',
-        switchSpecEn: 'Coral-Gold Glass',
-        taglineZh: '第 18 族稀有气体 · 低延迟流式多模态与创意前端核',
-        taglineEn: 'Group 18 Noble Gas · Luminous Low-Latency Multimodal & UI Craft',
-        scenesZh: ['流式编码', '多模态', '创意前沿'],
-        scenesEn: ['Live Coding', 'Multimodal', 'UI Craft'],
+        badge: '10 · Ne · FLOW', accentHex: '#FF6B4A', secondaryHex: '#FFB347', accentHexLight: '#EA580C', secondaryHexLight: '#D97706',
+        glowRgba: 'rgba(255, 107, 74, 0.30)', roleTag: 'CORAL · FLOW', switchSpecZh: 'Coral-Gold Glass', switchSpecEn: 'Coral-Gold Glass',
+        taglineZh: '第 18 族稀有气体 · 低延迟流式多模态与创意前端核', taglineEn: 'Group 18 Noble Gas · Luminous Low-Latency Multimodal & UI Craft',
+        scenesZh: ['流式编码', '多模态', '创意前沿'], scenesEn: ['Live Coding', 'Multimodal', 'UI Craft'],
       },
       18: {
-        badge: '18 · Ar · PRO',
-        accentHex: '#7C5CFF',
-        secondaryHex: '#4F7CFF',
-        accentHexLight: '#6D28D9',
-        secondaryHexLight: '#4338CA',
-        glowRgba: 'rgba(124, 92, 255, 0.30)',
-        roleTag: 'INDIGO · QA',
-        switchSpecZh: 'Indigo-Violet Prism',
-        switchSpecEn: 'Indigo-Violet Prism',
-        taglineZh: '第 18 族稀有气体 · 高审美多模态视觉质检与精密分析核',
-        taglineEn: 'Group 18 Noble Gas · High-Aesthetic Visual QA & Balanced Precision',
-        scenesZh: ['视觉验证', '512K 审校', '精密分析'],
-        scenesEn: ['Visual QA', '512K Audit', 'Precision'],
+        badge: '18 · Ar · PRO', accentHex: '#7C5CFF', secondaryHex: '#4F7CFF', accentHexLight: '#6D28D9', secondaryHexLight: '#4338CA',
+        glowRgba: 'rgba(124, 92, 255, 0.30)', roleTag: 'INDIGO · QA', switchSpecZh: 'Indigo-Violet Prism', switchSpecEn: 'Indigo-Violet Prism',
+        taglineZh: '第 18 族稀有气体 · 高审美多模态视觉质检与精密分析核', taglineEn: 'Group 18 Noble Gas · High-Aesthetic Visual QA & Balanced Precision',
+        scenesZh: ['视觉验证', '512K 审校', '精密分析'], scenesEn: ['Visual QA', '512K Audit', 'Precision'],
       },
       fallback: {
-        badge: 'ELEMENT · SERIES',
-        accentHex: '#60A5FA',
-        secondaryHex: '#38BDF8',
-        accentHexLight: '#2563EB',
-        secondaryHexLight: '#0284C7',
-        glowRgba: 'rgba(96, 165, 250, 0.24)',
-        roleTag: 'ELEMENT CORE',
-        switchSpecZh: 'Crystal Prism',
-        switchSpecEn: 'Crystal Prism',
-        taglineZh: 'Google 化学元素直连序列 · 原生全模态长窗口推理核',
-        taglineEn: 'Google Chemical Element Series · Native Long-Context Core',
-        scenesZh: ['通用推理', '代码生成', '512K 长窗'],
-        scenesEn: ['Reasoning', 'Code Gen', '512K Ctx'],
+        badge: 'ELEMENT · SERIES', accentHex: '#60A5FA', secondaryHex: '#38BDF8', accentHexLight: '#2563EB', secondaryHexLight: '#0284C7',
+        glowRgba: 'rgba(96, 165, 250, 0.24)', roleTag: 'ELEMENT CORE', switchSpecZh: 'Crystal Prism', switchSpecEn: 'Crystal Prism',
+        taglineZh: 'Google 化学元素直连序列 · 原生全模态长窗口推理核', taglineEn: 'Google Chemical Element Series · Native Long-Context Core',
+        scenesZh: ['通用推理', '代码生成', '512K 长窗'], scenesEn: ['Reasoning', 'Code Gen', '512K Ctx'],
       },
     };
 
     var AUX_MODEL_PRESETS = [
       {
-        id: 'orchestrator',
-        oledAuxId: 'orchestrator',
-        miniKey: 'orchestrator',
-        shortLabel: 'Orch',
-        subLabel: 'LATCH',
-        badgeCode: 'ORCH',
-        defaultTitle: 'Orchestrator',
-        roleTag: 'DUAL-CORE',
-        accentHex: '#8B5CF6',
-        accentHexLight: '#6D28D9',
-        secondaryHex: '#F5B942',
-        secondaryHexLight: '#B45309',
-        glowRgba: 'rgba(139, 92, 246, 0.32)',
-        taglineZh: '星云紫蓝×暖金自锁编排开关 · 主核规划 + 1H 高速卸载',
-        taglineEn: 'Dual-Core Latching Mode Switch · Planner Core + 1H Offload',
-        scenesZh: ['双核规划', '512K 路由', '1H 卸载'],
-        scenesEn: ['Dual-Core', '512K Route', '1H Offload'],
+        id: 'orchestrator', oledAuxId: 'orchestrator', miniKey: 'orchestrator', shortLabel: 'Orch', subLabel: 'LATCH', badgeCode: 'ORCH',
+        defaultTitle: 'Orchestrator', roleTag: 'DUAL-CORE', accentHex: '#8B5CF6', accentHexLight: '#6D28D9', secondaryHex: '#F5B942', secondaryHexLight: '#B45309',
+        glowRgba: 'rgba(139, 92, 246, 0.32)', taglineZh: '星云紫蓝×暖金自锁编排开关 · 主核规划 + 1H 高速卸载', taglineEn: 'Dual-Core Latching Mode Switch · Planner Core + 1H Offload',
+        scenesZh: ['双核规划', '512K 路由', '1H 卸载'], scenesEn: ['Dual-Core', '512K Route', '1H Offload'],
       },
       {
-        id: 'flash',
-        oledAuxId: 'flash',
-        miniKey: 'flash',
-        shortLabel: 'Flash',
-        subLabel: '3.8',
-        badgeCode: 'FLASH',
-        defaultTitle: 'Gemini 3.8 Flash',
-        roleTag: 'HYPER-SPEED',
-        accentHex: '#00D4FF',
-        accentHexLight: '#0284C7',
-        secondaryHex: '#67E8F9',
-        secondaryHexLight: '#0891B2',
-        glowRgba: 'rgba(0, 212, 255, 0.30)',
-        taglineZh: '电光青蓝亚秒级响应核 · 大规模代码检索与高频分诊主力',
-        taglineEn: 'Sub-Second Hyper-Velocity Core · Rapid Codebase Exploration & Triage',
-        scenesZh: ['极速检索', '日志初筛', '高频并发'],
-        scenesEn: ['Fast Search', 'Log Triage', 'Parallel'],
+        id: 'flash', oledAuxId: 'flash', miniKey: 'flash', shortLabel: 'Flash', subLabel: '3.8', badgeCode: 'FLASH',
+        defaultTitle: 'Gemini 3.8 Flash', roleTag: 'HYPER-SPEED', accentHex: '#00D4FF', accentHexLight: '#0284C7', secondaryHex: '#67E8F9', secondaryHexLight: '#0891B2',
+        glowRgba: 'rgba(0, 212, 255, 0.30)', taglineZh: '电光青蓝亚秒级响应核 · 大规模代码检索与高频分诊主力', taglineEn: 'Sub-Second Hyper-Velocity Core · Rapid Codebase Exploration & Triage',
+        scenesZh: ['极速检索', '日志初筛', '高频并发'], scenesEn: ['Fast Search', 'Log Triage', 'Parallel'],
       },
       {
-        id: 'claude-opus',
-        oledAuxId: 'claude',
-        miniKey: 'claude',
-        shortLabel: 'Opus',
-        subLabel: '5.5',
-        badgeCode: 'OPUS',
-        defaultTitle: 'Claude Opus 5.5',
-        roleTag: 'ARTISAN · DEEP',
-        accentHex: '#E07A48',
-        accentHexLight: '#C25929',
-        secondaryHex: '#F4A261',
-        secondaryHexLight: '#B45309',
-        glowRgba: 'rgba(224, 122, 72, 0.30)',
-        taglineZh: 'Anthropic 陶土暖珀晶体旗舰 · 深度审计、架构思辨与细腻写作核',
-        taglineEn: 'Flagship Artisan Reasoning · Deep Code Audit & Nuanced Synthesis',
-        scenesZh: ['深度审阅', '架构思辨', '精工写作'],
-        scenesEn: ['Code Audit', 'Deep Debug', 'Craft'],
+        id: 'claude-opus', oledAuxId: 'claude', miniKey: 'claude', shortLabel: 'Opus', subLabel: '5.5', badgeCode: 'OPUS',
+        defaultTitle: 'Claude Opus 5.5', roleTag: 'ARTISAN · DEEP', accentHex: '#E07A48', accentHexLight: '#C25929', secondaryHex: '#F4A261', secondaryHexLight: '#B45309',
+        glowRgba: 'rgba(224, 122, 72, 0.30)', taglineZh: 'Anthropic 陶土暖珀晶体旗舰 · 深度审计、架构思辨与细腻写作核', taglineEn: 'Flagship Artisan Reasoning · Deep Code Audit & Nuanced Synthesis',
+        scenesZh: ['深度审阅', '架构思辨', '精工写作'], scenesEn: ['Code Audit', 'Deep Debug', 'Craft'],
       },
       {
-        id: 'claude-sonnet',
-        oledAuxId: 'claude',
-        miniKey: 'claude',
-        shortLabel: 'Sonnet',
-        subLabel: '5.5',
-        badgeCode: 'SONNET',
-        defaultTitle: 'Claude Sonnet 5.5',
-        roleTag: 'AGILE · CODE',
-        accentHex: '#D97742',
-        accentHexLight: '#B45309',
-        secondaryHex: '#F4B26A',
-        secondaryHexLight: '#D97706',
-        glowRgba: 'rgba(217, 119, 66, 0.28)',
-        taglineZh: 'Anthropic 陶土暖珀敏捷编码核 · 高频组件构建与工具链协同主力',
-        taglineEn: 'Balanced Agile Coding Core · Rapid UI Engineering & Tool Use',
-        scenesZh: ['前端精工', '敏捷迭代', '工具协同'],
-        scenesEn: ['UI Craft', 'Fast Build', 'Tool Use'],
+        id: 'claude-sonnet', oledAuxId: 'claude', miniKey: 'claude', shortLabel: 'Sonnet', subLabel: '5.5', badgeCode: 'SONNET',
+        defaultTitle: 'Claude Sonnet 5.5', roleTag: 'AGILE · CODE', accentHex: '#D97742', accentHexLight: '#B45309', secondaryHex: '#F4B26A', secondaryHexLight: '#D97706',
+        glowRgba: 'rgba(217, 119, 66, 0.28)', taglineZh: 'Anthropic 陶土暖珀敏捷编码核 · 高频组件构建与工具链协同主力', taglineEn: 'Balanced Agile Coding Core · Rapid UI Engineering & Tool Use',
+        scenesZh: ['前端精工', '敏捷迭代', '工具协同'], scenesEn: ['UI Craft', 'Fast Build', 'Tool Use'],
       },
       {
-        id: 'gpt-oss',
-        oledAuxId: 'gpt',
-        miniKey: 'gpt',
-        shortLabel: 'GPT',
-        subLabel: '120B',
-        badgeCode: 'GPT',
-        defaultTitle: 'GPT-OSS 120B',
-        roleTag: 'MATRIX · LOGIC',
-        accentHex: '#4FD1C5',
-        accentHexLight: '#0F766E',
-        secondaryHex: '#99F6E4',
-        secondaryHexLight: '#0D9488',
-        glowRgba: 'rgba(79, 209, 197, 0.28)',
-        taglineZh: '极简银青冰薄荷逻辑矩阵推理核 · 后端逻辑交叉核验与开放权重推理',
-        taglineEn: 'Silver-Mint Logic Matrix · Backend Cross-Verification & Math',
-        scenesZh: ['算法推演', '后端盲审', '逻辑校验'],
-        scenesEn: ['Algorithms', 'Audit', 'Logic Check'],
+        id: 'gpt-oss', oledAuxId: 'gpt', miniKey: 'gpt', shortLabel: 'GPT', subLabel: '120B', badgeCode: 'GPT',
+        defaultTitle: 'GPT-OSS 120B', roleTag: 'MATRIX · LOGIC', accentHex: '#4FD1C5', accentHexLight: '#0F766E', secondaryHex: '#99F6E4', secondaryHexLight: '#0D9488',
+        glowRgba: 'rgba(79, 209, 197, 0.28)', taglineZh: '极简银青冰薄荷逻辑矩阵推理核 · 后端逻辑交叉核验与开放权重推理', taglineEn: 'Silver-Mint Logic Matrix · Backend Cross-Verification & Math',
+        scenesZh: ['算法推演', '后端盲审', '逻辑校验'], scenesEn: ['Algorithms', 'Audit', 'Logic Check'],
       },
       {
-        id: 'blind',
-        oledAuxId: 'standby',
-        miniKey: 'fallback',
-        shortLabel: '—',
-        subLabel: 'LOCK',
-        badgeCode: 'AUX',
-        defaultTitle: 'Aux Macro Slot — Reserved',
-        roleTag: 'RESERVED',
-        accentHex: '#64748B',
-        accentHexLight: '#475569',
-        secondaryHex: '#475569',
-        secondaryHexLight: '#334155',
-        glowRgba: 'rgba(100, 116, 139, 0.22)',
-        taglineZh: '定制 CNC 铝合金 2x3 副盘预留扩展键位 · 暗刻阳极盲键',
-        taglineEn: 'Bespoke CNC 2x3 Aux Macro Pad Reserved Anodized Blind Keycap',
-        scenesZh: ['扩展席位', '暗刻盲键', 'AUX-06'],
-        scenesEn: ['Reserved', 'Blind Cap', 'AUX-06'],
+        id: 'blind', oledAuxId: 'standby', miniKey: 'fallback', shortLabel: '—', subLabel: 'LOCK', badgeCode: 'AUX',
+        defaultTitle: 'Aux Macro Slot — Reserved', roleTag: 'RESERVED', accentHex: '#64748B', accentHexLight: '#475569', secondaryHex: '#475569', secondaryHexLight: '#334155',
+        glowRgba: 'rgba(100, 116, 139, 0.22)', taglineZh: '定制 CNC 铝合金 2x3 副盘预留扩展键位 · 暗刻阳极盲键', taglineEn: 'Bespoke CNC 2x3 Aux Macro Pad Reserved Anodized Blind Keycap',
+        scenesZh: ['扩展席位', '暗刻盲键', 'AUX-06'], scenesEn: ['Reserved', 'Blind Cap', 'AUX-06'],
       },
     ];
 
     function normalizeZhEffortWord(word) {
+      if (word === '极致' || word === '極致' || word === '极致思考' || word === '極致思考') return 'ultra';
       if (word === '超高' || word === '极高' || word === '極高' || word === '超深' || word === '特高' || word === '很高') return 'xhigh';
       if (word === '最高' || word === '最大' || word === '极限' || word === '極限') return 'max';
       if (word === '中' || word === '中等' || word === '中思考' || word === '中等思考') return 'medium';
       if (word === '极低' || word === '極低' || word === '最小' || word === '最低' || word === '极简' || word === '極簡') return 'minimal';
       if (word === '低' || word === '低思考' || word === '低推理') return 'low';
-      if (word === '关闭' || word === '關閉' || word === '关' || word === '關' || word === '不推理') return 'off';
+      if (word === '关闭' || word === '關閉' || word === '关' || word === '關' || word === '不推理' || word === '无' || word === '無') return 'off';
       if (word === '自动' || word === '自動') return 'auto';
       return 'high';
     }
@@ -739,16 +489,15 @@
       return w;
     }
 
-    var BARE_EN_SPACE_RE = /\s+(extra\s+high|xhigh|extra|max|high|medium|med|low|minimal|off)\s*$/i;
-    var BARE_EN_HYPHEN_RE = /[\s-]+(extra[\s-]+high|xhigh|extra|max|high|medium|med|low|minimal|off)\s*$/i;
+    var BARE_EN_SPACE_RE = /\s+(extra\s+high|xhigh|extra|ultra|max|high|medium|med|low|minimal|off)\s*$/i;
+    var BARE_EN_HYPHEN_RE = /[\s-]+(extra[\s-]+high|xhigh|extra|ultra|max|high|medium|med|low|minimal|off)\s*$/i;
     var BARE_ZH_EFFORT_RE =
-      /\s+(超高思考|极高思考|極高思考|高思考|中等思考|中思考|低思考|极低思考|極低思考|最低思考|超深|超高|极高|極高|特高|很高|最高|最大|极限|極限|中等|极低|極低|最小|最低|极简|極簡|自动|自動|关闭|關閉|不推理|高|中|低)\s*$/;
+      /\s+(超高思考|极高思考|極高思考|极致思考|極致思考|高思考|中等思考|中思考|低思考|极低思考|極低思考|最低思考|超深|超高|极高|極高|特高|很高|极致|極致|最高|最大|极限|極限|中等|极低|極低|最小|最低|极简|極簡|自动|自動|关闭|關閉|不推理|高|中|低)\s*$/;
+    var PURE_BRAND_ONLY_RE = /^(?:(?:google|gemini|v?\d+(?:\.\d+)*)(?:[\s-]+|$))+$/i;
 
     function parseEffortSuffix(rawLabel, allowHyphen) {
       var clean = String(rawLabel || '').replace(/^.*?(?:\bcurrent:|当前[:：]|目前[:：])\s*/i, '').replace(/\s*[.。·•]\s*(?:applies\s+to|适用于|適用於).*$/i, '').trim();
-      var effort = '';
-      var hasExplicit = false;
-      var m = ZH_EFFORT_PAREN_RE.exec(clean);
+      var effort = '', hasExplicit = false, m = ZH_EFFORT_PAREN_RE.exec(clean);
       if (m) {
         effort = normalizeZhEffortWord(m[1]);
       } else if ((m = EN_EFFORT_PAREN_RE.exec(clean))) {
@@ -756,13 +505,14 @@
       } else if ((m = (allowHyphen ? BARE_EN_HYPHEN_RE : BARE_EN_SPACE_RE).exec(clean))) {
         var rEff = m[1].toLowerCase().replace(allowHyphen ? /[\s-]+/g : /\s+/g, '');
         effort = rEff === 'extrahigh' ? 'xhigh' : normalizeEnEffortWord(rEff);
+        if (effort === 'ultra') {
+          var candBase = clean.slice(0, m.index).trim();
+          if (!candBase || PURE_BRAND_ONLY_RE.test(candBase)) { m = null; effort = ''; }
+        }
       } else if ((m = BARE_ZH_EFFORT_RE.exec(clean))) {
         effort = normalizeZhEffortWord(m[1].replace(/思考$/, ''));
       }
-      if (m) {
-        clean = clean.slice(0, m.index).trim();
-        hasExplicit = true;
-      }
+      if (m) { clean = clean.slice(0, m.index).trim(); hasExplicit = true; }
       return { baseName: clean, effort: effort, hasExplicitEffort: hasExplicit };
     }
 
@@ -775,84 +525,66 @@
       };
     }
 
-    /**
-     * Parse a raw model label or host modelOption into a Google chemical element descriptor.
-     * Strictly rejects Orchestrator, Flash, Claude, GPT/OpenAI/Codex, and custom models.
-     */
     function parseElementModelLabel(input) {
       if (!input) return null;
-      var rawLabel = '';
-      var modelId = '';
-      if (typeof input === 'string') {
-        rawLabel = input.trim();
-      } else if (typeof input === 'object') {
+      var rawLabel = '', modelId = '';
+      if (typeof input === 'string') { rawLabel = input.trim(); }
+      else if (typeof input === 'object') {
         if (input.isCustom) return null;
         rawLabel = typeof input.label === 'string' ? input.label.trim() : '';
         modelId = typeof input.modelId === 'string' ? input.modelId.trim() : '';
       }
-      if (!rawLabel) return null;
-      if (EXCLUDED_FAMILY_RE.test(rawLabel) || (modelId && EXCLUDED_FAMILY_RE.test(modelId))) {
-        return null;
-      }
+      if (!rawLabel || EXCLUDED_FAMILY_RE.test(rawLabel) || (modelId && EXCLUDED_FAMILY_RE.test(modelId))) return null;
 
       var parsed = parseEffortSuffix(rawLabel, true);
-      var baseName = parsed.baseName;
-      var effort = parsed.effort;
-      var hasExplicitEffort = parsed.hasExplicitEffort;
+      var baseName = parsed.baseName, effort = parsed.effort, hasExplicitEffort = parsed.hasExplicitEffort;
+      if (!baseName || EXCLUDED_FAMILY_RE.test(baseName) || effort === 'auto') return null;
 
-      if (!baseName || EXCLUDED_FAMILY_RE.test(baseName)) return null;
-      if (effort === 'auto') return null;
-
-      var tokens = baseName
-        .replace(/[^a-zA-Z0-9.]+/g, ' ')
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean);
+      var tokens = baseName.replace(/[^a-zA-Z0-9.]+/g, ' ').trim().split(/\s+/).filter(Boolean);
       if (!tokens.length) return null;
+      if (!/\b(?:gemini|google)\b/i.test(baseName) && !/\bgemini\b/i.test(modelId)) return null;
 
-      var hasGooglePrefix = /\b(?:gemini|google)\b/i.test(baseName) || /\bgemini\b/i.test(modelId);
-      if (!hasGooglePrefix) return null;
-
-      var matchedElement = null;
-      for (var i = tokens.length - 1; i >= 0; i -= 1) {
+      var matchedElement = null, matchedIdx = -1;
+      for (var i = 0; i < tokens.length; i += 1) {
         var tok = tokens[i].toLowerCase();
-        if (tok === 'gemini' || tok === 'google') continue;
-        if (/^\d+(?:\.\d+)*$/.test(tok)) continue;
+        if (tok === 'gemini' || tok === 'google' || /^v?\d+(?:\.\d+)*$/.test(tok)) continue;
         var elHit = ELEMENT_BY_NAME.get(tok);
-        if (elHit) {
-          matchedElement = elHit;
-          break;
-        }
+        if (elHit) { matchedElement = elHit; matchedIdx = i; break; }
         return null;
       }
-
       if (!matchedElement) return null;
+      var variantSuffix = matchedIdx + 1 < tokens.length ? tokens.slice(matchedIdx + 1).join('-') : '';
       var normEffort = effort && EFFORT_LABELS[effort] ? effort : 'medium';
       var slot = SLOT_BY_Z.get(matchedElement.slotZ) || matchedElement;
 
       return {
-        z: matchedElement.z,
-        slotZ: slot.z,
-        symbol: slot.symbol,
-        elementSymbol: matchedElement.symbol,
-        name: slot.name,
-        elementName: matchedElement.name,
-        zh: slot.zh,
-        mass: slot.mass,
-        group: slot.group,
-        baseName: baseName,
-        effort: normEffort,
+        z: matchedElement.z, slotZ: slot.z, symbol: slot.symbol, elementSymbol: matchedElement.symbol,
+        name: slot.name, elementName: matchedElement.name, zh: slot.zh, mass: slot.mass, group: slot.group,
+        baseName: baseName, variantSuffix: variantSuffix, effort: normEffort,
         effortLabel: hasExplicitEffort ? EFFORT_LABELS[normEffort] || normEffort : 'Default',
         hasExplicitEffort: hasExplicitEffort,
       };
     }
 
-    /**
-     * Match & aggregate Google chemical element models from host `modelOptions` (and optional `effortIndex`).
-     * Returns a sorted Array of matched element entries, augmented with `.byZ` and `.bySymbol` Maps.
-     */
+    function resolvePrimaryVariantByZ(modelOptions, effortIndex) {
+      var primaryByZ = new Map();
+      function scanOpt(opt) {
+        if (!opt) return;
+        var obj = typeof opt === 'string' ? { label: opt, value: opt } : opt;
+        if (typeof obj.label !== 'string') return;
+        var p = parseElementModelLabel(obj);
+        if (!p) return;
+        var vKey = (p.variantSuffix || '').toLowerCase();
+        if (!vKey) primaryByZ.set(p.slotZ, '');
+        else if (!primaryByZ.has(p.slotZ)) primaryByZ.set(p.slotZ, vKey);
+      }
+      if (Array.isArray(modelOptions)) for (var i = 0; i < modelOptions.length; i += 1) scanOpt(modelOptions[i]);
+      if (effortIndex instanceof Map) effortIndex.forEach(function (im) { if (im instanceof Map) im.forEach(scanOpt); });
+      return primaryByZ;
+    }
+
     function matchGoogleElementModels(modelOptions, effortIndex) {
-      var grouped = new Map();
+      var grouped = new Map(), overflowOptions = [], primaryByZ = resolvePrimaryVariantByZ(modelOptions, effortIndex);
 
       function ingestOption(opt, forcedEffort) {
         if (!opt) return;
@@ -860,89 +592,51 @@
         if (typeof optionObj.label !== 'string') return;
         var parsed = parseElementModelLabel(optionObj);
         if (!parsed) return;
-
+        var vKey = (parsed.variantSuffix || '').toLowerCase();
+        if (primaryByZ.get(parsed.slotZ) !== vKey) {
+          if (overflowOptions.indexOf(optionObj) === -1) overflowOptions.push(optionObj);
+          return;
+        }
         var eff = forcedEffort ? normalizeEnEffortWord(forcedEffort) : parsed.effort;
         if (!EFFORT_LABELS[eff]) eff = parsed.effort || 'medium';
-
         var entry = grouped.get(parsed.slotZ);
         if (!entry) {
           var slot = SLOT_BY_Z.get(parsed.slotZ);
           entry = {
-            z: parsed.z,
-            slotZ: parsed.slotZ,
-            symbol: slot ? slot.symbol : parsed.symbol,
-            name: parsed.elementName || parsed.name,
-            zh: slot ? slot.zh : parsed.zh,
-            mass: slot ? slot.mass : parsed.mass,
-            group: slot ? slot.group : parsed.group,
-            baseName: parsed.baseName,
-            _byEffort: new Map(),
+            z: parsed.z, slotZ: parsed.slotZ, symbol: slot ? slot.symbol : parsed.symbol,
+            name: parsed.elementName || parsed.name, zh: slot ? slot.zh : parsed.zh,
+            mass: slot ? slot.mass : parsed.mass, group: slot ? slot.group : parsed.group,
+            baseName: parsed.baseName, variantSuffix: parsed.variantSuffix || '', _byEffort: new Map(),
           };
           grouped.set(parsed.slotZ, entry);
         }
         if (!entry._byEffort.has(eff)) {
           entry._byEffort.set(eff, {
-            effort: eff,
-            label: parsed.hasExplicitEffort || forcedEffort ? EFFORT_LABELS[eff] || eff : 'Default',
-            option: optionObj,
-            modelOption: optionObj,
+            effort: eff, label: parsed.hasExplicitEffort || forcedEffort ? EFFORT_LABELS[eff] || eff : 'Default',
+            option: optionObj, modelOption: optionObj,
           });
         }
       }
 
-      if (Array.isArray(modelOptions)) {
-        for (var i = 0; i < modelOptions.length; i += 1) {
-          ingestOption(modelOptions[i], '');
-        }
-      }
+      if (Array.isArray(modelOptions)) for (var i = 0; i < modelOptions.length; i += 1) ingestOption(modelOptions[i], '');
+      if (effortIndex instanceof Map) effortIndex.forEach(function (im) { if (im instanceof Map) im.forEach(function (opt, ek) { ingestOption(opt, String(ek || '')); }); });
 
-      if (effortIndex instanceof Map) {
-        effortIndex.forEach(function (innerMap) {
-          if (!(innerMap instanceof Map)) return;
-          innerMap.forEach(function (opt, effKey) {
-            ingestOption(opt, String(effKey || ''));
-          });
-        });
-      }
-
-      var result = [];
-      var byZ = new Map();
-      var bySymbol = new Map();
-
-      var sortedKeys = Array.from(grouped.keys()).sort(function (a, b) {
-        return a - b;
-      });
-
+      var result = [], byZ = new Map(), bySymbol = new Map();
+      var sortedKeys = Array.from(grouped.keys()).sort(function (a, b) { return a - b; });
       for (var k = 0; k < sortedKeys.length; k += 1) {
-        var slotZ = sortedKeys[k];
-        var raw = grouped.get(slotZ);
-        var levels = [];
-        for (var ei = 0; ei < EFFORT_ORDER.length; ei += 1) {
-          var ek = EFFORT_ORDER[ei];
-          if (raw._byEffort.has(ek)) {
-            levels.push(raw._byEffort.get(ek));
-          }
-        }
+        var slotZ = sortedKeys[k], raw = grouped.get(slotZ), levels = [];
+        for (var ei = 0; ei < EFFORT_ORDER.length; ei += 1) if (raw._byEffort.has(EFFORT_ORDER[ei])) levels.push(raw._byEffort.get(EFFORT_ORDER[ei]));
         var finalized = {
-          z: raw.z,
-          slotZ: raw.slotZ,
-          symbol: raw.symbol,
-          name: raw.name,
-          elementName: raw.name,
-          zh: raw.zh,
-          mass: raw.mass,
-          group: raw.group,
-          baseName: raw.baseName,
-          levels: levels,
-          defaultOption: levels.length ? levels[levels.length - 1].option : null,
+          z: raw.z, slotZ: raw.slotZ, symbol: raw.symbol, name: raw.name, elementName: raw.name,
+          zh: raw.zh, mass: raw.mass, group: raw.group, baseName: raw.baseName, variantSuffix: raw.variantSuffix,
+          levels: levels, defaultOption: levels.length ? levels[levels.length - 1].option : null,
         };
-        result.push(finalized);
-        byZ.set(slotZ, finalized);
-        bySymbol.set(finalized.symbol, finalized);
+        result.push(finalized); byZ.set(slotZ, finalized); bySymbol.set(finalized.symbol, finalized);
       }
 
       Object.defineProperty(result, 'byZ', { value: byZ, enumerable: false });
       Object.defineProperty(result, 'bySymbol', { value: bySymbol, enumerable: false });
+      Object.defineProperty(result, 'overflowOptions', { value: overflowOptions, enumerable: false });
       return result;
     }
 
@@ -986,7 +680,7 @@
         };
       }
 
-      if (normEff === 'max' || normEff === 'extra') normEff = 'xhigh';
+      if (normEff === 'max' || normEff === 'extra' || normEff === 'ultra') normEff = 'xhigh';
       if (normEff === 'minimal' || normEff === 'off') normEff = 'low';
       var tier =
         rec.tiers[normEff] ||
@@ -1114,6 +808,22 @@
       var effResolved = forcedEffortKey ? normalizeEnEffortWord(forcedEffortKey) : stripped.effort;
       var hasExp = Boolean(forcedEffortKey || stripped.hasExplicitEffort);
       if (!EFFORT_LABELS[effResolved]) effResolved = '';
+
+      var elVar = parseElementModelLabel(opt);
+      if (elVar && elVar.variantSuffix) {
+        var vSuf = elVar.variantSuffix, vTag = vSuf.length <= 4 ? vSuf.toUpperCase() : vSuf.slice(0, 4).toUpperCase();
+        var elBadge = elVar.symbol + '-' + vTag, elKey = 'el-var:' + elVar.slotZ + ':' + vSuf.toLowerCase();
+        var elEff = effResolved || (elVar.hasExplicitEffort ? elVar.effort : 'high');
+        var elHasExp = Boolean(hasExp || elVar.hasExplicitEffort);
+        var elPreset = buildNeutralAuxPreset(elKey, elVar.baseName, elBadge, vTag, elBadge, nativeDesc, '');
+        elPreset.roleTag = elVar.slotZ + elVar.symbol + ' · ' + vTag;
+        return {
+          groupKey: elKey, priority: 1.5, preset: elPreset, baseName: elVar.baseName, nativeDescription: nativeDesc,
+          shortLabelOverride: elBadge, badgeCodeOverride: elBadge, subLabelOverride: vTag,
+          variantEffort: elEff, variantLabel: elHasExp ? EFFORT_LABELS[elEff] || elEff : 'Default',
+          preferAsDefault: !elHasExp || elEff === 'high' || elEff === 'medium', isKnownBenchmark: false,
+        };
+      }
 
       if (/\bflash\b/.test(hay)) {
         var verFlash = /\b(\d+\.\d+)\b/.exec(stripped.baseName);
@@ -1385,8 +1095,13 @@
         return demoOut;
       }
 
-      var groups = new Map();
-      var orderCounter = 0;
+      var groups = new Map(), orderCounter = 0, primaryByZ = resolvePrimaryVariantByZ(modelOptions, effortIndex);
+      function isPrimaryElementOpt(obj) {
+        var ep = parseElementModelLabel(obj);
+        if (!ep) return false;
+        var pk = primaryByZ.get(ep.slotZ);
+        return pk === undefined || (ep.variantSuffix || '').toLowerCase() === pk;
+      }
 
       function ingestAuxOpt(rawOpt, forcedEffKey) {
         if (!rawOpt) return;
@@ -1397,7 +1112,7 @@
             ? { label: String(rawOpt.textContent || '').trim(), _domNode: rawOpt }
             : rawOpt;
         if (!optObj || typeof optObj.label !== 'string' || !optObj.label.trim()) return;
-        if (parseElementModelLabel(optObj)) return;
+        if (isPrimaryElementOpt(optObj)) return;
 
         var cls = classifyNonElementOption(optObj, forcedEffKey);
         var g = groups.get(cls.groupKey);
@@ -1456,7 +1171,7 @@
       if (Array.isArray(orchestratorPlanners)) {
         for (var pi = 0; pi < orchestratorPlanners.length; pi += 1) {
           var pOpt = orchestratorPlanners[pi];
-          if (pOpt && !parseElementModelLabel(pOpt) && groups.size > 0) {
+          if (pOpt && !isPrimaryElementOpt(pOpt) && groups.size > 0) {
             var pCls = classifyNonElementOption(pOpt, '');
             if (groups.has(pCls.groupKey)) {
               ingestAuxOpt(pOpt, '');

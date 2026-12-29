@@ -33,6 +33,7 @@ namespace AgyClaudeStyle.Installer
             "repo-meta.json",
             "wallpapers/",
             "backups/",
+            "backups/snapshots/",
             "dlc/",
         };
 

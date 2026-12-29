@@ -34,11 +34,27 @@ const aliases=new Map([
  ['model_placeholder_m26','Claude Opus 4.6 (Thinking)'],
  ['model_openai_gpt_oss_120b_medium','GPT-OSS 120B (Medium)'],
 ]);
+export const ELEMENTS_90_SRC='hydrogen|helium|lithium|beryllium|boron|carbon|nitrogen|oxygen|fluorine|neon|sodium|magnesium|aluminium|aluminum|silicon|phosphorus|sulfur|chlorine|argon|potassium|calcium|scandium|titanium|vanadium|chromium|manganese|iron|cobalt|nickel|copper|zinc|gallium|germanium|arsenic|selenium|bromine|krypton|rubidium|strontium|yttrium|zirconium|niobium|molybdenum|technetium|ruthenium|rhodium|palladium|silver|cadmium|indium|tin|antimony|tellurium|iodine|xenon|caesium|cesium|barium|lanthanum|hafnium|tantalum|tungsten|rhenium|osmium|iridium|platinum|gold|mercury|thallium|lead|bismuth|polonium|astatine|radon|francium|radium|actinium|rutherfordium|dubnium|seaborgium|bohrium|hassium|meitnerium|darmstadtium|roentgenium|copernicium|nihonium|flerovium|moscovium|livermorium|tennessine|oganesson';
+export const ELEMENTS_90=new Set(ELEMENTS_90_SRC.split('|'));
+export const ELEMENT_RE=new RegExp(`(?:^|[^a-z])(?:${ELEMENTS_90_SRC})(?:$|[^a-z])`,'i');
+export const NEON_CANARY_SLOTS=new Set(['m465','m466','m467','m468','m684','m685','m686','m687','m721','m739']);
+const EFFORT_WORDS=new Set(['off','minimal','low','medium','med','high','xhigh','extra','ultra','max','thinking','default']);
+const capWord=w=>!w?'':w.toLowerCase()==='med'?'Medium':(w[0].toUpperCase()+w.slice(1).toLowerCase());
+const fmtSuffixToken=w=>!w?'':(w.length<=2||/^v\d+[a-z0-9]*$/i.test(w))?w.toUpperCase():capWord(w);
+export function formatUnknownPlaceholder(raw,fallbackFamily=''){
+ const m=String(raw||'').match(/model_placeholder_(m\d+)/i);
+ if(!m)return String(raw||'');
+ const low=m[1].toLowerCase(),up=m[1].toUpperCase();
+ if(NEON_CANARY_SLOTS.has(low))return `Gemini Neon Canary (${up})`;
+ const fam=String(fallbackFamily||'').trim();
+ return fam?`${fam} · ${up}`:`Canary (${up})`;
+}
 function fmtEffort(raw){
  if(!raw||raw==='n'||raw==='default')return '';
  const clean=raw.toLowerCase();
  if(clean==='xhigh')return 'XHigh';
- if(clean==='extra-high')return 'Extra High';
+ if(clean==='extra-high'||clean==='extra')return 'Extra High';
+ if(clean==='med')return 'Medium';
  return clean[0].toUpperCase()+clean.slice(1);
 }
 function parseExplicitCapacity(raw){
@@ -54,6 +70,17 @@ function parseExplicitCapacity(raw){
  if(!Number.isSafeInteger(tokens)||tokens<=0)return null;
  return {tokens,label:tokens.toLocaleString('en-US')};
 }
+function peelGeminiTail(tailTokens,isLegacyGen){
+ const suffix=[];let eff='';
+ for(let i=0;i<tailTokens.length;i++){
+  const t=tailTokens[i];
+  if(t==='extra'&&tailTokens[i+1]==='high'){eff='extra-high';i++;continue;}
+  if(t==='n'&&isLegacyGen){continue;}
+  if(EFFORT_WORDS.has(t)){eff=t;continue;}
+  suffix.push(t);
+ }
+ return {suffix,eff};
+}
 function identify(model){
  if(typeof model!=='string')return null;
  let name=model.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,256);
@@ -65,20 +92,45 @@ function identify(model){
   .replace(/(?:^|[\s_-])(?:(?:100|128|200|256|400|512|1000|1024)k|[12]m)(?=$|[\s_(-])/ig,' ')
   .replace(/\s+/g,' ').trim();
  const normalized=cleaned.toLowerCase().replace(/^model[-_]+(?!placeholder)/,'').replace(/(\d)[._-](\d)/g,'$1.$2').replace(/[\s()_]+/g,'-').replace(/(?:^|-)tiered(?=-|$)/g,'').replace(/-+/g,'-').replace(/^-|-$/g,'');
- let match=normalized.match(/^gemini-(3(?:\.\d+)?)-(flash-lite|flash|pro|ultra|lite)(?:-(n|xhigh|extra-high|extra|high|medium|low|thinking|default))?(?:-([a-z]))?$/);
- if(match){const fam=match[2].split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join(' ');const eff=fmtEffort(match[3]);return {key:`gemini-${match[1]}-${match[2]}`,explicit,display:`Gemini ${match[1]} ${fam}`+(eff?` (${eff})`:'')};}
- match=normalized.match(/^gemini-(2\.5)-(flash-lite|flash|pro)(?:-(n|xhigh|extra-high|extra|high|medium|low|thinking|default))?(?:-([a-z]))?$/);
- if(match){const fam=match[2].split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join(' ');const eff=fmtEffort(match[3]);return {key:`gemini-2.5-${match[2]}`,explicit,display:`Gemini 2.5 ${fam}`+(eff?` (${eff})`:'')};}
- match=normalized.match(/^gemini-(?:4-)?(neon|carbon|argon|hydrogen|helium|pro|flash(?:-next)?|ultra|lite)(?:-(?:[a-z]-)?(xhigh|extra-high|extra|high|medium|low|thinking|default|n)(?:-[a-z])?|-[a-z])?$/);
- if(match){const fam=match[1].split('-').map(w=>w[0].toUpperCase()+w.slice(1)).join(' ');const eff=fmtEffort(match[2]);return {key:`gemini-${match[1]}`,explicit,display:`Gemini ${fam}`+(eff?` (${eff})`:'')};}
- match=normalized.match(/^gemini-4(?:\.\d+)?(?:-(n|xhigh|extra-high|extra|high|medium|low|thinking|default))?$/);
- if(match){const eff=fmtEffort(match[1]);return {key:'gemini-4',explicit,display:'Gemini 4'+(eff?` (${eff})`:'')};}
- match=normalized.match(/^(?:gemini-pro-)?orchestrator(?:-(neon|carbon|argon|hydrogen|helium))?$/);
- if(match)return {key:'orchestrator',explicit,display:'Orchestrator'+(match[1]?` (${match[1][0].toUpperCase()+match[1].slice(1)})`:'')};
- match=normalized.match(/^claude-(sonnet|opus|haiku)-(\d+(?:\.\d+)?)(?:-(thinking|extra-high|xhigh|high|medium|low|max))?(?:-\d{8})?$/);
- if(match){const tier=match[1][0].toUpperCase()+match[1].slice(1);const eff=fmtEffort(match[3]);return {key:`claude-${match[1]}-${match[2]}`,explicit,display:`Claude ${tier} ${match[2]}`+(eff?` (${eff})`:'')};}
+ let match=normalized.match(/^gemini-(3(?:\.\d+)?|2\.5)-(flash-lite|flash|pro|ultra|lite)(?:-(.+))?$/);
+ if(match){
+  const fam=match[2].split('-').map(capWord).join(' ');
+  const {suffix,eff}=peelGeminiTail(match[3]?match[3].split('-'):[],true);
+  const sfx=suffix.length?'-'+suffix.map(fmtSuffixToken).join('-'):'';
+  const effLbl=fmtEffort(eff);
+  const keySfx=suffix.length?'-'+suffix.join('-'):'';
+  return {key:`gemini-${match[1]}-${match[2]}${keySfx}`,explicit,display:`Gemini ${match[1]} ${fam}${sfx}`+(effLbl?` (${effLbl})`:'')};
+ }
+ match=normalized.match(/^(?:gemini-pro-)?orchestrator(?:-([a-z]+))?$/);
+ if(match){
+  const sub=match[1]&&ELEMENTS_90.has(match[1])?match[1]:'';
+  if(!match[1]||sub)return {key:'orchestrator',explicit,display:'Orchestrator'+(sub?` (${capWord(sub)})`:'')};
+ }
+ if(normalized.startsWith('gemini-')){
+  const parts=normalized.split('-').slice(1);
+  let gen='';if(parts[0]&&/^\d+(?:\.\d+)?$/.test(parts[0]))gen=parts.shift();
+  if(!parts.length&&gen){return {key:`gemini-${gen}`,explicit,display:`Gemini ${gen}`};}
+  if(parts.length){
+   let base='';let tailStart=1;
+   if(parts[0]==='flash'&&parts[1]==='next'){base='flash-next';tailStart=2;}
+   else if(parts[0]==='flash'&&parts[1]==='lite'){base='flash-lite';tailStart=2;}
+   else if(ELEMENTS_90.has(parts[0])||/^(?:pro|flash|ultra|lite)$/.test(parts[0])){base=parts[0];tailStart=1;}
+   if(base){
+    const {suffix,eff}=peelGeminiTail(parts.slice(tailStart),false);
+    const keepGen=gen&&gen!=='4';
+    const famLbl=base.split('-').map(capWord).join(' ');
+    const sfx=suffix.length?'-'+suffix.map(fmtSuffixToken).join('-'):'';
+    const effLbl=fmtEffort(eff);
+    const keyGen=keepGen?`${gen}-`:'';
+    const keySfx=suffix.length?'-'+suffix.join('-'):'';
+    return {key:`gemini-${keyGen}${base}${keySfx}`,explicit,display:`Gemini ${keepGen?gen+' ':''}${famLbl}${sfx}`+(effLbl?` (${effLbl})`:'')};
+   }
+  }
+ }
+ match=normalized.match(/^claude-(sonnet|opus|haiku)-(\d+(?:\.\d+)?)(?:-(thinking|extra-high|xhigh|high|medium|low|ultra|minimal|off|max))?(?:-\d{8})?$/);
+ if(match){const tier=capWord(match[1]);const eff=fmtEffort(match[3]);return {key:`claude-${match[1]}-${match[2]}`,explicit,display:`Claude ${tier} ${match[2]}`+(eff?` (${eff})`:'')};}
  match=normalized.match(/^gpt-oss-120b(?:-(high|medium|low))?$/);
- if(match)return {key:'gpt-oss-120b',explicit,display:'GPT-OSS 120B'+(match[1]?` (${match[1][0].toUpperCase()+match[1].slice(1)})`:'')};
+ if(match)return {key:'gpt-oss-120b',explicit,display:'GPT-OSS 120B'+(match[1]?` (${capWord(match[1])})`:'')};
  match=normalized.match(/^(gpt-(?:4o|4\.1|5(?:\.\d+)?|6(?:\.\d+)?)(?:-(?:codex(?:-mini)?|mini|nano|pro|sol|astra))?|codex-mini|codex|o(?:1|3|4)(?:-mini|-pro)?)(?:-(xhigh|extra-high|high|medium|low))?$/);
  if(match)return {key:match[1],explicit,display:name};
  match=normalized.match(/^(minimax-m\d+|deepseek-[a-z0-9.]+)$/);
@@ -94,7 +146,8 @@ export function resolveDisplayModel(value,fallback=''){
 }
 function familyReference(key){
  if(key==='gemini-3.8-flash')return {tokens:1048576,label:'1,048,576',kind:'provider-input-limit',source:'https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash',checkedAt:'2026-10-14'};
- if(/^gemini-(?:helium|neon|carbon|argon|hydrogen|pro|flash|ultra|lite|4|3(?:\.\d+)?|2\.5)(?:-|$)/.test(key)||key==='orchestrator'){
+ const gRest=key.startsWith('gemini-')?key.slice(7).replace(/^\d+(?:\.\d+)?-/,'').split('-')[0]:'';
+ if(/^gemini-(?:pro|flash|ultra|lite|[4-9]\d*|3(?:\.\d+)?|2\.5)(?:-|$)/.test(key)||key==='orchestrator'||(gRest&&ELEMENTS_90.has(gRest))){
   return {tokens:1048576,label:'1,048,576',kind:'provider-input-limit',source:'https://ai.google.dev/gemini-api/docs/long-context',checkedAt:'2026-12-01'};
  }
  if(key==='gpt-oss-120b')return {tokens:131072,label:'131,072',kind:'provider-context-window',source:'https://developers.openai.com/api/docs/models/gpt-oss-120b',checkedAt:'2026-10-14'};

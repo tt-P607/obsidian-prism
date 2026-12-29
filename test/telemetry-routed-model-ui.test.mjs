@@ -502,8 +502,8 @@ test('S109-3 clickable Cache KPI toggles latest <-> avg via click & Enter/Space,
 
   assert.equal(layoutMod.CACHE_MODE_KEY, 'agCs.pulseCacheMode.v1');
   assert.deepEqual(Object.keys(layoutMod.defaultPrefs()).sort(), ['blocks', 'items', 'order'], 'defaultPrefs shape must stay backward compatible');
-  assert.equal(layoutMod.LOCALES_TABLE.lat.length, 11, 'lat must cover all 11 locales');
-  assert.equal(layoutMod.LOCALES_TABLE.avgM.length, 11, 'avgM must cover all 11 locales');
+  assert.equal(layoutMod.LOCALES_TABLE.lat.length, 12, 'lat must cover all 12 locales');
+  assert.equal(layoutMod.LOCALES_TABLE.avgM.length, 12, 'avgM must cover all 12 locales');
 
   const baseCtx = {
     sr, cd, hd, bw, qE, doc, win, storage: localStorage, lang: 'en',

@@ -30,6 +30,7 @@
     [/^tr\b|^turkish$|^türkçe$|^turkce$/, 'tr'],
     [/^vi\b|^vietnamese$|^tiếng việt$|^tieng viet$/, 'vi'],
     [/^pt(?:-br)?\b|^portuguese$|^portugu(?:e|ê)s$/, 'pt-BR'],
+    [/^ru\b|^russian$|^русский$/, 'ru'],
     [/^en\b|^english$/, 'en'],
   ];
 

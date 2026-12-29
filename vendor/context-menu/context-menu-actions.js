@@ -6,13 +6,19 @@
 
   const str = (v) => (typeof v === 'string' ? v.trim() : '');
   const ga = (e, k) => str(e?.getAttribute?.(k));
+  const isFn = (v) => typeof v === 'function';
+  const mk = (id, icon, label, run) => ({ id, icon, label, run });
   const getOmni = (win, env) => env?.omni || win?.__agPrismOmni || G.__agPrismOmni || null;
+  const dispatchEv = (win, target, name, opts) => {
+    const EV = win?.Event || (typeof Event === 'function' ? Event : null);
+    if (EV && isFn(target?.dispatchEvent)) target.dispatchEvent(opts ? new EV(name, opts) : new EV(name));
+  };
   function isSideStageReady(win, env) {
     const cv = env?.cfg?.sideStage ?? win?.__agPrism?.getState?.()?.cfg?.sideStage;
     if (cv === 'off' || cv === false) return false;
     const ss = win?.__agPrismSideStage || G.__agPrismSideStage;
-    if (!ss || typeof ss.startCapture !== 'function') return false;
-    const d = typeof ss.getDebugState === 'function' ? ss.getDebugState() : null;
+    if (!ss || !isFn(ss.startCapture)) return false;
+    const d = isFn(ss.getDebugState) ? ss.getDebugState() : null;
     return !(d && (d.enabled === false || d.dead === true));
   }
 
@@ -60,7 +66,7 @@
   async function resolveAbsPath(rawRef, omni) {
     const raw = cleanFileRef(rawRef);
     if (!raw) return '';
-    if (typeof omni?.resolvePath === 'function') {
+    if (isFn(omni?.resolvePath)) {
       try {
         const res = await omni.resolvePath(stripLineSuffix(raw));
         const resolved = str(res?.resolvedPath || res?.path || (typeof res === 'string' ? res : ''));
@@ -77,7 +83,7 @@
     const abs = await resolveAbsPath(rawRef, omni);
     let out = abs;
     if (mode === 'rel') {
-      if (typeof omni?.toRelativePath === 'function') {
+      if (isFn(omni?.toRelativePath)) {
         try { out = str(omni.toRelativePath(abs || rawRef)) || computeFallbackRel(abs || rawRef, doc); } catch { out = computeFallbackRel(abs || rawRef, doc); }
       } else {
         out = computeFallbackRel(abs || rawRef, doc);
@@ -87,59 +93,49 @@
   }
 
   function openSidebarTarget(ctx, rawRef, omni) {
-    if (typeof omni?.openFile === 'function' && rawRef) {
-      return omni.openFile(rawRef, { mode: 'workbench' });
-    }
-    if (typeof ctx?.node?.click === 'function') {
+    if (isFn(omni?.openFile) && rawRef) return omni.openFile(rawRef, { mode: 'workbench' });
+    if (isFn(ctx?.node?.click)) {
       ctx.node.setAttribute?.('data-ag-bypass-inline-diff', '1');
-      try {
-        ctx.node.click();
-        return true;
-      } finally {
-        ctx.node.removeAttribute?.('data-ag-bypass-inline-diff');
-      }
+      try { ctx.node.click(); return true; } finally { ctx.node.removeAttribute?.('data-ag-bypass-inline-diff'); }
     }
     return false;
   }
 
   function mentionTarget(ctx, rawRef, omni, quoteToComposer, env, doc) {
     const clean = cleanFileRef(rawRef);
-    if (typeof omni?.insertFileMention === 'function' && clean) {
-      return Boolean(omni.insertFileMention(stripLineSuffix(clean)));
-    }
+    if (isFn(omni?.insertFileMention) && clean) return !!omni.insertFileMention(stripLineSuffix(clean));
     return quoteToComposer(clean || ctx?.label || '', env, doc);
   }
 
-  function buildFileChipFlatMenu(ctx, deps) {
-    const { doc, win, env, t, quoteToComposer } = deps;
-    const omni = getOmni(win, env);
-    const rawRef = resolveTargetRef(ctx);
-    const clean = cleanFileRef(rawRef);
+  function buildFileTail(ctx, rawRef, clean, omni, deps) {
+    const { doc, env, t, quoteToComposer } = deps;
     return [
-      { id: 'openInSidebar', icon: 'sidebarPanel', label: t('openInSidebar'), run: () => openSidebarTarget(ctx, rawRef, omni) },
-      { id: 'openExternalRun', icon: 'play', label: t('openExternalRun'), run: () => (omni?.openExternal ? omni.openExternal(stripLineSuffix(clean)) : win?.open?.(ctx.uri || clean, '_blank', 'noopener,noreferrer')) },
-      { id: 'revealFolder', icon: 'revealFolder', label: t('revealFolder'), run: () => (omni?.revealInFolder ? omni.revealInFolder(stripLineSuffix(clean), ctx.rawUri || ctx.uri) : openSidebarTarget(ctx, rawRef, omni)) },
+      mk('revealFolder', 'revealFolder', t('revealFolder'), () => (omni?.revealInFolder ? omni.revealInFolder(stripLineSuffix(clean), ctx.rawUri || ctx.uri || rawRef) : openSidebarTarget(ctx, rawRef, omni))),
       { separator: true },
-      { id: 'copyFilePath', icon: 'copy', label: t('copyFilePath'), run: () => copyPath(ctx, 'abs', deps) },
-      { id: 'copyRelPath', icon: 'relPath', label: t('copyRelPath'), run: () => copyPath(ctx, 'rel', deps) },
-      { id: 'mentionInChat', icon: 'atSign', label: t('mentionInChat'), run: () => mentionTarget(ctx, rawRef, omni, quoteToComposer, env, doc) },
+      mk('copyFilePath', 'copy', t('copyFilePath'), () => copyPath(ctx, 'abs', deps)),
+      mk('copyRelPath', 'relPath', t('copyRelPath'), () => copyPath(ctx, 'rel', deps)),
+      mk('mentionInChat', 'atSign', t('mentionInChat'), () => mentionTarget(ctx, rawRef, omni, quoteToComposer, env, doc)),
+    ];
+  }
+
+  function buildFileChipFlatMenu(ctx, deps) {
+    const { win, env, t } = deps;
+    const omni = getOmni(win, env), rawRef = resolveTargetRef(ctx), clean = cleanFileRef(rawRef);
+    return [
+      mk('openInSidebar', 'sidebarPanel', t('openInSidebar'), () => openSidebarTarget(ctx, rawRef, omni)),
+      mk('openExternalRun', 'play', t('openExternalRun'), () => (omni?.openExternal ? omni.openExternal(stripLineSuffix(clean)) : win?.open?.(ctx.uri || clean, '_blank', 'noopener,noreferrer'))),
+      ...buildFileTail(ctx, rawRef, clean, omni, deps),
     ];
   }
 
   function buildDiffChipFlatMenu(ctx, deps) {
-    const { doc, win, env, t, quoteToComposer, openTurnAllDiffs } = deps;
-    const omni = getOmni(win, env);
-    const rawRef = resolveTargetRef(ctx);
-    const clean = cleanFileRef(rawRef);
+    const { win, env, t, openTurnAllDiffs } = deps;
+    const omni = getOmni(win, env), rawRef = resolveTargetRef(ctx), clean = cleanFileRef(rawRef);
     return [
-      { id: 'openTurnDiff', icon: 'diff', label: t('openTurnDiff'), run: () => openTurnAllDiffs(ctx, env) },
-      { id: 'toggleDiff', icon: 'togglePreviewSource', label: ctx.isExpanded ? t('collapseDiff') : t('expandDiff'), run: () => ctx.node?.click?.() },
-      { id: 'openInSidebar', icon: 'sidebarPanel', label: t('openInSidebar'), run: () => openSidebarTarget(ctx, rawRef, omni) },
-      { id: 'revealFolder', icon: 'revealFolder', label: t('revealFolder'), run: () => (omni?.revealInFolder ? omni.revealInFolder(stripLineSuffix(clean), ctx.rawUri || ctx.uri) : openSidebarTarget(ctx, rawRef, omni)) },
-      { separator: true },
-      { id: 'copyFilePath', icon: 'copy', label: t('copyFilePath'), run: () => copyPath(ctx, 'abs', deps) },
-      { id: 'copyRelPath', icon: 'relPath', label: t('copyRelPath'), run: () => copyPath(ctx, 'rel', deps) },
-      { id: 'mentionInChat', icon: 'atSign', label: t('mentionInChat'), run: () => mentionTarget(ctx, rawRef, omni, quoteToComposer, env, doc) },
+      mk('openTurnDiff', 'diff', t('openTurnDiff'), () => openTurnAllDiffs(ctx, env)),
+      mk('toggleDiff', 'togglePreviewSource', ctx.isExpanded ? t('collapseDiff') : t('expandDiff'), () => ctx.node?.click?.()),
+      mk('openInSidebar', 'sidebarPanel', t('openInSidebar'), () => openSidebarTarget(ctx, rawRef, omni)),
+      ...buildFileTail(ctx, rawRef, clean, omni, deps),
     ];
   }
 
@@ -162,17 +158,18 @@
     const url = safeHttpUrl(ctx?.href || ctx?.uri || ctx?.label);
     if (!url) return [];
     const mdTitle = str(ctx?.label || ctx?.selectedText) || url;
+    const cp = (v) => copyWithToast(win, v, env, t('copied'), t('copyFailedToast'));
     return [
-      { id: 'openInBuiltinBrowser', icon: 'globe', label: t('openInBuiltinBrowser'), run: () => (omni?.openInBuiltinBrowser ? omni.openInBuiltinBrowser(url) : (env.onAuxAction ? env.onAuxAction('open-link', ctx) : ctx.node?.click?.())) },
-      { id: 'openInSystemBrowser', icon: 'openExternal', label: t('openInSystemBrowser'), run: () => (omni?.openExternal ? omni.openExternal(url) : win?.open?.(url, '_blank', 'noopener,noreferrer')) },
+      mk('openInBuiltinBrowser', 'globe', t('openInBuiltinBrowser'), () => (omni?.openInBuiltinBrowser ? omni.openInBuiltinBrowser(url) : (env.onAuxAction ? env.onAuxAction('open-link', ctx) : ctx.node?.click?.()))),
+      mk('openInSystemBrowser', 'openExternal', t('openInSystemBrowser'), () => (omni?.openExternal ? omni.openExternal(url) : win?.open?.(url, '_blank', 'noopener,noreferrer'))),
       { separator: true },
-      { id: 'copyLink', icon: 'copy', label: t('copyLink'), run: () => copyWithToast(win, url, env, t('copied'), t('copyFailedToast')) },
-      { id: 'copyMarkdownLink', icon: 'markdown', label: t('copyMarkdownLink'), run: () => copyWithToast(win, '[' + mdTitle + '](' + url + ')', env, t('copied'), t('copyFailedToast')) },
+      mk('copyLink', 'copy', t('copyLink'), () => cp(url)),
+      mk('copyMarkdownLink', 'markdown', t('copyMarkdownLink'), () => cp('[' + mdTitle + '](' + url + ')')),
     ];
   }
 
   function findLexCmd(lex, name) {
-    if (!lex || !lex._commands || typeof lex._commands.keys !== 'function') return null;
+    if (!isFn(lex?._commands?.keys)) return null;
     for (const k of lex._commands.keys()) { if (k && k.type === name) return k; }
     return null;
   }
@@ -180,13 +177,12 @@
   function restoreRangeIntoEditor(doc, win, ed, rng) {
     if (!rng || !ed) return false;
     const sel = doc?.getSelection?.() || win?.getSelection?.();
-    if (!sel || typeof sel.removeAllRanges !== 'function' || typeof sel.addRange !== 'function') return false;
+    if (!isFn(sel?.removeAllRanges) || !isFn(sel?.addRange)) return false;
     try {
-      if (typeof ed.contains === 'function' && !ed.contains(rng.startContainer)) return false;
+      if (isFn(ed.contains) && !ed.contains(rng.startContainer)) return false;
       sel.removeAllRanges();
       sel.addRange(rng);
-      const EV = win?.Event || (typeof Event === 'function' ? Event : null);
-      if (EV && typeof doc?.dispatchEvent === 'function') doc.dispatchEvent(new EV('selectionchange'));
+      dispatchEv(win, doc, 'selectionchange');
       return true;
     } catch { return false; }
   }
@@ -199,17 +195,15 @@
     try { ed.focus?.({ preventScroll: true }); } catch { try { ed.focus?.(); } catch {} }
     if (ed.tagName === 'TEXTAREA' || ed.tagName === 'INPUT') {
       const len = String(ed.value || '').length;
-      if (typeof ed.setSelectionRange === 'function') ed.setSelectionRange(0, len);
-      else if (typeof ed.select === 'function') ed.select();
+      if (isFn(ed.setSelectionRange)) ed.setSelectionRange(0, len);
+      else if (isFn(ed.select)) ed.select();
       else { ed.selectionStart = 0; ed.selectionEnd = len; }
       return true;
     }
     const lex = ed.__lexicalEditor;
     const selAllCmd = findLexCmd(lex, 'SELECT_ALL_COMMAND');
-    if (lex && typeof lex.dispatchCommand === 'function' && selAllCmd && lex.dispatchCommand(selAllCmd, null)) {
-      return true;
-    }
-    if (typeof doc?.createRange === 'function' && typeof win?.getSelection === 'function') {
+    if (isFn(lex?.dispatchCommand) && selAllCmd && lex.dispatchCommand(selAllCmd, null)) return true;
+    if (isFn(doc?.createRange) && isFn(win?.getSelection)) {
       const r = doc.createRange();
       r.selectNodeContents?.(ed);
       const sel = win.getSelection();
@@ -217,7 +211,7 @@
       sel?.addRange?.(r);
       return true;
     }
-    return Boolean(doc?.execCommand?.('selectAll'));
+    return !!doc?.execCommand?.('selectAll');
   }
 
   async function cutComposerSelection(ctx, deps) {
@@ -240,13 +234,12 @@
       const v = String(ed.value || ''), a = ed.selectionStart, b = ed.selectionEnd || a;
       if (!await copy(v.slice(a, b))) return false;
       if (ed.isConnected === false || ed.value !== v || ed.selectionStart !== a || ed.selectionEnd !== b) return finish(false);
-      if (typeof ed.setRangeText === 'function') {
+      if (isFn(ed.setRangeText)) {
         ed.setRangeText('', a, b, 'start');
-        const EV = win?.Event || (typeof Event === 'function' ? Event : null);
-        if (EV && typeof ed.dispatchEvent === 'function') ed.dispatchEvent(new EV('input', { bubbles: true }));
+        dispatchEv(win, ed, 'input', { bubbles: true });
       } else {
         const next = v.slice(0, a) + v.slice(b);
-        if (typeof draftDom?.writeEditorPlainText === 'function') draftDom.writeEditorPlainText(win, doc, ed, next);
+        if (isFn(draftDom?.writeEditorPlainText)) draftDom.writeEditorPlainText(win, doc, ed, next);
         else ed.value = next;
       }
       return finish(true);
@@ -271,16 +264,16 @@
     const lex = ed.__lexicalEditor;
     const insCmd = findLexCmd(lex, 'CONTROLLED_TEXT_INSERTION_COMMAND');
     let deleted = false;
-    if (lex && typeof lex.dispatchCommand === 'function' && insCmd) {
-      const runIns = () => { deleted = Boolean(lex.dispatchCommand(insCmd, '')); };
-      if (typeof lex.update === 'function') lex.update(runIns, { discrete: true }); else runIns();
+    if (isFn(lex?.dispatchCommand) && insCmd) {
+      const runIns = () => { deleted = !!lex.dispatchCommand(insCmd, ''); };
+      if (isFn(lex.update)) lex.update(runIns, { discrete: true }); else runIns();
     }
     if (!deleted) {
       // Preserve adjacent spaces when the browser normalizes a plain contenteditable deletion.
       const style = !lex && text !== rendered && ed.style, old = style?.whiteSpace;
       try {
         if (style) style.whiteSpace = 'pre-wrap';
-        deleted = Boolean(doc?.execCommand?.('delete'));
+        deleted = !!doc?.execCommand?.('delete');
       } catch {} finally { if (style) style.whiteSpace = old; }
     }
     if (!deleted && sel && !sel.isCollapsed) {
@@ -351,8 +344,8 @@
     if (!localPath) return '';
     const omni = getOmni(win, env);
     items.push(
-      { id: 'revealFolder', icon: 'revealFolder', label: t('revealFolder'), run: () => omni?.revealInFolder?.(localPath, ctx?.rawUri || ctx?.uri) },
-      { id: 'copyFilePath', icon: 'copy', label: t('copyFilePath'), run: () => copyWithToast(win, localPath, env, t('copied'), t('copyFailedToast')) }
+      mk('revealFolder', 'revealFolder', t('revealFolder'), () => omni?.revealInFolder?.(localPath, ctx?.rawUri || ctx?.uri || ctx?.href || '')),
+      mk('copyFilePath', 'copy', t('copyFilePath'), () => copyWithToast(win, localPath, env, t('copied'), t('copyFailedToast')))
     );
     return localPath;
   }
@@ -360,16 +353,16 @@
   function openImageInLightbox(ctx, doc, win, share, portal, lang) {
     if (ctx.thumbNode) { ctx.thumbNode.click?.(); return true; }
     const lb = win?.__agPrismGalleryLightbox || G.__agPrismGalleryLightbox;
-    const mediaId = str(ctx.mediaId || ctx.node?.getAttribute?.('data-ag-cf-media-id'));
-    const fullSrc = str(ctx.fullSrc || ctx.node?.getAttribute?.('data-ag-cf-full'));
-    if (typeof lb?.openSingle === 'function' && lb.openSingle({ src: fullSrc || ctx.src, alt: ctx.alt, node: ctx.node, mediaId, fullSrc, doc, win })) return true;
-    return Boolean(share?.openImageLightboxFallback?.({ src: fullSrc || ctx.src, alt: ctx.alt, doc, win, portal, lang }));
+    const mediaId = str(ctx.mediaId || ga(ctx.node, 'data-ag-cf-media-id'));
+    const fullSrc = str(ctx.fullSrc || ga(ctx.node, 'data-ag-cf-full'));
+    if (isFn(lb?.openSingle) && lb.openSingle({ src: fullSrc || ctx.src, alt: ctx.alt, node: ctx.node, mediaId, fullSrc, doc, win })) return true;
+    return !!share?.openImageLightboxFallback?.({ src: fullSrc || ctx.src, alt: ctx.alt, doc, win, portal, lang });
   }
 
   function resolveAuxMarkdown(ctx, artApi) {
     const raw = str(ctx?.markdownText);
     if (raw) return raw;
-    if (typeof artApi?.extractMarkdown === 'function') {
+    if (isFn(artApi?.extractMarkdown)) {
       const md = str(artApi.extractMarkdown(ctx?.bodyEl));
       if (md) return md;
     }
@@ -388,7 +381,7 @@
     if (!md) { env?.onToast?.(t('copyFailedToast'), 'warn'); return { ok: false }; }
     const filename = resolveAuxFilename(ctx, artApi);
     let res = null;
-    if (typeof share?.saveCodeBlockToFile === 'function') {
+    if (isFn(share?.saveCodeBlockToFile)) {
       res = await share.saveCodeBlockToFile(md, { lang: 'markdown', ext: 'md', filename, doc, win });
       if (res?.cancelled) return res;
     }
@@ -405,19 +398,21 @@
     const auxAct = env.onAuxAction || win?.__agPrismOmni?.handleAuxAction;
     const cp = (v) => copyWithToast(win, v, env, t('copied'), t('copyFailedToast'));
     const maxPaneLabel = ga(doc?.querySelector?.('[data-testid="toggle-maximize-pane"]'), 'aria-label');
-    const isFullscreen = Boolean(ctx.isFullscreen || doc?.querySelector?.('.agy-sheet[data-side-panel-maximized="true"]') || /\brestore\b|退出全屏|还原/i.test(maxPaneLabel));
-    const fsLabel = isFullscreen ? t('exitFullscreen') : t('enterFullscreen'), fsIcon = isFullscreen ? 'exitFullscreen' : 'maximize';
-    const runFullscreen = () => { if (auxAct?.('toggle-fullscreen', ctx)) return true; doc?.querySelector?.('[data-testid="toggle-maximize-pane"]')?.click?.(); return true; };
-    const isReview = Boolean(ctx.isNativeReview);
-    const isOmniSurf = Boolean(ctx.isWorkbenchMd || ctx.isCanvasMode || ctx.isOmniWorkbench || ctx.bodyEl?.querySelector?.('.ag-omni-aux-layer'));
-    const wbHasPath = Boolean(!isReview && (ctx.isWorkspaceFile || (ctx.filePath && !ctx.isArtifact)));
-    const canWidth = !isReview && (ctx.isWorkbenchMd ? Boolean(ctx.canToggleWidth) : Boolean(artApi?.canToggleWidth?.()));
+    const isFullscreen = !!(ctx.isFullscreen || doc?.querySelector?.('.agy-sheet[data-side-panel-maximized="true"]') || /\brestore\b|退出全屏|还原/i.test(maxPaneLabel));
+    const fsItem = mk('toggleFullscreen', isFullscreen ? 'exitFullscreen' : 'maximize', isFullscreen ? t('exitFullscreen') : t('enterFullscreen'), () => { if (auxAct?.('toggle-fullscreen', ctx)) return true; doc?.querySelector?.('[data-testid="toggle-maximize-pane"]')?.click?.(); return true; });
+    const isReview = !!ctx.isNativeReview;
+    const isOmniSurf = !!(ctx.isWorkbenchMd || ctx.isCanvasMode || ctx.isOmniWorkbench || ctx.bodyEl?.querySelector?.('.ag-omni-aux-layer'));
+    const wbHasPath = !isReview && !!(ctx.isWorkspaceFile || (ctx.filePath && !ctx.isArtifact));
+    const canWidth = !isReview && !!(ctx.isWorkbenchMd ? ctx.canToggleWidth : artApi?.canToggleWidth?.());
     const widthMode = ctx.isWorkbenchMd ? (ctx.widthMode || 'centered') : (artApi?.getWidthMode?.() || 'centered');
     const canCapture = isSideStageReady(win, env);
-    const runCapture = () => (win?.__agPrismSideStage || G.__agPrismSideStage)?.startCapture?.();
+    const pushCap = () => { if (canCapture) items.push(mk('startCapture', 'capture', t('captureAnnotate'), () => (win?.__agPrismSideStage || G.__agPrismSideStage)?.startCapture?.())); };
+    const pushWidth = () => { if (canWidth) qa.push(mk('widthToggle', 'widthToggle', widthMode === 'full' ? t('narrowPreview') : t('widenPreview'), () => (ctx.isWorkbenchMd ? auxAct?.('toggle-width', ctx) : artApi?.toggleWidth?.()))); };
+    const mkSrc = () => mk('togglePreviewSource', 'togglePreviewSource', t('togglePreviewSource'), () => auxAct?.('toggle-source', ctx));
+    const mkExt = () => mk('openExternal', 'openExternal', t('openExternal'), () => auxAct?.('open-external', ctx));
 
     if (ctx.kind === 'aux-tab' || ctx.kind === 'aux-strip') {
-      qa.push({ id: 'copy', icon: 'copy', label: t('railCopy'), run: () => cp(ctx.tabTitle || copyPayload) }, { id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
+      qa.push(mk('copy', 'copy', t('railCopy'), () => cp(ctx.tabTitle || copyPayload)), fsItem);
       if (ctx.kind === 'aux-tab') {
         const stripEl = ctx.stripEl || doc?.querySelector?.('[data-side-panel-strip]');
         const nativeTabs = stripEl?.querySelectorAll ? Array.from(stripEl.querySelectorAll('[data-tab-id], [role="tab"]')).filter((el) => el && ga(el, 'data-ag-ss-main-tab-btn') !== '1') : [];
@@ -428,61 +423,56 @@
         appendLocalFileActions(items, ctx, deps);
       }
     } else if (ctx.kind === 'aux-image') {
-      qa.push({ id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
+      qa.push(fsItem);
       items.push(
-        { id: 'copyImage', icon: 'copy', label: t('copyImage'), run: () => share?.copyImageToClipboard?.(ctx.node, ctx.src, { doc, win, lang: deps.lang, onToast: env.onToast }) },
-        { id: 'saveImage', icon: 'save', label: t('saveImage'), run: () => share?.saveImageToFile?.(ctx.node, ctx.src, ctx.alt, { doc, win, lang: deps.lang, onToast: env.onToast }) },
-        { id: 'openImageLightbox', icon: 'eye', label: t('openImageLightbox'), run: () => openImageInLightbox(ctx, doc, win, share, portal, deps.lang) }
+        mk('copyImage', 'copy', t('copyImage'), () => share?.copyImageToClipboard?.(ctx.node, ctx.src, { doc, win, lang: deps.lang, onToast: env.onToast })),
+        mk('saveImage', 'save', t('saveImage'), () => share?.saveImageToFile?.(ctx.node, ctx.src, ctx.alt, { doc, win, lang: deps.lang, onToast: env.onToast })),
+        mk('openImageLightbox', 'eye', t('openImageLightbox'), () => openImageInLightbox(ctx, doc, win, share, portal, deps.lang))
       );
-      if (canCapture) items.push({ id: 'startCapture', icon: 'capture', label: t('captureAnnotate'), run: runCapture });
+      pushCap();
       appendLocalFileActions(items, ctx, deps);
     } else if (ctx.kind === 'aux-link' && ctx.href) {
       items.push(...buildWebLinkFlatMenu(ctx, deps));
     } else if (ctx.kind === 'aux-code' && ctx.codeText) {
-      qa.push({ id: 'copyCode', icon: 'copy', label: t('copyCode'), run: () => cp(ctx.codeText) }, { id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
+      qa.push(mk('copyCode', 'copy', t('copyCode'), () => cp(ctx.codeText)), fsItem);
       items.push(
-        { id: 'quoteReply', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(ctx.codeText, env, doc) },
-        { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(ctx.selectedText || ctx.codeText, ctx.target) },
-        { id: 'saveCodeBlock', icon: 'save', label: t('saveCodeBlock'), run: () => share?.saveCodeBlockToFile?.(ctx.codeText, { lang: ctx.codeLang, doc, win }) },
-        { id: 'diffWithClipboard', icon: 'diff', label: t('diffWithClipboard'), run: async () => { let clipText = ''; try { clipText = String((await win?.navigator?.clipboard?.readText?.()) || ''); } catch {} return share?.openClipboardDiffModal?.({ doc, win, portal, codeText: ctx.codeText, clipText, lang: deps.lang, onToast: env.onToast }); } }
+        mk('quoteReply', 'quote', t('quoteReply'), () => quoteToComposer(ctx.codeText, env, doc)),
+        mk('askBtw', 'btw', t('railAskBtw'), () => btwTrigger(ctx.selectedText || ctx.codeText, ctx.target)),
+        mk('saveCodeBlock', 'save', t('saveCodeBlock'), () => share?.saveCodeBlockToFile?.(ctx.codeText, { lang: ctx.codeLang, doc, win })),
+        mk('diffWithClipboard', 'diff', t('diffWithClipboard'), async () => { let clipText = ''; try { clipText = String((await win?.navigator?.clipboard?.readText?.()) || ''); } catch {} return share?.openClipboardDiffModal?.({ doc, win, portal, codeText: ctx.codeText, clipText, lang: deps.lang, onToast: env.onToast }); })
       );
     } else if (ctx.selectedText) {
-      qa.push({ id: 'copySelection', icon: 'copy', label: t('railCopy'), run: () => cp(ctx.selectedText) });
-      if (canWidth) qa.push({ id: 'widthToggle', icon: 'widthToggle', label: widthMode === 'full' ? t('narrowPreview') : t('widenPreview'), run: () => (ctx.isWorkbenchMd ? auxAct?.('toggle-width', ctx) : artApi?.toggleWidth?.()) });
-      qa.push({ id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
+      qa.push(mk('copySelection', 'copy', t('railCopy'), () => cp(ctx.selectedText)));
+      pushWidth();
+      qa.push(fsItem);
       items.push(
-        { id: 'quoteReply', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(ctx.selectedText, env, doc) },
-        { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(ctx.selectedText, ctx.target) },
-        { id: 'copyMarkdown', icon: 'markdown', label: t('railCopyMd'), run: () => cp(ctx.selectedText) }
+        mk('quoteReply', 'quote', t('quoteReply'), () => quoteToComposer(ctx.selectedText, env, doc)),
+        mk('askBtw', 'btw', t('railAskBtw'), () => btwTrigger(ctx.selectedText, ctx.target)),
+        mk('copyMarkdown', 'markdown', t('railCopyMd'), () => cp(ctx.selectedText))
       );
     } else if (ctx.isCanvasMode && (ctx.workbenchKind === 'html' || ctx.workbenchKind === 'svg' || ctx.workbenchKind === 'image')) {
-      if (canCapture) items.push({ id: 'startCapture', icon: 'capture', label: t('captureAnnotate'), run: runCapture });
-      if (ctx.workbenchKind !== 'image') items.push({ id: 'togglePreviewSource', icon: 'togglePreviewSource', label: t('togglePreviewSource'), run: () => auxAct?.('toggle-source', ctx) });
-      if (ctx.workbenchKind === 'html') items.push({ id: 'reloadWb', icon: 'refresh', label: t('reloadWb'), run: () => auxAct?.('reload', ctx) });
-      else items.push({ id: 'copyText', icon: 'copy', label: t('railCopy'), run: () => cp(ctx.markdownText || ctx.tabTitle || copyPayload) });
-      if (wbHasPath) items.push({ id: 'openExternal', icon: 'openExternal', label: t('openExternal'), run: () => auxAct?.('open-external', ctx) });
+      pushCap();
+      if (ctx.workbenchKind !== 'image') items.push(mkSrc());
+      if (ctx.workbenchKind === 'html') items.push(mk('reloadWb', 'refresh', t('reloadWb'), () => auxAct?.('reload', ctx)));
+      else items.push(mk('copyText', 'copy', t('railCopy'), () => cp(ctx.markdownText || ctx.tabTitle || copyPayload)));
+      if (wbHasPath) items.push(mkExt());
     } else if (isReview) {
-      if (copyPayload) qa.push({ id: 'copy', icon: 'copy', label: t('railCopy'), run: () => cp(copyPayload) });
-      qa.push({ id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
-      if (canCapture) items.push({ id: 'startCapture', icon: 'capture', label: t('captureAnnotate'), run: runCapture });
+      if (copyPayload) qa.push(mk('copy', 'copy', t('railCopy'), () => cp(copyPayload)));
+      qa.push(fsItem);
+      pushCap();
     } else {
       const isMd = !ctx.workbenchKind || ctx.workbenchKind === 'markdown';
-      qa.push({ id: 'copyFullMarkdown', icon: 'copy', label: isMd ? t('copyFullMarkdown') : t('railCopy'), run: () => cp(resolveAuxMarkdown(ctx, artApi) || copyPayload) });
-      if (canWidth) qa.push({ id: 'widthToggle', icon: 'widthToggle', label: widthMode === 'full' ? t('narrowPreview') : t('widenPreview'), run: () => (ctx.isWorkbenchMd ? auxAct?.('toggle-width', ctx) : artApi?.toggleWidth?.()) });
-      qa.push({ id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
+      qa.push(mk('copyFullMarkdown', 'copy', isMd ? t('copyFullMarkdown') : t('railCopy'), () => cp(resolveAuxMarkdown(ctx, artApi) || copyPayload)));
+      pushWidth();
+      qa.push(fsItem);
       if (isMd) {
         items.push(
-          { id: 'exportMarkdown', icon: 'exportMd', label: t('exportMdFile'), run: () => exportAuxMarkdownFile(ctx, env, doc, win, t, share, artApi, copyWithToast, writeClipboard) },
-          { id: 'openToc', icon: 'toc', label: t('openToc'), run: () => (ctx.isWorkbenchMd ? auxAct?.('toggle-toc', ctx) : artApi?.toggleToc?.()) }
+          mk('exportMarkdown', 'exportMd', t('exportMdFile'), () => exportAuxMarkdownFile(ctx, env, doc, win, t, share, artApi, copyWithToast, writeClipboard)),
+          mk('openToc', 'toc', t('openToc'), () => (ctx.isWorkbenchMd ? auxAct?.('toggle-toc', ctx) : artApi?.toggleToc?.()))
         );
-        if (canCapture) items.push({ id: 'startCapture', icon: 'capture', label: t('captureAnnotate'), run: runCapture });
+        pushCap();
       }
-      if (wbHasPath && isOmniSurf) {
-        items.push(
-          { id: 'togglePreviewSource', icon: 'togglePreviewSource', label: t('togglePreviewSource'), run: () => auxAct?.('toggle-source', ctx) },
-          { id: 'openExternal', icon: 'openExternal', label: t('openExternal'), run: () => auxAct?.('open-external', ctx) }
-        );
-      }
+      if (wbHasPath && isOmniSurf) items.push(mkSrc(), mkExt());
     }
   }
 

@@ -313,6 +313,9 @@ export class SessionRegistry {
         this.sessions.delete(wsUrl);
         if (this.sessions.size === 0 && this._prevAttachedCount > 0) {
           this._disconnectedAllSessions = true;
+          if (this._deps.isRunning?.()) {
+            scheduleImmediateTick(this, 45);
+          }
         }
       }
     };

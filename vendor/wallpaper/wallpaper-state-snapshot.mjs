@@ -52,6 +52,8 @@ export function createWallpaperStateSnapshots(deps = {}) {
     return {
       version: 1, schemaVersion: getSchemaVersion(), singleSlotMigrated: Boolean(config.singleSlotMigrated),
       enabled: Boolean(config.enabled), preWallpaperTheme: config.preWallpaperTheme || '',
+      // Legacy compat (since v1.1.3): wallpaper converged to single slots.dark + automatic light-mode soft glow adaptation.
+      // syncLightDarkSlot and slots.light are retained strictly for reading legacy obsidian-prism-wallpaper.json configs.
       syncLightDarkSlot: Boolean(config.syncLightDarkSlot),
       adaptiveTint: config.adaptiveTint !== false, activeSlotKey: 'dark', effectiveSlotKey: 'dark',
       pauseOnBlur: Boolean(config.pauseOnBlur), peekHotkey: config.peekHotkey || 'Alt+Shift+P',

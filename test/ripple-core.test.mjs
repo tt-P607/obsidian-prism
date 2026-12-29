@@ -2699,7 +2699,7 @@ test('PR #167 A-only shader anti-banding: HORIZON_FRAGMENT_SHADER uses linear-li
   ]) {
     assert.ok(frag.includes(fnSig), `must upgrade ${fnSig} to highp`);
   }
-  assert.ok(frag.includes('lmix(ZENITH_BLUE,i,f)') && frag.includes('lmix(PRISM_COBALT,PRISM_IRIS,f)') && frag.includes('highp vec3 q4('), 'palette loops must interpolate in linear light via lmix()');
+  assert.ok(frag.includes('q4(x,ZENITH_BLUE,i,SKY_BLUE,c)') && frag.includes('lmix(PRISM_COBALT,PRISM_IRIS,f)') && frag.includes('highp vec3 q4('), 'palette loops must interpolate in linear light via branchless q4 / lmix()');
 
   // 2) highp gradient chain & preserved PR #103 early-out / halftone guards
   assert.ok(frag.includes('highp float y=uv.y/reach,yCut=y-.25*stretch;'), 'vertical gradient coords must use highp');
@@ -3286,4 +3286,37 @@ test('Phase 2 GLSL fix: HORIZON_FRAGMENT_SHADER eliminates negative-base pow() U
     assert.ok(Number.isFinite(actual), `x=${x} must be finite`);
     assert.ok(Math.abs(actual - expected) <= 1e-12, `x=${x} curve mismatch: ${actual} vs ${expected}`);
   }
+});
+
+test('Issue #547: HORIZON_FRAGMENT_SHADER eliminates vertical lattice seams & Mach creases via C-inf q4, quintic noise, highp pP, curved 2D jut/h, and softened ca/dotMsk', () => {
+  const frag = rippleCore.HORIZON_FRAGMENT_SHADER;
+  // 1) Branchless C-infinity linear-light q4 + blueLoop reuse (0 piecewise t<1.? branches)
+  const q4Match = frag.match(/highp vec3 q4\([^)]*\)\{[\s\S]*?\}/);
+  const blMatch = frag.match(/highp vec3 blueLoop\([^)]*\)\{[\s\S]*?\}/);
+  assert.ok(q4Match && blMatch, 'must define q4 and blueLoop');
+  assert.equal(q4Match[0].includes('?'), false, 'q4 must be branchless C-infinity without piecewise ternary seams');
+  assert.equal(blMatch[0].includes('?'), false, 'blueLoop must reuse q4 without duplicate piecewise branches');
+  assert.ok(blMatch[0].includes('q4(x,ZENITH_BLUE,i,SKY_BLUE,c)'), 'blueLoop must delegate directly to q4');
+  // Mathematical partition-of-unity & smoothness check for w = (1 + [cos, sin, -cos, -sin])^3 * 0.1
+  for (let k = 0; k <= 360; k++) {
+    const a = (k / 360) * Math.PI * 2;
+    const co = Math.cos(a), si = Math.sin(a);
+    const ws = [1 + co, 1 + si, 1 - co, 1 - si].map((v) => v * v * v * 0.1);
+    for (const w of ws) assert.ok(w >= -1e-12 && w <= 1 + 1e-12, `weight ${w} out of [0,1]`);
+    const sum = ws[0] + ws[1] + ws[2] + ws[3];
+    assert.ok(Math.abs(sum - 1) < 1e-12, `q4 weights must sum identically to 1, got ${sum}`);
+  }
+
+  // 2) Quintic C2 Perlin curve in noise() + explicit highp pP phase accumulator
+  assert.ok(frag.includes('f*f*f*(f*(f*6.-15.)+10.)'), 'noise() must use C2 quintic Hermite curve');
+  assert.ok(/highp\s+float\b[^;]*\bpP\s*=/.test(frag), 'pP phase accumulator must be explicit highp float');
+
+  // 3) 2D nonlinear curved domain decoupling for jut & h (zero pure 1D px.x-only fbm3 sampling)
+  assert.equal(frag.includes('fbm3(vec2(px.x / 220. + t * .18, t * .11))'), false, 'jut must not sample pure 1D y-independent fbm3');
+  assert.equal(frag.includes('fbm3(vec2(px.x / 90. - t * .21, t * .14 + 3.))'), false, 'h secondary noise must not sample pure 1D y-independent fbm3');
+  assert.ok(frag.includes('jC=vec2(') && frag.includes('sin(uv.y*') && frag.includes('sin(uv.x*') && frag.includes('+jC)') && frag.includes('+jC*1.4)'), 'jut and h must apply nonlinear 2D curved domain warp jC');
+
+  // 4) Softened ca and home/conv dotMsk smoothstep transitions (no narrow .12..32 knife-edge)
+  assert.equal(/ss\(\s*\.12\s*,\s*\.32\s*,\s*-jut\s*\)/.test(frag), false, 'home dotMsk must not use narrow .12..32 hard cutoff');
+  assert.ok(frag.includes('ss(-.36,.38,jut)') && frag.includes('ss(-.06,.38,-jut)'), 'ca and home dotMsk must use widened smoothstep ramps');
 });

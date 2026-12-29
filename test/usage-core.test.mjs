@@ -1251,8 +1251,8 @@ test('PR #22: usage rollup disk cache uses ~/.gemini/config, enforces non-symlin
     if (process.platform !== 'win32') {
       assert.equal(st.mode & 0o777, 0o600, 'POSIX cache file mode must be 0o600');
     }
-    const cacheSrc = fs.readFileSync(new URL('../src/daemon/telemetry-cache.mjs', import.meta.url), 'utf8');
-    assert.match(cacheSrc, /writeFileAtomicSync\(cacheFile,\s*serialized,\s*\{\s*mode:\s*0o600\s*\}\)/, 'Must write cache via writeFileAtomicSync with mode 0o600');
+    const cacheSrc = fs.readFileSync(new URL('../src/daemon/telemetry-cache-wal.mjs', import.meta.url), 'utf8');
+    assert.match(cacheSrc, /writeFileAtomicSyncFn\(cacheFile,\s*payload\.serialized,\s*\{\s*mode:\s*0o600\s*\}\)/, 'Must write cache via writeFileAtomicSync with mode 0o600');
 
     // 3. Cold restart: Daemon #2 serves list-summaries & fetch-batch with 0 trajectory RPCs
     const daemon2 = new PrismDaemon({ rootDir: repoRoot, usageCachePath: explicitPath, silent: true });

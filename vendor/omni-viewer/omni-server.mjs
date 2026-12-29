@@ -13,6 +13,10 @@ import {
   BLOCKED_EXTERNAL_EXEC_EXTS,
   isBlockedUncPath,
   isSensitiveFilePath,
+  hasWindowsShortNameSegment,
+  canonicalizeRealPathSync,
+  realpathNativeCleanAsync,
+  etagMatchesHeader,
   detectPreviewKind,
   lookupMimeType,
   parseRawPathInput,
@@ -25,7 +29,7 @@ import {
 
 export { isBlockedUncPath, isSensitiveFilePath, detectPreviewKind, lookupMimeType, parseRawPathInput };
 
-function readPackageVersion(fallback = '1.1.3') {
+function readPackageVersion(fallback = '1.1.7-beta.2') {
   try {
     const pkgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'package.json');
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
@@ -39,6 +43,56 @@ export const OMNI_BINDING = '__agPrismOmniCall';
 
 const MAX_SANDBOX_MOUNTS = 64;
 const DEFAULT_SANDBOX_TTL_MS = 30 * 60 * 1000;
+const HEAL_FOCUS_COOLDOWN_MS = 1500;
+const REMOTE_SCHEME_RE = /^(?:vscode-remote|ssh-remote|dev-container|codespaces|remote-file|sftp|scp):\/\//i;
+const WIN32_CLOUD_POSIX_PREFIX_RE = /^\/(?:home|workspace|workspaces|root|opt|var|usr|etc|app|tmp)(?:\/|$)/i;
+
+function isAutomatedTestRuntime() {
+  if (process.env.NODE_ENV === 'test' || process.env.NODE_TEST_CONTEXT) return true;
+  return Array.isArray(process.execArgv) && process.execArgv.some((a) => a === '--test' || a.startsWith('--test-'));
+}
+
+function stripPathDecoration(rawVal) {
+  let s = String(rawVal || '').trim();
+  if (!s) return '';
+  if (s.startsWith('@') && s.length > 1 && !s.startsWith('@/')) s = s.slice(1).trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+function isRemotePathInput(rawVal, platform = process.platform) {
+  const s = stripPathDecoration(rawVal);
+  if (!s) return false;
+  if (REMOTE_SCHEME_RE.test(s)) return true;
+  if (platform !== 'win32') return false;
+  if (/^file:\/\//i.test(s)) {
+    let pathname = '';
+    try {
+      const u = new URL(s.replace(/#.*$/, ''));
+      const host = String(u.hostname || '').toLowerCase();
+      if (host && host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]') return false;
+      pathname = decodeURIComponent(u.pathname || '');
+    } catch {
+      const after = s.slice(7).replace(/[#?].*$/, '');
+      if (!after.startsWith('/')) return false;
+      try { pathname = decodeURIComponent(after); } catch { pathname = after; }
+    }
+    if (!pathname || /^\/[a-zA-Z]:/.test(pathname)) return false;
+    return WIN32_CLOUD_POSIX_PREFIX_RE.test(pathname);
+  }
+  if (/^[\\/]{2}/.test(s) || /^[a-zA-Z]:[\\/]/.test(s)) return false;
+  const clean = s.replace(/#L?\d+(?:-(?:L)?\d+)?$/i, '').replace(/:\d+(?::\d+|-\d+)?$/, '');
+  return WIN32_CLOUD_POSIX_PREFIX_RE.test(clean);
+}
+
+function isAbsolutePathLike(s, platform = process.platform) {
+  if (!s) return false;
+  if (/^file:\/\//i.test(s) || /^[\\/]{2}/.test(s)) return true;
+  if (platform === 'win32' && /^[a-zA-Z]:[\\/]/.test(s)) return true;
+  return path.isAbsolute(s);
+}
 
 const VIEWER_CSP = [
   "default-src 'self' blob: data:",
@@ -77,6 +131,7 @@ export class OmniServer {
     this.sockets = new Set();
     this.sandboxMounts = new Map();
     this._workbenchModPromise = null;
+    this._lastHealFocusAt = 0;
   }
 
   get running() {
@@ -156,14 +211,15 @@ export class OmniServer {
   _registerSandboxDir(realRootDir) {
     const now = Date.now();
     this._pruneExpiredSandboxMounts(now);
-    const mountId = crypto.createHash('sha256').update(realRootDir).digest('hex').slice(0, 16);
+    const canonicalRoot = canonicalizeRealPathSync(realRootDir);
+    const mountId = crypto.createHash('sha256').update(canonicalRoot).digest('hex').slice(0, 16);
     if (this.sandboxMounts.has(mountId)) {
       this.sandboxMounts.delete(mountId);
     } else if (this.sandboxMounts.size >= MAX_SANDBOX_MOUNTS) {
       const oldestKey = this.sandboxMounts.keys().next().value;
       if (oldestKey !== undefined) this.sandboxMounts.delete(oldestKey);
     }
-    this.sandboxMounts.set(mountId, { realRootDir, expiresAt: now + this.sandboxTtlMs });
+    this.sandboxMounts.set(mountId, { realRootDir: canonicalRoot, expiresAt: now + this.sandboxTtlMs });
     return mountId;
   }
 
@@ -264,20 +320,26 @@ export class OmniServer {
     res.end(body);
   }
 
-  async _serveFileStream(req, res, absPath, { isSandbox = false } = {}) {
+  async _serveFileStream(req, res, absPath, { isSandbox = false, resolved: preResolved = null } = {}) {
     let realTarget;
     let st;
-    try {
-      const resolved = await resolveSafeFileRealPath(absPath, { allowDir: false });
-      realTarget = resolved.realTarget;
-      st = resolved.stat;
-    } catch (err) {
-      const code = err?.statusCode || (err?.code === 'ENOENT' ? 404 : 400);
-      return this._sendJson(res, code, { ok: false, error: err?.message || 'File unavailable' });
+    if (preResolved && preResolved.realTarget && preResolved.stat) {
+      realTarget = preResolved.realTarget;
+      st = preResolved.stat;
+    } else {
+      try {
+        const resolved = await resolveSafeFileRealPath(absPath, { allowDir: false });
+        realTarget = resolved.realTarget;
+        st = resolved.stat;
+      } catch (err) {
+        const code = err?.statusCode || (err?.code === 'ENOENT' ? 404 : 400);
+        return this._sendJson(res, code, { ok: false, error: err?.message || 'File unavailable' });
+      }
     }
 
     const ext = path.extname(realTarget).toLowerCase();
     const mime = MIME_BY_EXT[ext] || 'application/octet-stream';
+    const isSandboxHtmlDoc = isSandbox && (ext === '.html' || ext === '.htm' || ext === '.xhtml');
     const baseHeaders = {
       'Content-Type': mime,
       'Accept-Ranges': 'bytes',
@@ -287,7 +349,6 @@ export class OmniServer {
       'Access-Control-Expose-Headers': 'Accept-Ranges, Content-Range, Content-Length',
       'X-Content-Type-Options': 'nosniff',
     };
-    const isSandboxHtmlDoc = isSandbox && (ext === '.html' || ext === '.htm' || ext === '.xhtml');
     if (isSandboxHtmlDoc) {
       delete baseHeaders['X-Content-Type-Options'];
       baseHeaders['Content-Security-Policy'] = SANDBOX_HTML_CSP;
@@ -304,6 +365,17 @@ export class OmniServer {
       });
       res.end();
       return;
+    }
+
+    if (!rangeInfo) {
+      const etagSuffix = isSandboxHtmlDoc ? '-sb' : '';
+      const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}${etagSuffix}"`;
+      baseHeaders.ETag = etag;
+      if (etagMatchesHeader(req.headers['if-none-match'], etag)) {
+        res.writeHead(304, baseHeaders);
+        res.end();
+        return;
+      }
     }
 
     const isHead = req.method === 'HEAD';
@@ -448,23 +520,36 @@ export class OmniServer {
         if (!relToRoot || relToRoot.startsWith('..') || path.isAbsolute(relToRoot)) {
           return this._sendJson(res, 403, { ok: false, error: 'Sandbox path traversal blocked' });
         }
-        if (isSensitiveFilePath(candidate)) {
+        if (isBlockedUncPath(candidate) || isSensitiveFilePath(candidate)) {
           return this._sendJson(res, 403, { ok: false, error: 'Access to sensitive file blocked' });
         }
         let realTarget;
         try {
-          realTarget = await fs.promises.realpath(candidate);
+          realTarget = await realpathNativeCleanAsync(candidate);
         } catch {
           return this._sendJson(res, 404, { ok: false, error: 'Sandbox asset not found' });
         }
-        if (isSensitiveFilePath(realTarget)) {
+        if (isBlockedUncPath(realTarget) || hasWindowsShortNameSegment(realTarget) || isSensitiveFilePath(realTarget)) {
           return this._sendJson(res, 403, { ok: false, error: 'Access to sensitive file blocked' });
         }
         const realRel = path.relative(realRoot, realTarget);
         if (!realRel || realRel.startsWith('..') || path.isAbsolute(realRel)) {
           return this._sendJson(res, 403, { ok: false, error: 'Sandbox symlink escape blocked' });
         }
-        return await this._serveFileStream(req, res, realTarget, { isSandbox: true });
+        let st;
+        try {
+          st = await fs.promises.stat(realTarget);
+        } catch (err) {
+          const code = err?.code === 'ENOENT' ? 404 : 400;
+          return this._sendJson(res, code, { ok: false, error: 'Sandbox asset not found' });
+        }
+        if (!st.isFile()) {
+          return this._sendJson(res, 400, { ok: false, error: 'Target is not a regular file' });
+        }
+        return await this._serveFileStream(req, res, realTarget, {
+          isSandbox: true,
+          resolved: { realTarget, stat: st },
+        });
       }
 
       // 2. 主鉴权令牌常量时间校验（沙盒子令牌在此 100% 拒绝）
@@ -690,7 +775,7 @@ export class OmniServer {
   }
 
   // ── CDP Binding RPC Dispatcher (`__agPrismOmniCall`) ──────────────────────
-  async handleRpcAction(action, rawParams = {}) {
+  async handleRpcAction(action, rawParams = {}, rpcCtx = null) {
     const act = String(action || rawParams?.action || 'getServerInfo').trim();
     if (act === 'getServerInfo') {
       await this.start();
@@ -773,17 +858,41 @@ export class OmniServer {
     }
 
     if (act === 'revealInFolder') {
-      const parsed = parseRawPathInput(rawParams.path ?? rawParams.rawPath ?? '', rawParams.workspaceHint || '');
-      if (parsed.blockedUnc) return { ok: false, error: 'Blocked remote UNC path' };
-      if (!parsed.cleanPath) return { ok: false, error: 'Invalid path' };
+      const plat = typeof this.execHooks?.platform === 'string' ? this.execHooks.platform : process.platform;
+      const rawPathInput = String(rawParams.path ?? rawParams.rawPath ?? '').trim();
+      const rawUriInput = String(rawParams.rawUri ?? '').trim();
+      const wsHint = String(rawParams.workspaceHint ?? '').trim();
+      if ((rawPathInput && isBlockedUncPath(rawPathInput)) || (rawUriInput && isBlockedUncPath(rawUriInput))) {
+        return { ok: false, code: 'BLOCKED_UNC', error: 'Blocked remote UNC path' };
+      }
+      if (isRemotePathInput(rawUriInput, plat) || isRemotePathInput(rawPathInput, plat)) {
+        return { ok: false, code: 'REMOTE_PATH', error: 'Cloud or remote file is not stored on local disk' };
+      }
+      const strippedPath = stripPathDecoration(rawPathInput);
+      const isLocalFileUri = /^file:\/\/(?:\/|localhost\/)/i.test(stripPathDecoration(rawUriInput));
+      let parsed;
+      if (!strippedPath && rawUriInput) {
+        parsed = parseRawPathInput(rawUriInput, wsHint);
+      } else if (strippedPath && !isAbsolutePathLike(strippedPath, plat) && isLocalFileUri) {
+        const uriParsed = parseRawPathInput(rawUriInput, wsHint);
+        if (uriParsed.blockedUnc) return { ok: false, code: 'BLOCKED_UNC', error: 'Blocked remote UNC path' };
+        parsed = uriParsed.cleanPath ? uriParsed : parseRawPathInput(rawPathInput, wsHint);
+      } else {
+        if (strippedPath && !isAbsolutePathLike(strippedPath, plat) && isRemotePathInput(wsHint, plat)) {
+          return { ok: false, code: 'REMOTE_PATH', error: 'Cloud or remote file is not stored on local disk' };
+        }
+        parsed = parseRawPathInput(rawPathInput, wsHint);
+      }
+      if (parsed.blockedUnc) return { ok: false, code: 'BLOCKED_UNC', error: 'Blocked remote UNC path' };
+      if (!parsed.cleanPath) return { ok: false, code: 'INVALID_PATH', error: 'Invalid path' };
       let realTarget;
       let st;
       try {
         realTarget = await fs.promises.realpath(parsed.cleanPath);
-        if (isBlockedUncPath(realTarget)) return { ok: false, error: 'Blocked remote UNC target' };
+        if (isBlockedUncPath(realTarget)) return { ok: false, code: 'BLOCKED_UNC', error: 'Blocked remote UNC target' };
         st = await fs.promises.stat(realTarget);
       } catch {
-        return { ok: false, error: 'Target path does not exist' };
+        return { ok: false, code: 'NOT_FOUND', error: 'Target path does not exist' };
       }
       const absPath = parsed.cleanPath;
       const isDir = st.isDirectory();
@@ -791,24 +900,49 @@ export class OmniServer {
         await this.execHooks.revealInFolder(absPath, { isDir });
         return { ok: true, absPath, isDir };
       }
-      if (process.platform === 'win32') {
+      const spawnFn = typeof this.execHooks?.spawnReveal === 'function' ? this.execHooks.spawnReveal : spawn;
+      if (spawnFn === spawn && !this.execHooks?.allowInTest && isAutomatedTestRuntime()) {
+        return { ok: true, absPath, isDir, skippedInTest: true };
+      }
+      if (plat === 'win32') {
         const winPath = realTarget.replace(/\//g, '\\');
-        const args = isDir ? [winPath] : [`/select,${winPath}`];
-        const child = spawn('explorer.exe', args, { detached: true, stdio: 'ignore', windowsHide: false });
-        child.on('error', () => {});
-        child.unref();
-      } else if (process.platform === 'darwin') {
+        // explorer.exe /select, splits on ASCII commas; fall back to opening the parent directory.
+        const args = isDir
+          ? [winPath]
+          : (winPath.includes(',') ? [path.win32.dirname(winPath)] : [`/select,${winPath}`]);
+        const child = spawnFn('explorer.exe', args, { detached: true, stdio: 'ignore', windowsHide: false, shell: false });
+        child?.on?.('error', () => {});
+        child?.unref?.();
+      } else if (plat === 'darwin') {
         const args = isDir ? [realTarget] : ['-R', realTarget];
-        const child = spawn('open', args, { detached: true, stdio: 'ignore' });
-        child.on('error', () => {});
-        child.unref();
+        const child = spawnFn('open', args, { detached: true, stdio: 'ignore', shell: false });
+        child?.on?.('error', () => {});
+        child?.unref?.();
       } else {
         const targetDir = isDir ? realTarget : path.dirname(realTarget);
-        const child = spawn('xdg-open', [targetDir], { detached: true, stdio: 'ignore' });
-        child.on('error', () => {});
-        child.unref();
+        const child = spawnFn('xdg-open', [targetDir], { detached: true, stdio: 'ignore', shell: false });
+        child?.on?.('error', () => {});
+        child?.unref?.();
       }
       return { ok: true, absPath, isDir };
+    }
+
+    if (act === 'healWindowFocus') {
+      const now = Date.now();
+      if (this._lastHealFocusAt > 0 && now >= this._lastHealFocusAt && now - this._lastHealFocusAt < HEAL_FOCUS_COOLDOWN_MS) {
+        return { ok: true, healed: false, throttled: true };
+      }
+      this._lastHealFocusAt = now;
+      const reason = String(rawParams.reason || 'manual').slice(0, 64);
+      if (typeof this.execHooks?.healWindowFocus === 'function') {
+        try {
+          const res = await this.execHooks.healWindowFocus({ reason }, rpcCtx);
+          return { ok: true, healed: Boolean(res?.healed ?? res === true) };
+        } catch (err) {
+          return { ok: true, healed: false, error: String(err?.message || err).slice(0, 160) };
+        }
+      }
+      return { ok: true, healed: false };
     }
 
     if (act === 'openExternal') {

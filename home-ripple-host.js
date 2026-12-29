@@ -378,15 +378,15 @@
       if (tideAt > 0 && !inT) { tideAt = 0; au.reach = 0.47; au.strength = 1.0; f1 = true; }
       else if (inT) { const e = 1 - pow(1 - cl(te / 480, 0, 1), 2.2); au.reach = +(0.2 + 0.27 * e).toFixed(4); au.strength = +(0.32 + 0.68 * e).toFixed(4); }
 
-      if (amb <= 0.001 && as.active) as.active = false;
+      if (amb <= 0.001) as.active = false;
       let aSet = 0;
-      if (!str && amb > 0.001 && as.active && lsa > 0) {
+      const aLive = !str && amb > 0.001 && as.active && lsa > 0;
+      if (aLive) {
         const age = max(0, now - lsa);
-        if (age >= IDLE_MS) { as.active = false; as.f = 0; aSet = 1; }
+        if (age >= IDLE_MS) as.active = false, as.f = 0, aSet = 1;
         else { const u = age <= 750 ? 1 : (IDLE_MS - age) / 450; as.f = u * u * (3 - 2 * u) * (aWk && now - aWk < 180 ? cl((now - aWk) / 180, 0.12, 1) : 1); }
       }
-      const aRec = !str && amb > 0.001 && as.active && lsa > 0 && now - lsa < IDLE_MS;
-      const busy = !str && !!fl?.busy?.();
+      const aRec = aLive && now - lsa < IDLE_MS, busy = !str && !!fl?.busy?.();
       const need = f1 || !drawn || aSet || (!!gc && amb <= 0.001 && !gZero) || inT || inI || aRec || (!str && !!fl?.needsDraw(aT, still));
 
       if (hasAnySz() && need) {
@@ -430,52 +430,40 @@
       if (x < 0 || y < 0 || x > r.width || y > r.height) { lx = ly = null; carry = 0; onFg = false; if (as.active) { as.active = false; f1 = true; invNG(); wake(); } return; }
       if (!c && ignR) {
         onFg = true; lx = x; ly = y; carry = 0;
-        if (ambScale() > 0.001) {
-          const fresh = !as.active || slp;
-          if (fresh) { aWk = nr; if (slp) prev = nr; }
-          as.x = x; as.y = y; as.active = true;
-          if (fresh || nr - lsa >= 33) { lsa = nr; invNG(); wake(); }
-        } else if (wv.active()) { if (slp) prev = nr; fl.invalidate(); wake(); }
+        if (ambScale() > .001) { const fr = !as.active || slp; fr && (aWk = nr, slp && (prev = nr)); as.x = x; as.y = y; as.active = true; (fr || nr - lsa >= 33) && (lsa = nr, invNG(), wake()); }
+        else wv.active() && (slp && (prev = nr), fl.invalidate(), wake());
         return;
       }
       onFg = false;
-      if (!c || lcma === 0 || nr - lcma >= cp[4]) {
+      if (!c || !lcma || nr - lcma >= cp[4]) {
         if (lx !== null && ly !== null) {
-          const dist = hypot(x - lx, y - ly), spd = dist / max(0.004, (nr - (c ? lcma : lsa)) / 1000), ms = cp ? cp[5] : 220, cs = cp ? cp[6] : 42;
-          if (spd >= ms) { carry += dist; if (carry >= cs) { carry = min(20, carry - cs); wv.skimmer?.(floor(x / CW), floor(y / CH), cl((spd - ms) / 1800, 0.05, 1) * (cp ? cp[3] : 1)); } }
-          else carry *= 0.85;
+          const dist = hypot(x - lx, y - ly), spd = dist / max(.004, (nr - (c ? lcma : lsa)) / 1e3), ms = cp ? cp[5] : 220, cs = cp ? cp[6] : 42;
+          spd >= ms ? (carry += dist) >= cs && (carry = min(20, carry - cs), wv.skimmer?.(floor(x / CW), floor(y / CH), cl((spd - ms) / 1800, .05, 1) * (cp ? cp[3] : 1))) : (carry *= .85);
         }
-        lx = x; ly = y; if (c) lcma = nr;
+        lx = x; ly = y; c && (lcma = nr);
       }
       lsa = nr;
-      if (ambScale() > 0.001) { if (!as.active || slp) aWk = nr; as.x = x; as.y = y; as.active = true; if (slp) prev = nr; invNG(); wake(); }
-      else if (wv.active()) { if (slp) prev = nr; fl.invalidate(); wake(); }
+      ambScale() > .001 ? ((!as.active || slp) && (aWk = nr), as.x = x, as.y = y, as.active = true, slp && (prev = nr), invNG(), wake()) : wv.active() && (slp && (prev = nr), fl.invalidate(), wake());
     };
-    st.onLeave = () => { lx = ly = ignT = null; carry = 0; onFg = false; if (as.active) { as.active = false; f1 = true; invNG(); wake(); } };
+    st.onLeave = () => { lx = ly = ignT = null; carry = 0; onFg = false; as.active && (as.active = false, f1 = true, invNG(), wake()); };
     st.onPress = (ev) => {
-      if (ev.button !== 0 || mRed() || ambScale() <= 0.001 || hP() || isStr()) return;
+      if (ev.button !== 0 || mRed() || ambScale() <= .001 || hP() || isStr()) return;
       const c = isC();
       if (c && isIgnC(ev.target, true)) return;
-      if (!cv) { if (!c) onPointerPressMascot?.(ev.clientX); return; }
+      if (!cv) return void (!c && onPointerPressMascot?.(ev.clientX));
       const cp = c ? CP[st.convLevel] || CP.medium : null, now = nowOf(), r = rectAt(now), wasA = wv.active();
-      if (slp) prev = now;
-      wv.disturb(floor((ev.clientX - r.left) / CW), floor((ev.clientY - r.top) / CH), cp && st.convLevel !== 'full' ? { amplitudeScale: cp[3], radiusScale: 0.72 + 0.28 * cp[3], duration: cp[9], loadWeight: cp[10] } : undefined);
-      if (!wasA) fl.invalidate();
-      wake();
-      if (!c) onPointerPressMascot?.(ev.clientX);
+      slp && (prev = now);
+      wv.disturb(floor((ev.clientX - r.left) / CW), floor((ev.clientY - r.top) / CH), cp && st.convLevel !== 'full' ? { amplitudeScale: cp[3], radiusScale: .72 + .28 * cp[3], duration: cp[9], loadWeight: cp[10] } : void 0);
+      !wasA && fl.invalidate(); wake(); !c && onPointerPressMascot?.(ev.clientX);
     };
-
     const onVis = () => {
       if (d.hidden) return reclaim();
-      if (isWpOn()) { if (!st.parked) parkRipple(); return; }
-      if (isC() || convLv() !== 'off') { if (isCB(true)) { if (!st.parked) parkRipple(); return; } if (st.parked) return syncRipple(); }
+      if (isWpOn() || ((isC() || convLv() !== 'off') && isCB(true))) return void (!st.parked && parkRipple());
       if (st.parked) return syncRipple();
       const s = shrunk, pChg = pMode() !== lastPM;
-      if (s || pChg || !hasAnySz()) layout();
+      (s || pChg || !hasAnySz()) && layout();
       const ok = (s || pChg) && hasAnySz();
-      if (!hP() && !isStr()) { prev = nowOf(); f1 = true; ok ? drawFrame(prev) : wake(); }
-      else if (ok && !drawn) drawFrame(nowOf());
-      else enterIdleSleep();
+      !hP() && !isStr() ? (prev = nowOf(), f1 = true, ok ? drawFrame(prev) : wake()) : ok && !drawn ? drawFrame(nowOf()) : enterIdleSleep();
     };
     const onBlur = () => { wb = true; enterIdleSleep(); }, onFocus = () => { wb = false; onVis(); };
     const wRef = winOf(), wEv = (add) => { const m = add ? 'addEventListener' : 'removeEventListener'; d[m]('visibilitychange', onVis); wRef?.[m]?.('blur', onBlur); wRef?.[m]?.('focus', onFocus); };
@@ -492,31 +480,23 @@
       const flushLay = () => { rzT = 0; if (dead()) return; if (d.hidden) { rzPend = false; return reclaim(); } if (isRz()) { rzT = ST(flushLay, RZ_MS); return; } if (!rzPend) return; rzPend = false; applyLay(0); };
       const doLay = () => { rRaf = 0; if (!dead()) d.hidden ? reclaim() : applyLay(1); };
       ro = new ResizeObserver(() => {
-        if (d.hidden) { rzT = cT(rzT); rzPend = false; return reclaim(); }
+        if (d.hidden) return (rzT = cT(rzT)), (rzPend = false), reclaim();
         const now = nowOf(), live = !shrunk && hasDim() && (!cv || (hasFSz() && !fLost && !isLost(cv, st.field))) && (!gc || (hasGSz() && !gLost && !isLost(gc, gl)));
-        if (live && (isRz() || rzPend || (lastLayAt >= 0 && now > lastLayAt && now - lastLayAt <= RZ_WIN))) { rRaf = cAF(rRaf); rzPend = true; rzT = cT(rzT); rzT = ST(flushLay, RZ_MS); return; }
+        if (live && (isRz() || rzPend || (lastLayAt >= 0 && now > lastLayAt && now - lastLayAt <= RZ_WIN))) return (rRaf = cAF(rRaf)), (rzPend = true), (rzT = cT(rzT)), void (rzT = ST(flushLay, RZ_MS));
         !hasRaf() ? doLay() : !rRaf && (rRaf = rAF(doLay));
       });
     }
     mountR(st, mode, tr); rm = st; layout();
-    st.refreshTheme = () => { if (pMode() !== lastPM) layout(); tok = sampleTok(cv || gc || host); f1 = true; invAll(); d.hidden ? reclaim() : wake(); };
+    st.refreshTheme = () => { pMode() !== lastPM && layout(); tok = sampleTok(cv || gc || host); f1 = true; invAll(); d.hidden ? reclaim() : wake(); };
     wake();
   }
-
-  function refreshTheme() { if (!isWpOn()) rm?.refreshTheme?.(); }
-  function triggerLiftoffBurst(cr) {
-    if (isWpOn() || !rm || rm.parked || rm.mode !== 'home' || !isF(rm.field?.triggerLiftoffBurst)) return;
-    const r = gbr(rm.canvas), ok = cr && r?.width > 0 && r?.height > 0;
-    const nx = ok ? cl((cr.left + cr.width * 0.5 - r.left) / r.width, 0.05, 0.95) : 0.5, ny = ok ? cl((cr.top + cr.height * 0.5 - r.top) / r.height, 0.05, 0.95) : 0.62;
-    T(() => { rm.field.triggerLiftoffBurst(nx, ny); rm.field.invalidate?.(); rm.wake?.(); });
-  }
-  function triggerTideSwell() {
-    if (isWpOn()) return;
-    if (!rm) syncRipple();
-    if (!rm || rm.parked || rm.mode !== 'home') return;
-    tideAt = nowOf(); rm.aura.reach = 0.2; rm.aura.strength = 0.32;
-    T(() => { rm.field?.triggerTideSwell?.(); rm.field?.invalidate?.(); rm.wake?.(); });
-  }
+  const refreshTheme = () => !isWpOn() && rm?.refreshTheme?.(), trigR = (fn) => !isWpOn() && rm && !rm.parked && rm.mode === 'home' && fn();
+  const triggerLiftoffBurst = (cr) => trigR(() => {
+    if (!isF(rm.field?.triggerLiftoffBurst)) return;
+    const r = gbr(rm.canvas), ok = cr && r?.width > 0 && r?.height > 0, c1 = (a, b, p, s, d) => (ok ? cl((a + b * .5 - p) / s, .05, .95) : d);
+    T(() => { rm.field.triggerLiftoffBurst(c1(cr?.left, cr?.width, r?.left, r?.width, .5), c1(cr?.top, cr?.height, r?.top, r?.height, .62)); rm.field.invalidate?.(); rm.wake?.(); });
+  });
+  const triggerTideSwell = () => !isWpOn() && (rm || syncRipple(), trigR(() => { tideAt = nowOf(); rm.aura.reach = .2; rm.aura.strength = .32; T(() => { rm.field?.triggerTideSwell?.(); rm.field?.invalidate?.(); rm.wake?.(); }); }));
   return { sync: syncRipple, park: parkRipple, unmount: unmountRipple, refreshTheme, triggerLiftoffBurst, triggerTideSwell, getMount: () => rm };
   }
   const api = { createHomeRippleController };

@@ -21,6 +21,7 @@ enum InstallManifestHelper {
         "repo-meta.json",
         "wallpapers/",
         "backups/",
+        "backups/snapshots/",
         "dlc/",
     ]
 

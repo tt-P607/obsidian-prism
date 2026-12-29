@@ -9,7 +9,8 @@ export const DLC_ACTION_IDS = Object.freeze({
   "dlc_manifest_mismatch": "import-zip",
   "dlc_zip_too_large": "import-zip",
   "dlc_network_timeout": "open-proxy",
-  "dlc_http_429": "retry"
+  "dlc_http_429": "retry",
+  "dlc_loopback_blocked": "import-zip"
 });
 
 // Ordered to match Object.keys(DLC_ACTION_IDS).
@@ -25,6 +26,7 @@ export const DLC_COPY = Object.freeze({
     ["Extension archive is too large.","The ZIP file exceeds the maximum allowed package size.","Verify you selected the right extension package."],
     ["Extension download timed out.","The remote server did not finish responding in time.","Check your network or proxy settings and retry."],
     ["Extension download rate-limited.","Too many requests were sent to the release host (HTTP 429).","Wait a moment and retry, or import an offline ZIP."],
+    ["Download blocked by loopback protection.","GitHub resolved to 127.0.0.1/::1/localhost (often caused by Watt Toolkit / Steam++ or a local hosts/proxy accelerator).","Disable the GitHub acceleration entry in Watt Toolkit (Steam++) and retry, or download the .zip from GitHub Releases and import it offline."],
   ],
   "zh-CN": [
     ["扩展下载失败。","无法取得或验证安装包。","导入已验证的 ZIP 包。"],
@@ -37,6 +39,7 @@ export const DLC_COPY = Object.freeze({
     ["扩展压缩包体积超限。","ZIP 文件大小超过了允许的安全上限。","请确认所选的是正确的扩展安装包。"],
     ["扩展下载超时。","远端服务器在规定时间内未完成响应。","请检查网络或代理设置后重试。"],
     ["扩展下载触发限流。","请求频率过高，远端返回 HTTP 429。","请稍后再试，或改为导入离线 ZIP 包。"],
+    ["扩展下载被本机回环保护拦截。","GitHub 域名被解析到了 127.0.0.1 / ::1 / localhost（常见于 Watt Toolkit（Steam++）等修改 hosts 或本地反代加速工具）。","请先关闭对应 GitHub 加速项后重试，或从 GitHub Releases 下载 .zip 安装包离线导入。"],
   ],
   "zh-TW": [
     ["擴充套件下載失敗。","無法取得或驗證套件。","匯入已驗證的 ZIP 套件。"],
@@ -49,6 +52,7 @@ export const DLC_COPY = Object.freeze({
     ["擴充壓縮檔體積超限。","ZIP 檔案大小超過允許的安全上限。","請確認所選的是正確的擴充安裝包。"],
     ["擴充套件下載逾時。","遠端伺服器未在時限內完成回應。","請檢查網路或代理設定後再試。"],
     ["擴充套件下載遭限流。","請求過於頻繁，遠端傳回 HTTP 429。","請稍候再試，或改為匯入離線 ZIP 套件。"],
+    ["擴充套件下載被本機迴圈保護攔截。","GitHub 網域被解析至 127.0.0.1 / ::1 / localhost（常見於 Watt Toolkit（Steam++）等修改 hosts 或本機反向代理加速工具）。","請先關閉對應的 GitHub 加速項目後重試，或從 GitHub Releases 下載 .zip 安裝包離線匯入。"],
   ],
   "ja": [
     ["拡張機能をダウンロードできませんでした。","パッケージを取得または検証できませんでした。","検証済みの ZIP をインポートしてください。"],
@@ -61,6 +65,7 @@ export const DLC_COPY = Object.freeze({
     ["拡張アーカイブのサイズが上限を超えています。","ZIP ファイルが許可された最大サイズを上回っています。","正しい拡張パッケージを選択しているか確認してください。"],
     ["拡張機能のダウンロードがタイムアウトしました。","リモートサーバーから時間内に応答が完了しませんでした。","ネットワークやプロキシ設定を確認して再試行してください。"],
     ["拡張機能のダウンロードが制限されました。","リクエストが集中し HTTP 429 が返されました。","しばらく待って再試行するか、オフライン ZIP をインポートしてください。"],
+    ["ループバック保護によりダウンロードがブロックされました。","GitHub が 127.0.0.1 / ::1 / localhost に解決されました（Watt Toolkit / Steam++ などの hosts 変更やローカルプロキシ高速化ツールが原因の場合があります）。","対象の GitHub 高速化項目を無効にして再試行するか、GitHub Releases から .zip をダウンロードしてオフラインでインポートしてください。"],
   ],
   "ko": [
     ["확장 기능을 다운로드하지 못했습니다.","패키지를 가져오거나 검증하지 못했습니다.","검증된 ZIP 패키지를 가져오세요."],
@@ -73,6 +78,7 @@ export const DLC_COPY = Object.freeze({
     ["확장 아카이브 크기가 너무 큽니다.","ZIP 파일이 허용된 최대 크기를 초과했습니다.","올바른 확장 패키지를 선택했는지 확인하세요."],
     ["확장 다운로드 시간이 초과되었습니다.","원격 서버가 제한 시간 내에 응답하지 않았습니다.","네트워크 또는 프록시 설정을 확인하고 다시 시도하세요."],
     ["확장 다운로드가 속도 제한에 걸렸습니다.","요청이 너무 많아 HTTP 429 응답을 받았습니다.","잠시 후 다시 시도하거나 오프라인 ZIP을 가져오세요."],
+    ["루프백 보호로 다운로드가 차단되었습니다.","GitHub 주소가 127.0.0.1 / ::1 / localhost로 해석되었습니다(Watt Toolkit / Steam++ 등 hosts 수정이나 로컬 프록시 가속 도구가 원인일 수 있습니다).","해당 GitHub 가속 항목을 끄고 다시 시도하거나, GitHub Releases에서 .zip 파일을 내려받아 오프라인으로 가져오세요."],
   ],
   "es": [
     ["Falló la descarga de la extensión.","No se pudo obtener o verificar el paquete.","Importa un paquete ZIP verificado."],
@@ -85,6 +91,7 @@ export const DLC_COPY = Object.freeze({
     ["El archivo de extensión es demasiado grande.","El archivo ZIP supera el tamaño máximo permitido.","Comprueba que hayas seleccionado el paquete correcto."],
     ["Tiempo agotado al descargar la extensión.","El servidor remoto no terminó de responder a tiempo.","Revisa la red o el proxy y vuelve a intentarlo."],
     ["Descarga de extensión limitada.","Se enviaron demasiadas solicitudes (HTTP 429).","Espera un momento y reintenta, o importa un ZIP local."],
+    ["Descarga bloqueada por protección loopback.","GitHub se resolvió a 127.0.0.1 / ::1 / localhost (a menudo causado por Watt Toolkit / Steam++ o un acelerador local de hosts/proxy).","Desactiva esa aceleración de GitHub y reintenta, o descarga el .zip desde GitHub Releases e impórtalo sin conexión."],
   ],
   "fr": [
     ["Échec du téléchargement de l’extension.","Le paquet n’a pas pu être récupéré ou vérifié.","Importez un paquet ZIP vérifié."],
@@ -97,6 +104,7 @@ export const DLC_COPY = Object.freeze({
     ["Archive d’extension trop volumineuse.","Le fichier ZIP dépasse la taille maximale autorisée.","Vérifiez que vous avez sélectionné le bon paquet."],
     ["Délai dépassé pour le téléchargement de l’extension.","Le serveur distant n’a pas répondu à temps.","Vérifiez le réseau ou le proxy puis réessayez."],
     ["Téléchargement d’extension limité.","Trop de requêtes ont été envoyées (HTTP 429).","Patientez un instant et réessayez, ou importez un ZIP local."],
+    ["Téléchargement bloqué par la protection de boucle locale.","GitHub a été résolu vers 127.0.0.1 / ::1 / localhost (souvent causé par Watt Toolkit / Steam++ ou un accélérateur hosts/proxy local).","Désactivez cette accélération GitHub et réessayez, ou téléchargez le .zip depuis GitHub Releases pour l’importer hors ligne."],
   ],
   "de": [
     ["Download der Erweiterung fehlgeschlagen.","Das Paket konnte nicht abgerufen oder geprüft werden.","Importieren Sie ein geprüftes ZIP-Paket."],
@@ -109,6 +117,7 @@ export const DLC_COPY = Object.freeze({
     ["Erweiterungsarchiv zu groß.","Die ZIP-Datei überschreitet die zulässige Maximalgröße.","Prüfen Sie, ob das richtige Erweiterungspaket ausgewählt wurde."],
     ["Zeitlimit beim Download der Erweiterung überschritten.","Der Server hat nicht rechtzeitig geantwortet.","Prüfen Sie Netzwerk oder Proxy und versuchen Sie es erneut."],
     ["Download der Erweiterung gedrosselt.","Es wurden zu viele Anfragen gesendet (HTTP 429).","Warten Sie kurz und versuchen Sie es erneut oder importieren Sie ein Offline-ZIP."],
+    ["Download durch Loopback-Schutz blockiert.","GitHub wurde auf 127.0.0.1 / ::1 / localhost aufgelöst (häufig durch Watt Toolkit / Steam++ oder einen lokalen Hosts-/Proxy-Beschleuniger).","Deaktivieren Sie diese GitHub-Beschleunigung und versuchen Sie es erneut, oder laden Sie das .zip von GitHub Releases herunter und importieren Sie es offline."],
   ],
   "tr": [
     ["Uzantı indirilemedi.","Paket alınamadı veya doğrulanamadı.","Doğrulanmış bir ZIP paketi içe aktarın."],
@@ -121,6 +130,7 @@ export const DLC_COPY = Object.freeze({
     ["Uzantı arşivi çok büyük.","ZIP dosyası izin verilen en büyük paket boyutunu aşıyor.","Doğru uzantı paketini seçtiğinizi doğrulayın."],
     ["Uzantı indirmesi zaman aşımına uğradı.","Uzak sunucu zamanında yanıt veremedi.","Ağ veya proxy ayarlarını kontrol edip tekrar deneyin."],
     ["Uzantı indirmesi hız sınırına takıldı.","Çok fazla istek gönderildi (HTTP 429).","Biraz bekleyip tekrar deneyin veya çevrimdışı bir ZIP içe aktarın."],
+    ["İndirme geri döngü koruması tarafından engellendi.","GitHub, 127.0.0.1 / ::1 / localhost adresine çözümlendi (genellikle Watt Toolkit / Steam++ veya yerel hosts/proxy hızlandırıcılarından kaynaklanır).","İlgili GitHub hızlandırma seçeneğini kapatıp tekrar deneyin veya GitHub Releases üzerinden .zip dosyasını indirip çevrimdışı içe aktarın."],
   ],
   "vi": [
     ["Tải tiện ích mở rộng thất bại.","Không thể tải xuống hoặc xác minh gói cài đặt.","Nhập gói ZIP đã được xác minh."],
@@ -133,6 +143,7 @@ export const DLC_COPY = Object.freeze({
     ["Gói tiện ích quá lớn.","Tệp ZIP vượt quá kích thước gói tối đa cho phép.","Kiểm tra xem bạn đã chọn đúng gói tiện ích chưa."],
     ["Tải tiện ích hết thời gian chờ.","Máy chủ từ xa không phản hồi xong kịp thời.","Kiểm tra mạng hoặc proxy rồi thử lại."],
     ["Tải tiện ích bị giới hạn tốc độ.","Quá nhiều yêu cầu được gửi tới máy chủ phát hành (HTTP 429).","Chờ một lát rồi thử lại, hoặc nhập tệp ZIP ngoại tuyến."],
+    ["Tải xuống bị chặn bởi lớp bảo vệ loopback.","GitHub được phân giải về 127.0.0.1 / ::1 / localhost (thường do Watt Toolkit / Steam++ hoặc công cụ tăng tốc hosts/proxy cục bộ).","Tắt mục tăng tốc GitHub tương ứng rồi thử lại, hoặc tải tệp .zip từ GitHub Releases và nhập ngoại tuyến."],
   ],
   "pt-BR": [
     ["Falha ao baixar a extensão.","O pacote não pôde ser baixado ou verificado.","Importe um pacote ZIP verificado."],
@@ -145,5 +156,19 @@ export const DLC_COPY = Object.freeze({
     ["Arquivo de extensão muito grande.","O arquivo ZIP excede o tamanho máximo permitido.","Verifique se você escolheu o pacote de extensão correto."],
     ["Tempo limite no download da extensão.","O servidor remoto não respondeu a tempo.","Verifique a rede ou proxy e tente novamente."],
     ["Download da extensão limitado.","Muitas solicitações foram enviadas ao servidor (HTTP 429).","Aguarde um momento e tente novamente, ou importe um ZIP offline."],
+    ["Download bloqueado pela proteção de loopback.","O GitHub resolveu para 127.0.0.1 / ::1 / localhost (geralmente causado pelo Watt Toolkit / Steam++ ou acelerador local de hosts/proxy).","Desative essa aceleração do GitHub e tente novamente, ou baixe o .zip no GitHub Releases e importe offline."],
+  ],
+  ru: [
+    ["Не удалось скачать расширение.","Пакет не удалось загрузить или проверить.","Импортируйте проверенный ZIP-пакет вручную."],
+    ["Пакет расширения повреждён.","Не хватает файлов или не пройдена проверка целостности.","Переустановите или импортируйте проверенный ZIP-пакет."],
+    ["Не удалось удалить расширение.","Некоторые файлы всё ещё используются.","Закройте приложения, использующие эти файлы, и повторите."],
+    ["Не удалось проверить пакет расширения.","Возможно, ваша версия Obsidian Prism устарела для нового релиза или пакет неофициальный.","Обновите Obsidian Prism до последней версии и повторите, либо импортируйте официальный проверенный ZIP."],
+    ["Неподдерживаемый тип расширения.","В пакете указан неизвестный тип.","Используйте совместимый официальный пакет."],
+    ["Недопустимый тип файла в пакете.","Архив содержит расширение, запрещённое политикой безопасности.","Проверьте источник и импортируйте чистый ZIP-архив."],
+    ["Несовпадение манифеста или контрольной суммы.","Отсутствует манифест или не пройдена проверка SHA-256.","Скачайте пакет заново или импортируйте проверенный ZIP."],
+    ["Архив расширения слишком большой.","Размер ZIP-файла превышает допустимый предел.","Убедитесь, что выбран правильный пакет расширения."],
+    ["Истекло время загрузки расширения.","Удалённый сервер не ответил вовремя.","Проверьте сеть или прокси и повторите."],
+    ["Загрузка расширения ограничена.","Слишком много запросов к серверу (HTTP 429).","Подождите немного и повторите, либо импортируйте ZIP офлайн."],
+    ["Загрузка заблокирована защитой loopback.","GitHub разрешился в 127.0.0.1 / ::1 / localhost (обычно из-за Watt Toolkit / Steam++ или локального ускорителя hosts/прокси).","Отключите такое ускорение GitHub и повторите, либо скачайте .zip из GitHub Releases и импортируйте офлайн."],
   ],
 });

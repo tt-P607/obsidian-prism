@@ -102,9 +102,9 @@ test('#533: all 23 live 2.43.1 MODEL_PLACEHOLDER_* aliases map cleanly and unkno
     },
   };
   const unkMetrics = trajectoryMetrics(unkRaw);
-  assert.equal(unkMetrics.routedModel, 'Gemini Future (High)');
+  assert.equal(unkMetrics.routedModel, 'Gemini Future · M999');
   assert.equal(unkMetrics.modelEnum, 'MODEL_PLACEHOLDER_M999');
-  assert.equal(unkMetrics.routeMismatch, false);
+  assert.equal(unkMetrics.routeMismatch, true);
 
   const rows = usageRecords(unkRaw, 'cid-unk');
   assert.equal(rows.length, 1);

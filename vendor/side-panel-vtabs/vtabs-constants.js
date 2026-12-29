@@ -56,11 +56,7 @@
     const TONE_SLOTS = 6;
     const BASE_TONE_SLOTS = 4;
 
-    const NO_TR_ATTRS = [
-      ['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'],
-      ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', '1'],
-      ['data-agi18n-ignore', 'true'],
-    ];
+    const NO_TR_ATTRS = 'translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:1,data-agi18n-ignore:true'.split(',').map((s) => s.split(':'));
 
     // 42 个打标属性统一由短后缀生成（避免 42 份 'data-ag-vtabs-' 长前缀重复字面量）
     const ALL_MARK_ATTRS = [
@@ -92,10 +88,10 @@
       'data-ag-cs-lang', 'lang',
     ];
 
-    const CLOSE_HINT_RE = /\b(?:close|dismiss|remove|kapat)\b|关闭|關閉|閉じる|닫기|cerrar|fermer|schlie/i;
-    const UNPIN_HINT_RE = /\b(?:unpin|pin[-_]?off|desfija\w*|unstick)\b|取消固定|取消置顶|取消置頂|固定解除|ピン留め解除|ピン解除|고정\s*해제|d[eé]s[eé]pingl\w*|(?:los)?l[oö]s(?:en|t)\b|\bsabitlemeyi\s*kald[iı]r/i;
-    const PIN_HINT_RE = /\b(?:pin|pinned|unpin|pin[-_]?off|(?:des)?fija\w*|(?:an|ab)heft\w*|angeheft\w*)\b|\bsabitle|codicon-pinned|lucide-pin|固定|置顶|置頂|ピン|고정|(?:d[eé]s)?[eé]pingl\w*|(?:los)?l[oö]s(?:en|t)\b/i;
-    const NON_CLOSE_BTN_RE = /\b(?:pin|unpin|pinned|pin[-_]?off|lock|unlock|refresh|reload|split|max|maximize|min|minimize|more|menu|drag|move|stop|detach|open|edit|copy|(?:des)?fija\w*|(?:an|ab)heft\w*|angeheft\w*)\b|\bsabitle|codicon-pinned|lucide-pin|固定|置顶|置頂|刷新|更多|最大化|最小化|停止|ピン|更新|고정|새로고침|(?:d[eé]s)?[eé]pingl\w*|(?:los)?l[oö]s(?:en|t)\b/i;
+    const CLOSE_HINT_RE = /\b(?:close|dismiss|remove|kapat)\b|关闭|關閉|閉じる|닫기|cerrar|fermer|schlie|закрыть/i;
+    const UNPIN_HINT_RE = /\b(?:unpin|pin[-_]?off|desfija\w*|unstick)\b|取消固定|取消置顶|取消置頂|固定解除|ピン留め解除|ピン解除|고정\s*해제|d[eé]s[eé]pingl\w*|(?:los)?l[oö]s(?:en|t)\b|\bsabitlemeyi\s*kald[iı]r|открепить/i;
+    const PIN_HINT_RE = /\b(?:pin|pinned|unpin|pin[-_]?off|(?:des)?fija\w*|(?:an|ab)heft\w*|angeheft\w*)\b|\bsabitle|codicon-pinned|lucide-pin|固定|置顶|置頂|ピン|고정|(?:d[eé]s)?[eé]pingl\w*|(?:los)?l[oö]s(?:en|t)\b|закрепить|открепить/i;
+    const NON_CLOSE_BTN_RE = /\b(?:pin|unpin|pinned|pin[-_]?off|lock|unlock|refresh|reload|split|max|maximize|min|minimize|more|menu|drag|move|stop|detach|open|edit|copy|(?:des)?fija\w*|(?:an|ab)heft\w*|angeheft\w*)\b|\bsabitle|codicon-pinned|lucide-pin|固定|置顶|置頂|刷新|更多|最大化|最小化|停止|ピン|更新|고정|새로고침|(?:d[eé]s)?[eé]pingl\w*|(?:los)?l[oö]s(?:en|t)\b|закрепить|открепить/i;
     const CLOSE_GLYPH_RE = /^[\u00d7xX\u2715\u2716\u2a2f]$/;
     const ACTION_TID_RE = /toolbar|action|maximize|close|toggle/i;
     const LABEL_HINT_RE = /title|label|name|text/i;
@@ -126,19 +122,22 @@
     const ROLE_ENG_RE = /\beng\b|eng[-_]|code|dev|fix|build|worker|impl|工程|开发/i;
     const SEM_ICON_ROLES = ['director', 'audit', 'eng', 'agent'];
 
-    const VTABS_I18N = {
-      'zh-CN': { collapse: '折叠纵向标签栏', expand: '展开纵向标签栏', hoverAutoExpand: '悬停窄栏时自动展开' },
-      'zh-TW': { collapse: '折疊縱向分頁欄', expand: '展開縱向分頁欄', hoverAutoExpand: '懸停窄欄時自動展開' },
-      en: { collapse: 'Collapse vertical tabs', expand: 'Expand vertical tabs', hoverAutoExpand: 'Auto-expand on hover' },
-      ja: { collapse: '縦タブバーを折りたたむ', expand: '縦タブバーを展開', hoverAutoExpand: 'ホバー時に自動展開' },
-      ko: { collapse: '세로 탭 접기', expand: '세로 탭 펼치기', hoverAutoExpand: '호버 시 자동 확장' },
-      es: { collapse: 'Contraer pestañas verticales', expand: 'Expandir pestañas verticales', hoverAutoExpand: 'Expandir automáticamente al pasar el cursor' },
-      fr: { collapse: 'Replier les onglets verticaux', expand: 'Déplier les onglets verticaux', hoverAutoExpand: 'Déplier automatiquement au survol' },
-      de: { collapse: 'Vertikale Tabs einklappen', expand: 'Vertikale Tabs ausklappen', hoverAutoExpand: 'Bei Mauszeiger automatisch ausklappen' },
-      tr: { collapse: 'Dikey sekmeleri daralt', expand: 'Dikey sekmeleri genişlet', hoverAutoExpand: 'Üzerine gelince otomatik genişlet' },
-      vi: { collapse: 'Thu gọn tab dọc', expand: 'Mở rộng tab dọc', hoverAutoExpand: 'Tự mở rộng khi di chuột' },
-      'pt-BR': { collapse: 'Recolher abas verticais', expand: 'Expandir abas verticais', hoverAutoExpand: 'Expandir automaticamente ao passar o cursor' },
-    };
+    const VTABS_K = 'collapse|expand|hoverAutoExpand'.split('|');
+    const VTABS_I18N = Object.fromEntries(
+      `zh-CN|折叠纵向标签栏|展开纵向标签栏|悬停窄栏时自动展开
+zh-TW|折疊縱向分頁欄|展開縱向分頁欄|懸停窄欄時自動展開
+en|Collapse vertical tabs|Expand vertical tabs|Auto-expand on hover
+ja|縦タブバーを折りたたむ|縦タブバーを展開|ホバー時に自動展開
+ko|세로 탭 접기|세로 탭 펼치기|호버 시 자동 확장
+es|Contraer pestañas verticales|Expandir pestañas verticales|Expandir automáticamente al pasar el cursor
+fr|Replier les onglets verticaux|Déplier les onglets verticaux|Déplier automatiquement au survol
+de|Vertikale Tabs einklappen|Vertikale Tabs ausklappen|Bei Mauszeiger automatisch ausklappen
+tr|Dikey sekmeleri daralt|Dikey sekmeleri genişlet|Üzerine gelince otomatik genişlet
+vi|Thu gọn tab dọc|Mở rộng tab dọc|Tự mở rộng khi di chuột
+pt-BR|Recolher abas verticais|Expandir abas verticais|Expandir automaticamente ao passar o cursor
+ru|Свернуть вертикальные вкладки|Развернуть вертикальные вкладки|Автораскрытие при наведении`
+        .split('\n').map((r) => { const p = r.split('|'); return [p[0], { [VTABS_K[0]]: p[1], [VTABS_K[1]]: p[2], [VTABS_K[2]]: p[3] }]; })
+    );
 
     const safe = (fn) => { try { return fn(); } catch { return undefined; } };
     const isFn = (v) => typeof v === 'function';
@@ -221,17 +220,19 @@
         const res = safe(() => core(s, 'en'));
         if (res && Object.prototype.hasOwnProperty.call(VTABS_I18N, res)) return res;
       }
-      if (/^zh-(?:tw|hant|hk|mo)/.test(low) || low === 'tw' || low === 'hant') return 'zh-TW';
-      if (low === 'yue' || low.startsWith('yue-') || low === 'zh-yue' || low.includes('cantonese')) return 'zh-CN';
-      if (low === 'zh' || low.startsWith('zh-')) return 'zh-CN';
-      if (low === 'ja' || low.startsWith('ja-') || low === 'jp' || low === 'japanese') return 'ja';
-      if (low === 'ko' || low.startsWith('ko-') || low === 'kr' || low === 'korean') return 'ko';
-      if (low === 'es' || low.startsWith('es-') || low === 'spanish') return 'es';
-      if (low === 'fr' || low.startsWith('fr-') || low === 'french') return 'fr';
-      if (low === 'de' || low.startsWith('de-') || low === 'german') return 'de';
-      if (low === 'tr' || low.startsWith('tr-') || low === 'turkish' || low === 'turkce' || low === 'türkçe') return 'tr';
-      if (low === 'vi' || low.startsWith('vi-') || low === 'vietnamese' || low === 'tiếng việt' || low === 'tieng viet') return 'vi';
-      if (low === 'pt' || low.startsWith('pt-') || low === 'portuguese' || low === 'português' || low === 'portugues') return 'pt-BR';
+      for (const [k, re] of [
+        ['zh-TW', /^(?:zh-(?:tw|hant|hk|mo)|(?:tw|hant)$)/],
+        ['zh-CN', /^(?:zh|yue)(?:$|-)|cantonese/],
+        ['ja', /^(?:ja(?:-|$)|(?:jp|japanese)$)/],
+        ['ko', /^(?:ko(?:-|$)|(?:kr|korean)$)/],
+        ['es', /^(?:es(?:-|$)|spanish$)/],
+        ['fr', /^(?:fr(?:-|$)|french$)/],
+        ['de', /^(?:de(?:-|$)|german$)/],
+        ['tr', /^(?:tr(?:-|$)|(?:turkish|turkce|türkçe)$)/],
+        ['vi', /^(?:vi(?:-|$)|(?:vietnamese|tiếng việt|tieng viet)$)/],
+        ['pt-BR', /^(?:pt(?:-|$)|(?:portuguese|português|portugues)$)/],
+        ['ru', /^(?:ru(?:-|$)|(?:russian|русский)$)/],
+      ]) if (re.test(low)) return k;
       return 'en';
     }
 

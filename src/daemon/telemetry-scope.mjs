@@ -399,7 +399,26 @@ export function createScopedRendererClient(tel, entry, scopeKey, extraOpts = nul
         const base = existingHit?.data && typeof existingHit.data === 'object' ? existingHit.data : null;
         const baseGms = Array.isArray(base?.trajectory?.generatorMetadata) ? base.trajectory.generatorMetadata : [];
         const gms = heavyGms.length > 0 ? heavyGms : baseGms;
-        const heavySteps = Number(peek?.stepCount ?? Math.max(heavyGmSteps, Number(base?.numTotalSteps ?? trajOpts?.summary?.stepCount ?? 0) || 0)) || 0;
+        const keepForkSliced = Boolean(base?.trajectory?._forkSliced === true && heavyGms.length === 0 && baseGms.length > 0);
+        const forkBase = Math.max(0, Number(base?.trajectory?._forkBase ?? base?.forkBase ?? trajOpts?.summary?.forkBase ?? 0) || 0);
+        const baseSteps = Math.max(0, Number(base?.numTotalSteps || 0) || 0);
+        const rawHeavySteps = Number(peek?.stepCount ?? Math.max(heavyGmSteps, Number(base?.numTotalSteps ?? trajOpts?.summary?.stepCount ?? 0) || 0)) || 0;
+        const heavySteps = keepForkSliced
+          ? (forkBase > 0 ? Math.max(baseSteps, Math.max(0, rawHeavySteps - forkBase)) : baseSteps)
+          : rawHeavySteps;
+        const nextTraj = {
+          ...(base?.trajectory || {}),
+          cascadeId,
+          steps: [],
+          generatorMetadata: gms,
+        };
+        if (keepForkSliced) {
+          nextTraj._forkSliced = true;
+          if (forkBase > 0) nextTraj._forkBase = forkBase;
+        } else {
+          delete nextTraj._forkSliced;
+          delete nextTraj._forkBase;
+        }
         return {
           ...(base || {}),
           heavyCircuitOpen: true,
@@ -408,12 +427,7 @@ export function createScopedRendererClient(tel, entry, scopeKey, extraOpts = nul
           numTotalGeneratorMetadata: heavyGms.length > 0 ? (reachedEnd ? heavyGms.length : (heavyTotalGm ?? heavyGms.length)) : (base?.numTotalGeneratorMetadata ?? gms.length),
           ...(peek?.contextWindowUsage ? { contextWindowUsage: peek.contextWindowUsage } : {}),
           ...(Array.isArray(peek?.compactedAtStepIndices) ? { compactedAtStepIndices: peek.compactedAtStepIndices } : {}),
-          trajectory: {
-            ...(base?.trajectory || {}),
-            cascadeId,
-            steps: [],
-            generatorMetadata: gms,
-          },
+          trajectory: nextTraj,
         };
       }
       if (!bypassCache) {

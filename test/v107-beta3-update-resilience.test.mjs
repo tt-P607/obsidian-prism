@@ -487,7 +487,10 @@ test('盲区 2 (tools/install-plugin.cjs): --status 升级字段、中英文自�
     assert.equal(installRes.selfCheck.hasThoughtTranslator, true);
     assert.equal(installRes.selfCheck.hasWallpaperChannel, true);
     assert.equal(installRes.selfCheck.bareAntigravityRunning, true);
-    assert.equal(installRes.selfCheck.watcherInstalled, false);
+    const hasBuiltWinWatcher =
+      process.platform === 'win32' &&
+      fs.existsSync(path.join(ROOT_DIR, 'dist', 'unsigned', 'obsidian-prism-watcher.exe'));
+    assert.equal(installRes.selfCheck.watcherInstalled, hasBuiltWinWatcher);
     assert.equal(installRes.selfCheck.thoughtTranslateMode, 'off');
 
     const statusBare = installTool.getPluginInstallStatus({
@@ -501,7 +504,7 @@ test('盲区 2 (tools/install-plugin.cjs): --status 升级字段、中英文自�
     assert.equal(statusBare.hasThoughtTranslator, true);
     assert.equal(statusBare.hasWallpaperChannel, true);
     assert.equal(statusBare.bareAntigravityRunning, true);
-    assert.equal(statusBare.watcherInstalled, false);
+    assert.equal(statusBare.watcherInstalled, hasBuiltWinWatcher);
 
     // 放入 Watcher 二进制后检测 watcherInstalled=true；传入带参进程后 bareAntigravityRunning=false
     const watcherBinName = process.platform === 'darwin' ? 'obsidian-prism-watcher' : 'obsidian-prism-watcher.exe';

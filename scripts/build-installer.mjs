@@ -49,7 +49,7 @@ function resolveBuildVersion(overrideVersion = null) {
       }
     } catch {}
   }
-  const parsed = parseSemver(raw || cdp.PLUGIN_VERSION || '1.1.3');
+  const parsed = parseSemver(raw || cdp.PLUGIN_VERSION || '1.1.7-beta.2');
   if (!parsed) {
     throw new Error(`Invalid package version for PE metadata: "${raw}"`);
   }
@@ -98,6 +98,7 @@ function compileWatcherBinary({ csc, icoPath, stageDir, watcherOut, verInfo }) {
   if (!fs.existsSync(watcherManifest)) {
     throw new Error(`Missing watcher application manifest: ${watcherManifest}`);
   }
+  const commonGeneratedSsot = path.join(ROOT_DIR, 'installer', 'common', 'GeneratedSsot.g.cs');
   const commonMiniJson = path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs');
   const commonCdpClient = path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs');
   const commonWindowsShortcut = path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs');
@@ -122,6 +123,7 @@ function compileWatcherBinary({ csc, icoPath, stageDir, watcherOut, verInfo }) {
     '/r:System.Net.Http.dll',
     '/r:System.Windows.Forms.dll',
     watcherAsmInfoPath,
+    commonGeneratedSsot,
     commonMiniJson,
     commonCdpClient,
     commonWindowsShortcut,
@@ -238,6 +240,7 @@ function buildInstaller({
     );
 
     const setupManifest = path.join(ROOT_DIR, 'installer', 'setup', 'app.manifest');
+    const commonGeneratedSsot = path.join(ROOT_DIR, 'installer', 'common', 'GeneratedSsot.g.cs');
     const commonMiniJson = path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs');
     const commonCdpClient = path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs');
     const commonWindowsShortcut = path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs');
@@ -265,6 +268,7 @@ function buildInstaller({
       '/r:System.Net.Http.dll',
       '/r:System.Windows.Forms.dll',
       installerAsmInfoPath,
+      commonGeneratedSsot,
       commonMiniJson,
       commonCdpClient,
       commonWindowsShortcut,

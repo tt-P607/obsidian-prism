@@ -366,7 +366,7 @@ test('Issue #143: Home Studio decouples non-scrolling .ag-cs-home-panel shell fr
   assert.equal(homePanelLine.includes('padding:14px'), false, 'padding:14px must move into .ag-cs-home-panel-body');
   assert.equal(homePanelLine.includes('gap:12px'), false, 'gap:12px must move into .ag-cs-home-panel-body');
   assert.ok(
-    styleCss.includes('& .ag-cs-home-panel>.ag-cs-prism-rim-cv{position:absolute!important;inset:0!important;'),
+    styleCss.includes('.ag-cs-home-panel)>.ag-cs-prism-rim-cv{position:absolute!important;inset:0!important;'),
     '.ag-cs-home-panel>.ag-cs-prism-rim-cv direct child rim positioning must remain intact'
   );
   const scrollbarLine = styleCss.split('\n').find((l) => l.includes('::-webkit-scrollbar{width:6px;')) || '';

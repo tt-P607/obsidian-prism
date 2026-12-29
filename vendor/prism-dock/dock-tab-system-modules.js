@@ -125,8 +125,8 @@ function renderModules(ct,ctx){
     if(!p1.length&&!p2.length&&!p3.length&&!ex.length){tree.appendChild(E('p','dock-muted',s('noModules')));return;}
     const spMod=gSp(ctx);clr(statHost);
     if(spMod?.renderSwissStatusHeader){
-      const enCnt=ms.filter((m)=>m&&m.enabled).length,ver=S0(st.prismVersion||G.__agPrismVersion||b?.version||'1.1.3').trim().replace(/^v/i,'');
-      statHost.appendChild(spMod.renderSwissStatusHeader(ctx,{text:`${enCnt}/${ms.length} ${t('swStatModRun','Modules Active')}`,meta:`v${ver||'1.1.3'}`,active:enCnt>0,testId:'prism-sys-status-bar'}));
+      const enCnt=ms.filter((m)=>m&&m.enabled).length,ver=S0(st.prismVersion||G.__agPrismVersion||b?.version||'1.1.7-beta.2').trim().replace(/^v/i,'');
+      statHost.appendChild(spMod.renderSwissStatusHeader(ctx,{text:`${enCnt}/${ms.length} ${t('swStatModRun','Modules Active')}`,meta:`v${ver||'1.1.7-beta.2'}`,active:enCnt>0,testId:'prism-sys-status-bar'}));
     }
     if(p1.length)tree.appendChild(sc('modules-standalone',`01 / ${t('sysModGrpStandalone')}`,[E('p','ctrl-desc',t('sysModPrimaryDesc')),mList(p1)]));
     if(p2.length)tree.appendChild(sc('modules-suite',`02 / ${t('sysModGrpEmbedded')}`,[mList(p2)]));

@@ -4,9 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { isLabEnabled as isAddonsLabEnabled } from '../../sidecars/daemon/addon-registry.mjs';
-import { getGoMemLimitStatus, setGoMemLimit, clearGoMemLimit } from '../../sidecars/daemon/gomemlimit-service.mjs';
-import { buildStorageGuardBannerExpression, buildStorageGuardDismissExpression } from '../../sidecars/daemon/storage-guard-ui.mjs';
 import * as conversationArchive from '../../sidecars/daemon/conversation-archive.mjs';
 import { sanitizeSecretText } from '../../sidecars/daemon/redact.mjs';
 import { resolveUninstallRunnerPath } from './uninstall-runner.mjs';
@@ -25,11 +22,18 @@ import {
   resolveValidatedArchiveBatch,
   handleStorageAction,
 } from './storage-guard-actions.mjs';
+import { dispatchDetachedExitArchive } from './exit-archive-runner.mjs';
+import { executeOnlineRestoreAndRefresh, shouldPreferOnlineFallbackWhenBusy } from './online-archive-fallback.mjs';
 import serviceLocale from '../utils/service-locale.cjs';
 import storageMessages from '../utils/service-messages-storage.cjs';
 
 const { normalizeServiceLocale, detectSystemServiceLocale, resolveServiceLocale } = serviceLocale;
 const { getStorageMessage } = storageMessages;
+
+const lazyMod = (load) => { let m, p; return () => m ? Promise.resolve(m) : (p ||= load().then((x) => (m = x), (e) => { p = null; throw e; })); };
+const loadAddonRegistry = lazyMod(() => import('../../sidecars/daemon/addon-registry.mjs'));
+const loadGoMemLimitService = lazyMod(() => import('../../sidecars/daemon/gomemlimit-service.mjs'));
+const loadStorageGuardUi = lazyMod(() => import('../../sidecars/daemon/storage-guard-ui.mjs'));
 
 const require = createRequire(import.meta.url);
 const LANG_PROBE_EXPR =
@@ -60,17 +64,22 @@ export async function handleRestoreArchiveAction(upd, rawInput = {}, _testOverri
       return { ...lockClaim.errorResult, action: 'restore-archive', batches };
     }
     try {
+      let forceOnlineDueToBusy = false;
       if (_testOverrides?.forceBusy !== true) {
         const idleState = await checkActiveHostIdleState(upd, _testOverrides);
         if (!idleState?.idle) {
-          return {
-            ok: false,
-            action: 'restore-archive',
-            code: 'HOST_BUSY',
-            error: getStorageMessage('hostBusyRestore', reqLang),
-            idleState,
-            batches,
-          };
+          if (shouldPreferOnlineFallbackWhenBusy(_testOverrides)) {
+            forceOnlineDueToBusy = true;
+          } else {
+            return {
+              ok: false,
+              action: 'restore-archive',
+              code: 'HOST_BUSY',
+              error: getStorageMessage('hostBusyRestore', reqLang),
+              idleState,
+              batches,
+            };
+          }
         }
       }
       const batchRes = resolveValidatedArchiveBatch(batches, rawInput, { reqLang, requireNonEmpty: true });
@@ -78,6 +87,10 @@ export async function handleRestoreArchiveAction(upd, rawInput = {}, _testOverri
         return { ...batchRes.errorResult, action: 'restore-archive' };
       }
       const resolvedBatchName = batchRes.batch.batchName;
+      if (forceOnlineDueToBusy) {
+        const res = await executeOnlineRestoreAndRefresh({ upd, arch, convDir, archiveDir, includeBrain: rawInput?.includeBrain !== false, batchName: resolvedBatchName, lang: reqLang, guardState: readStorageGuardState(upd), autoArchiveOnExit: getAutoArchiveOnExitSetting(upd), _testOverrides });
+        return { ...res, batchesCount: res.batchesCount ?? batches.length };
+      }
       const cdp = upd.getCdp();
       let host = null;
       if (typeof _testOverrides?.detectHost === 'function') {
@@ -107,6 +120,10 @@ export async function handleRestoreArchiveAction(upd, rawInput = {}, _testOverri
         },
         _testOverrides
       );
+      if (spawnRes?.fallbackOnline) {
+        const res = await executeOnlineRestoreAndRefresh({ upd, arch, convDir, archiveDir, includeBrain: rawInput?.includeBrain !== false, batchName: resolvedBatchName, lang: reqLang, guardState: readStorageGuardState(upd), autoArchiveOnExit: getAutoArchiveOnExitSetting(upd), _testOverrides });
+        return { ...res, batchesCount: res.batchesCount ?? batches.length };
+      }
       if (spawnRes?.spawned) {
         upd._autoArchiveExitRan = true;
         if (!_testOverrides) upd._archiveScheduledAt = Date.now();
@@ -140,6 +157,7 @@ export async function handleStorageSnoozeAction(upd, rawInput = {}) {
   const snoozeUntilMs = Date.now() + hours * 3600000;
   writeStorageGuardState(upd, { snoozeUntilMs });
   upd.invalidateStorageHealthCache();
+  const { buildStorageGuardDismissExpression } = await loadStorageGuardUi();
   const dismissExpr = buildStorageGuardDismissExpression();
   for (const entry of upd.getSessions().values()) {
     if (entry && !entry.session?.closed) {
@@ -151,6 +169,7 @@ export async function handleStorageSnoozeAction(upd, rawInput = {}) {
 }
 
 export async function handleGoMemLimitAction(action, rawInput = {}) {
+  const { getGoMemLimitStatus, setGoMemLimit, clearGoMemLimit } = await loadGoMemLimitService();
   const testOpts = rawInput?._testOverrides && typeof rawInput._testOverrides === 'object' ? rawInput._testOverrides : {};
   if (action === 'gomemlimit-set' || action === 'gomemlimit-apply') {
     const value = typeof rawInput?.value === 'string' && rawInput.value.trim() ? rawInput.value.trim() : '2GiB';
@@ -199,6 +218,7 @@ export async function handleMemoryFlushCacheAction(upd, _rawInput = {}) {
 }
 
 export async function handleAddonsAction(upd, action, rawInput = {}) {
+  const { isLabEnabled: isAddonsLabEnabled } = await loadAddonRegistry();
   const envOverride = rawInput?._testOverrides?.env || process.env;
   if (!isAddonsLabEnabled(envOverride)) {
     return { ok: false, action, error: 'addons_lab_disabled' };
@@ -314,6 +334,7 @@ export async function dismissStorageGuardBanners(target) {
   else return 0;
   const active = entries.filter((entry) => entry && entry.session && !entry.session.closed);
   if (active.length === 0) return 0;
+  const { buildStorageGuardDismissExpression } = await loadStorageGuardUi();
   const dismissExpr = buildStorageGuardDismissExpression();
   await Promise.allSettled(
     active.map((entry) => {
@@ -417,9 +438,11 @@ export async function checkStorageGuardAndNotify(upd, _testOverrides = null) {
     tr: 'Kapat',
     vi: 'Đóng',
     'pt-BR': 'Fechar',
+    ru: 'Закрыть',
   };
   const pressureLevel = Number(health.memoryPressureLevel || 0) || 0;
   const gomemlimitCurrent = typeof health.gomemlimitCurrent === 'string' ? health.gomemlimitCurrent : '';
+  const { buildStorageGuardBannerExpression } = await loadStorageGuardUi();
   const expr = buildStorageGuardBannerExpression({
     autoArchiveOnExit: Boolean(health.autoArchiveOnExit),
     lang: resolvedLang,
@@ -493,7 +516,43 @@ export async function maybeRunAutoArchiveOnExit(upd, _testOverrides = null) {
 
   upd._autoArchiveInFlight = true;
   try {
-    const arch = conversationArchive;
+    const arch = _testOverrides?.arch || conversationArchive;
+    const convDir = _testOverrides?.convDir || arch.getDefaultConversationsDir();
+    const archiveDir = _testOverrides?.archiveDir || arch.getDefaultArchiveDir();
+    const useLegacyInProcess =
+      _testOverrides?.runInProcess === true || typeof _testOverrides?.checkRunning === 'function';
+    if (!useLegacyInProcess) {
+      flushCatalogIndexFromMemory(upd, arch, convDir, archiveDir);
+      const taskPayload = {
+        action: 'auto-exit-archive',
+        ...(_testOverrides?.convDir ? { convDir } : {}),
+        ...(_testOverrides?.archiveDir ? { archiveDir } : {}),
+        gracefulQuit: false,
+        relaunch: false,
+        mode: 'subagents',
+        subagentMaxAgeHours: arch.AUTO_ARCHIVE_SUBAGENT_MAX_AGE_HOURS,
+        settleMs: Number.isFinite(_testOverrides?.settleMs) ? _testOverrides.settleMs : 4000,
+        waitExitTimeoutMs: Number.isFinite(_testOverrides?.waitExitTimeoutMs) ? _testOverrides.waitExitTimeoutMs : 30000,
+      };
+      const dispatchRes = dispatchDetachedExitArchive(upd, arch, taskPayload, _testOverrides);
+      upd._autoArchiveExitRan = true;
+      upd._sawLiveHost = false;
+      if (!dispatchRes?.spawned) {
+        arch.writeLastArchiveResult?.(archiveDir, {
+          ok: false,
+          action: 'auto-exit-archive',
+          mode: 'auto-exit',
+          code: dispatchRes?.code || 'SPAWN_FAILED',
+          error: dispatchRes?.error || 'Failed to dispatch detached exit archive worker',
+          relaunched: false,
+        });
+        upd.log(`[storage-guard] Auto-archive on exit dispatch failed (code=${dispatchRes?.code || 'SPAWN_FAILED'})`);
+        return { ran: false, detached: true, reason: 'spawn-failed', result: dispatchRes };
+      }
+      upd.log(`[storage-guard] Auto-archive on exit dispatched (method=${dispatchRes.method || 'detached'})`);
+      return { ran: true, detached: true, method: dispatchRes.method || 'detached', result: dispatchRes };
+    }
+
     const sleepFn =
       typeof _testOverrides?.sleep === 'function' ? _testOverrides.sleep : (ms) => new Promise((r) => setTimeout(r, ms));
     const checkRunning =
@@ -515,8 +574,6 @@ export async function maybeRunAutoArchiveOnExit(upd, _testOverrides = null) {
       return { ran: false, reason: 'host-restarted' };
     }
 
-    const convDir = _testOverrides?.convDir || arch.getDefaultConversationsDir();
-    const archiveDir = _testOverrides?.archiveDir || arch.getDefaultArchiveDir();
     flushCatalogIndexFromMemory(upd, arch, convDir, archiveDir);
     const res = arch.archiveConversations({
       convDir,
@@ -525,7 +582,7 @@ export async function maybeRunAutoArchiveOnExit(upd, _testOverrides = null) {
       subagentMaxAgeHours: arch.AUTO_ARCHIVE_SUBAGENT_MAX_AGE_HOURS,
       checkRunning: safeRunning,
     });
-    arch.writeLastArchiveResult(archiveDir, { ...res, action: 'auto-exit-archive', relaunched: false });
+    arch.writeLastArchiveResult(archiveDir, { ...res, action: 'auto-exit-archive', mode: 'auto-exit', relaunched: false });
     upd._autoArchiveExitRan = true;
     upd._sawLiveHost = false;
     upd.invalidateStorageHealthCache();

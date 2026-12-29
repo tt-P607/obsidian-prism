@@ -30,8 +30,9 @@ const rLg = (raw) => { const m = i18nMod(); return raw && raw !== 'auto' ? (m?.n
 const tr = (k, v, fb) => i18nMod()?.t?.(lang, k, v) ?? fb ?? k;
 let enabled = env.enabled !== false, turnBarOn = env.turnBarEnabled !== false && env.turnBarEnabled !== 'off', dead = false, bound = false, oBnd = false, sBusy = false;
 let lang = rLg(env.lang || 'auto'), mLvl = String(env.motionLevel || ga(de, 'data-ag-cs-motion') || 'ultra');
-let menuEl = null, subEl = null, subTid = null, toastEl = null, toastTid = null, styleEl = null, tbCtl = null;
+let menuEl = null, subEl = null, subTid = null, toastEl = null, toastTid = null, styleEl = null, tbCtl = null, prevFocusEl = null;
 let curSel = '', items = [], actI = -1, lPos = null, rawPos = null, aZone = null;
+const JUMP_ACT_RE = /^(?:open|fork|btw|plan|reveal|rename|newSession|delete|close|share|export|capture|diff)/i;
 const clean = new Set(), fail = (reason, ex) => ({ ok: false, reason, ...ex }), inSide = (el) => !!el?.closest?.(SIDE);
 const vp = () => [+(win?.innerWidth || de?.clientWidth || 1280), +(win?.innerHeight || de?.clientHeight || 800)];
 const defer = (fn, ms) => { let c; const r = ms < 0 && reqRaf, run = () => { clean.delete(c); if (!dead) fn(); }, id = r ? reqRaf(run) : setT(run, ms < 0 ? Math.min(16, stepMs) : ms); clean.add(c = () => (r ? cxlRaf?.(id) : clrT(id))); return c; };
@@ -44,27 +45,10 @@ const mkSvg = (name, sz = 15) => {
   for (const d of map[name] || FB_ICONS[name] || FB_ICONS.sparkle) svg.appendChild(sa(doc.createElementNS(NS, 'path'), { d }));
   return svg;
 };
-const mkSty = () => {
-  const css = mod('__agPrismContextMenuCss', 'css') || '', sid = mod('__agPrismContextMenuStyleId', 'styleId') || 'ag-prism-ctx-menu-css';
-  if (!css || !doc?.createElement) return null;
-  let st = doc.getElementById?.(sid);
-  if (!st) { st = noTr(mk('style')); st.id = sid; st.textContent = css; (doc.head || de || doc.body)?.appendChild?.(st); } else if (st.textContent !== css) st.textContent = css;
-  return (styleEl = st);
-};
-const getPo = () => {
-  const b = doc?.body; if (!b) return null;
-  let p = doc.getElementById?.(PO_ID) || qs('#' + PO_ID, b);
-  if (!p && doc.createElement) { p = sa(noTr(mk('div')), { id: PO_ID }); if (p.style) p.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:9990;contain:layout style'; b.appendChild(p); }
-  return p || b;
-};
-const clrToast = () => { if (toastTid) { safe(toastTid); clean.delete(toastTid); toastTid = null; } safe(() => toastEl?.remove()); toastEl = null; };
-const toast = (msg, tone = 'info') => {
-  const host = getPo(); if (dead || !host || !msg) return;
-  clrToast();
-  const el = sa(noTr(mk('div', msg)), { class: 'ag-cs-ctx-toast', role: 'status', 'aria-live': 'polite', 'data-tone': tone });
-  host.appendChild(el); toastEl = el;
-  toastTid = defer(() => { toastTid = null; if (toastEl === el) { safe(() => el.remove()); toastEl = null; } }, toastMs);
-};
+const mkSty=()=>{const css=mod('__agPrismContextMenuCss','css')||'',sid=mod('__agPrismContextMenuStyleId','styleId')||'ag-prism-ctx-menu-css';if(!css||!doc?.createElement)return null;let st=doc.getElementById?.(sid);if(!st){st=noTr(mk('style'));st.id=sid;st.textContent=css;(doc.head||de||doc.body)?.appendChild?.(st);}else if(st.textContent!==css)st.textContent=css;return(styleEl=st);};
+const getPo=()=>{const b=doc?.body;if(!b)return null;let p=doc.getElementById?.(PO_ID)||qs('#'+PO_ID,b);if(!p&&doc.createElement){p=sa(noTr(mk('div')),{id:PO_ID});if(p.style)p.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:9990;contain:layout style';b.appendChild(p);}return p||b;};
+const clrToast=()=>{if(toastTid){safe(toastTid);clean.delete(toastTid);toastTid=null;}safe(()=>toastEl?.remove());toastEl=null;};
+const toast=(msg,tone='info')=>{const host=getPo();if(dead||!host||!msg)return;clrToast();const el=sa(noTr(mk('div',msg)),{class:'ag-cs-ctx-toast',role:'status','aria-live':'polite','data-tone':tone});host.appendChild(el);toastEl=el;toastTid=defer(()=>{toastTid=null;if(toastEl===el){safe(()=>el.remove());toastEl=null;}},toastMs);};
 const fSt = () => safe(() => {
   if (!doc) return null;
   const pick = (f) => [f?.memoizedProps?.value?.store, f?.pendingProps?.value?.store, f?.memoizedProps?.store].find((s) => s?.dispatch && s?.getState);
@@ -205,90 +189,74 @@ const cpSel = async (text) => {
   try { ta.select?.(); return fin(!!doc.execCommand('copy')); } catch { return false; } finally { safe(() => ta.remove()); }
 };
 const clrSubT = () => { if (subTid) { safe(subTid); clean.delete(subTid); subTid = null; } };
-const closeSub = (imm = false) => {
-  clrSubT(); const prev = subEl; subEl = null; if (!prev) return;
-  if (imm || mLvl === 'off' || typeof W.getComputedStyle !== 'function') { safe(() => prev.remove()); return; }
-  safe(() => prev.setAttribute('data-closing', '1')); defer(() => safe(() => prev.remove()), 100);
+const closeSub=(imm=false)=>{clrSubT();const prev=subEl;subEl=null;if(!prev)return;const ae=doc?.activeElement;if(ae&&prev.contains?.(ae))safe(()=>ae.blur?.());if(imm||mLvl==='off'||typeof W.getComputedStyle!=='function'){safe(()=>prev.remove());return;}safe(()=>prev.setAttribute('data-closing','1'));defer(()=>safe(()=>prev.remove()),100);};
+const setActive = (idx, fo = 1) => {if(!items.length){actI=-1;return;}actI=((idx%items.length)+items.length)%items.length;items.forEach((it,i)=>{if(i===actI){it.el.setAttribute('data-active','1');if(fo)safe(()=>it.el.focus?.());}else it.el.removeAttribute('data-active');});};
+const onOtherOpen=ev=>safe(()=>{if(ev?.detail?.source!=='btw')close();});
+const onWinClose=()=>close(true);
+const emitOpen=()=>safe(()=>{W.__agPrismInlineDiff?.closeMenuIfOpen?.();const CE=W.CustomEvent||(typeof CustomEvent==='function'?CustomEvent:null);win?.dispatchEvent?.(CE?new CE('ag-prism:ctx-open',{detail:{source:'btw'}}):{type:'ag-prism:ctx-open',detail:{source:'btw'}});});
+const tOpen=on=>{if(oBnd===on)return;oBnd=on;const m=on?'addEventListener':'removeEventListener';for(const[t,e,f,o]of[[doc,'pointerdown',onOut,true],[doc,'mousedown',onOut,true],[doc,'keydown',onKey,true],[doc,'scroll',onScr,{capture:true,passive:true}],[win,'blur',onWinClose],[win,'resize',onWinClose],[win,'ag-prism:ctx-open',onOtherOpen]])t?.[m]?.(e,f,o);};
+const syncCtxOpen=(on,f)=>safe(()=>{if(!de)return;const o='data-ag-cs-ctx-open',p='data-ag-cs-pill-suppressed',b='.selection-quote-popup,.agy-selection-pill';if(on){de.setAttribute?.(o,'1');for(const n of qa(b+',[data-testid="selection-quote-button"],[data-testid="selection-btw-button"]'))(n.closest?.('.selection-popup,'+b)||n)?.setAttribute?.(p,'1');return;}if(!f&&[...qa('.ag-cs-ctx-menu')].some(m=>m.isConnected!==false&&ga(m,'data-closing')!=='1'))return;de.removeAttribute?.(o);for(const n of qa('['+p+']'))n.removeAttribute?.(p);});
+const close=(imm=false,opts=null)=>{
+  tOpen(false);const prev=menuEl,prevSub=subEl,ae=doc?.activeElement,inMenu=!!(ae&&(prev?.contains?.(ae)||prevSub?.contains?.(ae))),retEl=prevFocusEl;prevFocusEl=null;
+  if(inMenu)safe(()=>ae.blur?.());
+  closeSub(true);menuEl=null;items=[];actI=-1;curSel='';lPos=rawPos=aZone=null;
+  qa('.ag-cs-ctx-menu[data-closing="1"],.ag-cs-ctx-submenu[data-closing="1"]').forEach(n=>safe(()=>n.remove()));
+  if(prev){if(imm||mLvl==='off'||typeof W.getComputedStyle!=='function')safe(()=>prev.remove());else{safe(()=>prev.setAttribute('data-closing','1'));defer(()=>safe(()=>prev.remove()),115);}}
+  syncCtxOpen(false);
+  if(opts?.allowReturn&&retEl&&retEl.isConnected!==false&&isEditable(retEl)){safe(()=>mod('__agPrismStrictInputFocus','strictFocus')?.allowReturnFocus?.(doc,retEl,240));if(opts.refocus&&inMenu)safe(()=>retEl.focus?.({preventScroll:true}));}
 };
-const setActive = (idx, fo = 1) => { if (!items.length) { actI = -1; return; } actI = ((idx % items.length) + items.length) % items.length; items.forEach((it, i) => { if (i === actI) { it.el.setAttribute('data-active', '1'); if (fo) safe(() => it.el.focus?.()); } else it.el.removeAttribute('data-active'); }); };
-const onOtherOpen = (ev) => safe(() => { if (ev?.detail?.source !== 'btw') close(); });
-const emitOpen = () => safe(() => { W.__agPrismInlineDiff?.closeMenuIfOpen?.(); const CE = W.CustomEvent || (typeof CustomEvent === 'function' ? CustomEvent : null); win?.dispatchEvent?.(CE ? new CE('ag-prism:ctx-open', { detail: { source: 'btw' } }) : { type: 'ag-prism:ctx-open', detail: { source: 'btw' } }); });
-const tOpen = (on) => { if (oBnd === on) return; oBnd = on; const m = on ? 'addEventListener' : 'removeEventListener'; for (const [t, e, f, o] of [[doc, 'mousedown', onOut, true], [doc, 'keydown', onKey, true], [doc, 'scroll', onScr, { capture: true, passive: true }], [win, 'blur', close], [win, 'resize', close], [win, 'ag-prism:ctx-open', onOtherOpen]]) t?.[m]?.(e, f, o); };
-const close = (imm = false) => {
-  tOpen(false); closeSub(true); const prev = menuEl; menuEl = null; items = []; actI = -1; curSel = ''; lPos = null; rawPos = null; aZone = null;
-  qa('.ag-cs-ctx-menu[data-closing="1"],.ag-cs-ctx-submenu[data-closing="1"]').forEach((n) => safe(() => n.remove()));
-  if (!prev) return;
-  if (imm || mLvl === 'off' || typeof W.getComputedStyle !== 'function') { safe(() => prev.remove()); return; }
-  safe(() => prev.setAttribute('data-closing', '1')); defer(() => safe(() => prev.remove()), 115);
+const runAct=(fn,id='')=>e=>{stop(e);close(false,{allowReturn:!JUMP_ACT_RE.test(String(id||''))});const r=safe(()=>fn?.());if(typeof r?.catch==='function')r.catch(()=>{});};
+const mkBox=(cls,extra)=>{const b=sa(noTr(mk('div')),{class:cls,role:'menu','data-ag-prism-ctx-menu':'1','data-ag-cs-prism-box':'1','data-ag-cs-prism-reflect':'bottom',...extra});b.addEventListener('mousedown',e=>e.preventDefault?.());return b;};
+const mkRowBtn=(row,sz=14)=>{const b=sa(mk('button'),{class:'ag-cs-ctx-item',role:'menuitem','data-ctx-action':row.id,type:'button'});if(row.disabled)b.disabled=true;b.appendChild(mkSvg(infI(row.id,row.icon,iMap()),sz));const l=mk('span',row.label||row.id);l.className='ag-cs-ctx-lbl';b.appendChild(l);return b;};
+const openSub=(ab,list)=>{
+  closeSub(true);if(!menuEl||!list?.length)return;
+  const sub=mkBox('ag-cs-ctx-submenu');for(const s of list){const sb=mkRowBtn(s,14);sb.addEventListener('click',runAct(s.run,s.id));sub.appendChild(sb);}
+  (getPo()||doc.body).appendChild(sub);
+  const[vw,vh]=vp(),mr=menuEl.getBoundingClientRect?.()||{left:80,right:320,top:80},ar=ab.getBoundingClientRect?.()||{top:mr.top},sr=sub.getBoundingClientRect?.(),sw=Math.round(sr?.width>0?sr.width:210),sh=Math.round(sr?.height>0?sr.height:list.length*36+12),mL=lPos?lPos.left:mr.left,mR=lPos?lPos.left+lPos.width:mr.right,left=mR+6+sw<=vw-8?mR+6:Math.max(8,mL-sw-6),top=Math.max(8,Math.min(ar.top-4,vh-sh-8));
+  if(sub.style)Object.assign(sub.style,{left:left+'px',top:top+'px'});subEl=sub;safe(()=>win?.__agPrismRim?.mountNewBoxes?.());
 };
-const runAct = (fn) => (e) => { stop(e); close(); const r = safe(() => fn?.()); if (typeof r?.catch === 'function') r.catch(() => {}); };
-const mkBox = (cls, extra) => { const b = sa(noTr(mk('div')), { class: cls, role: 'menu', 'data-ag-prism-ctx-menu': '1', 'data-ag-cs-prism-box': '1', 'data-ag-cs-prism-reflect': 'bottom', ...extra }); b.addEventListener('mousedown', (e) => e.preventDefault?.()); return b; };
-const mkRowBtn = (row, sz = 14) => { const b = sa(mk('button'), { class: 'ag-cs-ctx-item', role: 'menuitem', 'data-ctx-action': row.id, type: 'button' }); if (row.disabled) b.disabled = true; b.appendChild(mkSvg(infI(row.id, row.icon, iMap()), sz)); const l = mk('span', row.label || row.id); l.className = 'ag-cs-ctx-lbl'; b.appendChild(l); return b; };
-const openSub = (ab, list) => {
-  closeSub(true); if (!menuEl || !list?.length) return;
-  const sub = mkBox('ag-cs-ctx-submenu');
-  for (const s of list) { const sb = mkRowBtn(s, 14); sb.addEventListener('click', runAct(s.run)); sub.appendChild(sb); }
-  (getPo() || doc.body).appendChild(sub);
-  const [vw, vh] = vp(), mr = menuEl.getBoundingClientRect?.() || { left: 80, right: 320, top: 80 }, ar = ab.getBoundingClientRect?.() || { top: mr.top }, sr = sub.getBoundingClientRect?.(), sw = Math.round(sr?.width > 0 ? sr.width : 210), sh = Math.round(sr?.height > 0 ? sr.height : list.length * 36 + 12), mL = lPos ? lPos.left : mr.left, mR = lPos ? lPos.left + lPos.width : mr.right, left = mR + 6 + sw <= vw - 8 ? mR + 6 : Math.max(8, mL - sw - 6), top = Math.max(8, Math.min(ar.top - 4, vh - sh - 8));
-  if (sub.style) Object.assign(sub.style, { left: left + 'px', top: top + 'px' });
-  subEl = sub; safe(() => win?.__agPrismRim?.mountNewBoxes?.());
-};
-const fbSpec = (sel) => {
-  const hs = !!sel, qa = hs ? [{ id: 'copy', icon: 'copy', label: tr('copy', null, 'Copy'), run: () => cpSel(sel) }] : [];
-  const list = [{ id: 'btw', icon: 'btw', label: tr(hs ? 'btwSel' : 'btwPlain', null, hs ? 'Ask /btw on selection' : 'Open side chat'), run: () => runBtw(sel) }];
-  return { zone: 'conversation', kind: hs ? 'selection' : 'plain', lang, quickActions: qa, items: list, totalRows: (qa.length ? 1 : 0) + list.length, hasShiftFooter: false };
-};
-const capRng = (s, t) => safe(() => { const r = s?.rangeCount > 0 ? s.getRangeAt(0) : null; return r && (!t || t.contains?.(r.startContainer) || isEditable(r.startContainer)) ? (r.cloneRange?.() || r) : null; }) || null;
-const openAt = (x, y, opts = {}) => {
-if (dead || !doc?.body) return null;
-close(true); mkSty(); emitOpen(); if (opts.lang) lang = rLg(opts.lang);
-const s = getSel(), sr = opts.savedRange !== undefined ? opts.savedRange : capRng(s, opts.target);
-const autoSel = !s || s.isCollapsed || (s.anchorNode && isEditable(s.anchorNode)) ? '' : clip(s.toString?.()), sel = opts.selectedText !== undefined ? clip(opts.selectedText) : autoSel;
-curSel = sel; rawPos = [x, y]; let spec = opts.spec || null;
-if (!spec) {
-  const zm = zMod(), ctx = opts.ctx || (opts.target && zm?.detectContextZone?.(opts.target, sel, { doc, win, savedRange: sr }));
-  if (ctx && sr && !ctx.savedRange) ctx.savedRange = sr;
-  spec = ctx && zm?.buildMenuSpec ? zm.buildMenuSpec(ctx, { doc, win, cfg: { language: lang }, triggerBtw: runBtw, triggerSlash: runCmd, onToast: toast, portal: getPo(), onAuxAction: env.onAuxAction || win?.__agPrismOmni?.handleAuxAction }) : fbSpec(sel);
+const fbSpec=sel=>{const hs=!!sel,qa=hs?[{id:'copy',icon:'copy',label:tr('copy',null,'Copy'),run:()=>cpSel(sel)}]:[],list=[{id:'btw',icon:'btw',label:tr(hs?'btwSel':'btwPlain',null,hs?'Ask /btw on selection':'Open side chat'),run:()=>runBtw(sel)}];return{zone:'conversation',kind:hs?'selection':'plain',lang,quickActions:qa,items:list,totalRows:(qa.length?1:0)+list.length,hasShiftFooter:false};};
+const capRng=(s,t)=>safe(()=>{const r=s?.rangeCount>0?s.getRangeAt(0):null;return r&&(!t||t.contains?.(r.startContainer)||isEditable(r.startContainer))?(r.cloneRange?.()||r):null;})||null;
+const openAt=(x,y,opts={})=>{
+if(dead||!doc?.body)return null;
+const ae=doc.activeElement,savedPrev=(ae&&!menuEl?.contains?.(ae)&&!subEl?.contains?.(ae)&&isEditable(ae))?ae:prevFocusEl;
+close(true);prevFocusEl=savedPrev&&savedPrev.isConnected!==false?savedPrev:null;mkSty();emitOpen();if(opts.lang)lang=rLg(opts.lang);
+const s=getSel(),sr=opts.savedRange!==undefined?opts.savedRange:capRng(s,opts.target),autoSel=!s||s.isCollapsed||(s.anchorNode&&isEditable(s.anchorNode))?'':clip(s.toString?.()),sel=opts.selectedText!==undefined?clip(opts.selectedText):autoSel;
+curSel=sel;rawPos=[x,y];let spec=opts.spec||null;
+if(!spec){const zm=zMod(),ctx=opts.ctx||(opts.target&&zm?.detectContextZone?.(opts.target,sel,{doc,win,savedRange:sr}));if(ctx&&sr&&!ctx.savedRange)ctx.savedRange=sr;spec=ctx&&zm?.buildMenuSpec?zm.buildMenuSpec(ctx,{doc,win,cfg:{language:lang},triggerBtw:runBtw,triggerSlash:runCmd,onToast:toast,portal:getPo(),onAuxAction:env.onAuxAction||win?.__agPrismOmni?.handleAuxAction}):fbSpec(sel);}
+if(!spec)return null;
+aZone=spec.zone||'conversation';
+const el=mkBox('ag-cs-ctx-menu',{tabindex:'-1','data-ag-cs-ctx-mode':sel?'selection':'plain','data-ag-cs-ctx-zone':aZone,'data-ag-cs-ctx-lang':lang});
+const qaList=Array.isArray(spec.quickActions)?spec.quickActions.slice(0,4):[],qaIds=new Set(qaList.map(q=>q.id)),rows=(Array.isArray(spec.items)?spec.items:[]).filter(r=>r&&(r.separator||!qaIds.has(r.id))).slice(0,9);
+items=[];
+if(qaList.length){const rail=sa(mk('div'),{class:'ag-cs-ctx-rail',role:'group','data-count':String(qaList.length)});for(const q of qaList){const lb=q.label||q.id,qb=sa(mk('button'),{class:'ag-cs-ctx-rail-btn',role:'menuitem','data-ctx-action':q.id,type:'button',title:lb,'aria-label':lb});qb.appendChild(mkSvg(infI(q.id,q.icon,iMap()),14));qb.appendChild(sa(mk('span',lb),{class:'ag-cs-ctx-rail-lbl'}));qb.addEventListener('click',runAct(q.run,q.id));rail.appendChild(qb);}el.appendChild(rail);if(rows.length)el.appendChild(sa(mk('div'),{role:'separator'}));}
+for(const row of rows){
+  if(row.separator){el.appendChild(sa(mk('div'),{role:'separator'}));continue;}
+  const btn=mkRowBtn(row,14),idx=items.length;
+  if(row.submenu?.length){btn.appendChild(sa(mkSvg('chev',13),{class:'ag-cs-ctx-chev'}));btn.setAttribute('aria-haspopup','menu');btn.onmouseenter=()=>{setActive(idx, 0);clrSubT();subTid=defer(()=>{subTid=null;openSub(btn,row.submenu);},140);};btn.addEventListener('click',e=>{stop(e);clrSubT();openSub(btn,row.submenu);});}
+  else{btn.onmouseenter=()=>{setActive(idx, 0);closeSub();};btn.addEventListener('click',runAct(row.run,row.id));}
+  items.push({id:row.id,el:btn,row});el.appendChild(btn);
 }
-if (!spec) return null;
-aZone = spec.zone || 'conversation';
-const el = mkBox('ag-cs-ctx-menu', { tabindex: '-1', 'data-ag-cs-ctx-mode': sel ? 'selection' : 'plain', 'data-ag-cs-ctx-zone': aZone, 'data-ag-cs-ctx-lang': lang });
-const qaList = Array.isArray(spec.quickActions) ? spec.quickActions.slice(0, 4) : [], qaIds = new Set(qaList.map((q) => q.id)), rows = (Array.isArray(spec.items) ? spec.items : []).filter((r) => r && (r.separator || !qaIds.has(r.id))).slice(0, 9);
-items = [];
-if (qaList.length) {
-  const rail=sa(mk('div'),{class:'ag-cs-ctx-rail',role:'group','data-count':String(qaList.length)});
-  for(const q of qaList){const lb=q.label||q.id,qb=sa(mk('button'),{class:'ag-cs-ctx-rail-btn',role:'menuitem','data-ctx-action':q.id,type:'button',title:lb,'aria-label':lb});qb.appendChild(mkSvg(infI(q.id,q.icon,iMap()),14));qb.appendChild(sa(mk('span',lb),{class:'ag-cs-ctx-rail-lbl'}));qb.addEventListener('click',runAct(q.run));rail.appendChild(qb);}
-  el.appendChild(rail); if (rows.length) el.appendChild(sa(mk('div'), { role: 'separator' }));
-}
-for (const row of rows) {
-  if (row.separator) { el.appendChild(sa(mk('div'), { role: 'separator' })); continue; }
-  const btn = mkRowBtn(row, 14), idx = items.length;
-  if (row.submenu?.length) { btn.appendChild(sa(mkSvg('chev', 13), { class: 'ag-cs-ctx-chev' })); btn.setAttribute('aria-haspopup', 'menu'); btn.onmouseenter = () => { setActive(idx, 0); clrSubT(); subTid = defer(() => { subTid = null; openSub(btn, row.submenu); }, 140); }; btn.addEventListener('click', (e) => { stop(e); clrSubT(); openSub(btn, row.submenu); }); }
-  else { btn.onmouseenter = () => { setActive(idx, 0); closeSub(); }; btn.addEventListener('click', runAct(row.run)); }
-  items.push({ id: row.id, el: btn, row }); el.appendChild(btn);
-}
-(getPo() || doc.body).appendChild(el); menuEl = el;
-const [vw, vh] = vp(), rc = el.getBoundingClientRect?.(), w = Math.round((el.offsetWidth > 0 ? el.offsetWidth : rc?.width) || 216), h = Math.round((el.offsetHeight > 0 ? el.offsetHeight : rc?.height) || (rows.length * 30 + (qaList.length ? 40 : 14)));
-const fit = (v, sz, lim) => { const n = +v || 0, f = n + sz + 8 > lim; return [Math.round(Math.max(8, Math.min(f ? n - sz : n, Math.max(8, lim - sz - 8)))), f]; };
-const [left, flipX] = fit(x, w, vw), [top, flipY] = fit(y, h, vh);
-if (flipY) el.setAttribute('data-ag-ctx-dir', 'up');
-Object.assign(el.style, { left: left + 'px', top: top + 'px', transformOrigin: (flipX ? '100%' : '0%') + ' ' + (flipY ? '100%' : '0%') });
-lPos = { left, top, width: w, height: h, flipX, flipY }; tOpen(true); safe(() => win?.__agPrismRim?.mountNewBoxes?.()); return el;
+(getPo()||doc.body).appendChild(el);menuEl=el;syncCtxOpen(true);
+const[vw,vh]=vp(),rc=el.getBoundingClientRect?.(),w=Math.round((el.offsetWidth>0?el.offsetWidth:rc?.width)||216),h=Math.round((el.offsetHeight>0?el.offsetHeight:rc?.height)||(rows.length*30+(qaList.length?40:14))),fit=(v,sz,lim)=>{const n=+v||0,f=n+sz+8>lim;return[Math.round(Math.max(8,Math.min(f?n-sz:n,Math.max(8,lim-sz-8)))),f];},[left,flipX]=fit(x,w,vw),[top,flipY]=fit(y,h,vh);
+if(flipY)el.setAttribute('data-ag-ctx-dir','up');
+Object.assign(el.style,{left:left+'px',top:top+'px',transformOrigin:(flipX?'100%':'0%')+' '+(flipY?'100%':'0%')});
+lPos={left,top,width:w,height:h,flipX,flipY};tOpen(true);safe(()=>win?.__agPrismRim?.mountNewBoxes?.());return el;
 };
-const onCtx = (ev) => safe(() => {
-if (dead || !enabled || !ev || ev.shiftKey || ev.defaultPrevented) return;
-const el = toEl(ev.target); if (!el) return;
-const s = getSel(), sr = capRng(s, el), zm = zMod(), ctx = zm?.detectContextZone?.(el, s, { doc, win, clientX: ev.clientX, clientY: ev.clientY, savedRange: sr, composedPath: safe(() => ev.composedPath?.()) || null }) || null;
-if (zm?.detectContextZone ? !ctx : (!el.closest?.(CONV) || el.isContentEditable)) return;
-ev.preventDefault?.(); ev.stopImmediatePropagation?.(); ev.stopPropagation?.();
-openAt(ev.clientX, ev.clientY, { target: el, savedRange: sr, ...(ctx ? { ctx, selectedText: ctx.selectedText } : null) });
+const onCtx=ev=>safe(()=>{
+if(dead||!enabled||!ev||ev.shiftKey||ev.defaultPrevented)return;
+const el=toEl(ev.target);if(!el)return;
+const s=getSel(),sr=capRng(s,el),zm=zMod(),ctx=zm?.detectContextZone?.(el,s,{doc,win,clientX:ev.clientX,clientY:ev.clientY,savedRange:sr,composedPath:safe(()=>ev.composedPath?.())||null})||null;
+if(zm?.detectContextZone?!ctx:(!el.closest?.(CONV)||el.isContentEditable))return;
+ev.preventDefault?.();ev.stopImmediatePropagation?.();ev.stopPropagation?.();
+openAt(ev.clientX,ev.clientY,{target:el,savedRange:sr,...(ctx?{ctx,selectedText:ctx.selectedText}:null)});
 });
-const onOut=ev=>safe(()=>{const t=ev?.target;if(menuEl&&!(t&&(menuEl.contains?.(t)||subEl?.contains?.(t))))close();});
+const onOut=ev=>safe(()=>{const t=ev?.target;if(menuEl&&!(t&&(menuEl.contains?.(t)||subEl?.contains?.(t))))close(false,{allowReturn:true});});
 const onScr=ev=>safe(()=>{if(menuEl&&ev?.target!==menuEl&&ev?.target!==subEl)close();});
 const onKey=ev=>safe(()=>{
   if(!isOpen()||!ev)return;
   const k=ev.key,nm={Home:0,End:items.length-1,ArrowDown:actI<0?0:actI+1,ArrowUp:actI<0?items.length-1:actI-1};
-  if(k==='Escape'){stop(ev);close();}else if(k==='ArrowLeft'&&subEl){stop(ev);closeSub();}
+  if(k==='Escape'){stop(ev);close(false,{allowReturn:true,refocus:true});}else if(k==='ArrowLeft'&&subEl){stop(ev);closeSub();}
   else if(k==='ArrowRight'&&items[actI]?.row?.submenu){stop(ev);clrSubT();openSub(items[actI].el,items[actI].row.submenu);}
   else if(k in nm){ev.preventDefault?.();setActive(nm[k]);}else if((k==='Enter'||k===' ')&&items[actI]){stop(ev);items[actI].el.click();}
 });
@@ -312,7 +280,7 @@ const sync=(opts={})=>{
 const destroy=()=>{
   if(dead)return;
   dead=true;enabled=false;sBusy=false;close(true);clrToast();toggleCtx(false);safe(()=>tbCtl?.destroy?.());tbCtl=null;
-  clean.forEach(f=>safe(f));clean.clear();qa('.ag-cs-ctx-menu,.ag-cs-ctx-submenu,.ag-cs-ctx-toast').forEach(n=>safe(()=>n.remove()));safe(()=>styleEl?.remove?.());styleEl=null;
+  clean.forEach(f=>safe(f));clean.clear();qa('.ag-cs-ctx-menu,.ag-cs-ctx-submenu,.ag-cs-ctx-toast').forEach(n=>safe(()=>n.remove()));syncCtxOpen(false,true);safe(()=>styleEl?.remove?.());styleEl=null;
   const pr=doc?.getElementById?.(PO_ID)||qs('#'+PO_ID);if(pr&&!pr.children?.length)safe(()=>pr.remove());
 };
 if (doc && enabled) { mkSty(); toggleCtx(true); syncTurnBar(); }

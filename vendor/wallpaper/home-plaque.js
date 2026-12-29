@@ -243,6 +243,28 @@
       builtin_monolith: 'Kinh tuyến Monolith',
       untitled: 'Tác phẩm hiện tại',
     },
+    ru: {
+      'anime-vibrant': 'Яркое аниме',
+      'dark-neon': 'Ночной неон',
+      'bright-scenic': 'Светлый пейзаж',
+      'minimal-editorial': 'Чистая галерея',
+      tone_crimson: 'Алый',
+      tone_cobalt: 'Кобальтовый',
+      tone_emerald: 'Изумрудный',
+      tone_amber: 'Янтарный',
+      tone_violet: 'Фиолетовый',
+      tone_cyan: 'Голубой',
+      tone_rose: 'Розовый',
+      tone_silver: 'Серебряный',
+      peek: 'Зажать для просмотра',
+      hide: 'Скрыть плашку',
+      builtin_obsidian: 'Обсидиановая каустика',
+      builtin_caustics: 'Обсидиановая каустика',
+      builtin_daylight: 'Дневные жалюзи',
+      builtin_mica: 'Жидкая слюда',
+      builtin_monolith: 'Меридиан монолита',
+      untitled: 'Активная работа',
+    },
     'pt-BR': {
       'anime-vibrant': 'Anime Vibrante',
       'dark-neon': 'Neon Noturno',
@@ -291,6 +313,7 @@
     if (raw.startsWith('tr')) return 'tr';
     if (raw.startsWith('vi') || raw === 'vietnamese') return 'vi';
     if (raw.startsWith('pt') || raw.startsWith('portugu')) return 'pt-BR';
+    if (raw.startsWith('ru') || raw === 'russian' || raw === 'русский' || raw === 'russkiy') return 'ru';
     return 'en';
   }
 

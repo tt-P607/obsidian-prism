@@ -88,6 +88,8 @@
    'Sem modelo',
   ],
  };
+ const _ruSet = G.__agThSetRu || (typeof require === 'function' ? (() => { try { return require('./thought-settings-i18n-ru.js'); } catch { return null; } })() : null);
+ if (_ruSet?.wb) WB_DATA.ru = _ruSet.wb;
  const WORKBENCH_I18N = Object.fromEntries(
   Object.entries(WB_DATA).map(([lk, [strRow, fmts, f0, f1]]) => {
    const vals = strRow.split('|');
@@ -114,6 +116,7 @@
   vi: 'Tự dịch tiêu đề hội thoại|Chỉ dịch tiêu đề tiếng Anh ở tầng hiển thị (tắt mặc định); không sửa dữ liệu phiên, bỏ qua timestamp/đường dẫn/tên tệp và khôi phục gốc khi tắt.|Chẩn đoán|Đang chẩn đoán…|1. Daemon Bridge|Trực tuyến|Ngoại tuyến (ngắt kết nối daemon)|2. Chế độ & Hồ sơ|Trau chuốt AI|Dịch máy|Tắt|Hồ sơ sẵn sàng|Cấu hình thiếu|Base URL không hợp lệ|Thiếu Model ID|Thiếu API Key|3. Proxy & Kết nối|Đã kết nối|Bỏ qua (dịch đang tắt)|Không khả dụng (bridge ngoại tuyến)|Không thể kết nối|Trực tiếp / Không proxy|Proxy hệ điều hành|4. Khắc phục|Mọi kiểm tra đều đạt. Mở rộng khối suy luận tiếng Anh để xem bản dịch.|Chạy lệnh kiểm tra bên dưới trong terminal để xác minh daemon, rồi mở lại Antigravity qua lối tắt đã vá.|Xác thực upstream thất bại. Kiểm tra API key, quota và quyền mô hình.|Upstream hoặc proxy hết giờ / không kết nối được. Đổi chế độ Tự động / Tùy chỉnh / Trực tiếp và kiểm tra cổng proxy cục bộ.|Điền Base URL, Model ID và API Key hợp lệ (Ollama cục bộ có thể bỏ trống key), hoặc chuyển sang Dịch máy miễn phí.|Chạy lệnh trạng thái bên dưới để kiểm tra cài đặt & daemon, hoặc khởi động lại Antigravity.|Sao chép|Đã chép ✓|Hội thoại này hoặc mô hình đang chọn không xuất nội dung suy luận mở rộng lên giao diện (chỉ hiện trạng thái/thời lượng), nên không có nội dung suy luận để dịch; dịch tóm tắt bước công cụ và tiêu đề vẫn hoạt động bình thường.',
   'pt-BR': 'Traduzir títulos automaticamente|Traduz títulos em inglês apenas na exibição (desativado por padrão); nunca altera dados da sessão, ignora timestamps/caminhos e restaura ao desligar.|Diagnosticar|Diagnosticando…|1. Ponte do Daemon|Online|Offline (daemon desconectado)|2. Modo e Perfil|Refinamento IA|Automática|Desativado|Perfil pronto|Config. incompleta|Base URL inválida|Model ID ausente|Chave de API ausente|3. Proxy e Conexão|Conectado|Ignorado (tradutor desligado)|Indisponível (ponte offline)|Inacessível|Direto / Sem proxy|Proxy do SO|4. Solução de problemas|Todas as verificações passaram. Expanda um bloco de pensamento em inglês para ver a tradução.|Execute o comando de status abaixo no terminal para verificar o daemon e reinicie o Antigravity pelo atalho corrigido.|Falha na autenticação upstream. Verifique sua chave de API, cota e permissões do modelo.|Tempo esgotado ou proxy inacessível. Alterne entre Auto / Personalizado / Direto e verifique a porta local.|Preencha Base URL, Model ID e Chave de API válidos (Ollama local pode dispensar chave) ou mude para Tradução Automática gratuita.|Execute o comando de status abaixo para verificar a instalação e o daemon, ou reinicie o Antigravity.|Copiar|Copiado ✓|Esta conversa ou modelo não exibe texto de pensamento expansível na interface (apenas status/duração), portanto não há pensamento para traduzir; a tradução de resumos de ferramentas e títulos continua funcionando normalmente.',
  };
+ if (_ruSet?.extra) EXTRA_ROWS.ru = _ruSet.extra;
  for (const [lk, row] of Object.entries(EXTRA_ROWS)) {
   if (!WORKBENCH_I18N[lk]) continue;
   const vals = row.split('|');
@@ -134,6 +137,7 @@
   if (/^tr\b/.test(s) || s === 'turkish' || s === 'türkçe') return 'tr';
   if (/^vi\b/.test(s) || s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
   if (/^pt(?:-br)?\b/.test(s) || s === 'portuguese' || s === 'português' || s === 'portugues') return 'pt-BR';
+  if (/^ru\b/.test(s) || s === 'russian' || s === 'русский' || s === 'russkiy') return 'ru';
   if (/^en\b/.test(s) || s === 'english') return 'en';
   return '';
  }

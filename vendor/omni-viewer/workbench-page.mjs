@@ -2,6 +2,7 @@
 import { WORKBENCH_I18N_TR } from './workbench-i18n-tr.mjs';
 import { WORKBENCH_I18N_VI } from './workbench-i18n-vi.mjs';
 import { WORKBENCH_I18N_PT_BR } from './workbench-i18n-pt-br.mjs';
+import { WORKBENCH_I18N_RU } from './workbench-i18n-ru.mjs';
 import { WORKBENCH_CSS } from './workbench-styles.mjs';
 import { createWorkbenchSvgTools } from './workbench-svg-safe.mjs';
 import { createWorkbenchMdStage } from './workbench-md-stage.mjs';
@@ -190,7 +191,7 @@ export function formatTimecodeMs(seconds) {
   return `${pad2(min)}:${pad2(sec)}.${pad3(ms)}`;
 }
 
-// 11-language table: [zh-CN, zh-TW, en, ja, ko, es, fr, de, tr, vi, pt-BR]
+// 12-language table: [zh-CN, zh-TW, en, ja, ko, es, fr, de, tr, vi, pt-BR, ru]
 export const WORKBENCH_I18N = {
   viewCanvas: ['画布', '畫布', 'Canvas', 'キャンバス', '캔버스', 'Lienzo', 'Canevas', 'Leinwand'],
   viewSource: ['源码', '原始碼', 'Source', 'ソース', '소스', 'Código', 'Source', 'Quelltext'],
@@ -255,7 +256,7 @@ export const WORKBENCH_I18N = {
   consoleErrors: ['控制台报错', '主控台錯誤', 'Console Errors', 'コンソールエラー', '콘솔 오류', 'Errores de consola', 'Erreurs console', 'Konsolenfehler'],
   clearErrors: ['清空', '清空', 'Clear', 'クリア', '지우기', 'Limpiar', 'Effacer', 'Leeren'],
 };
-for (const extra of [WORKBENCH_I18N_TR, WORKBENCH_I18N_VI, WORKBENCH_I18N_PT_BR]) for (const [k, v] of Object.entries(extra)) if (WORKBENCH_I18N[k]) WORKBENCH_I18N[k].push(v);
+for (const extra of [WORKBENCH_I18N_TR, WORKBENCH_I18N_VI, WORKBENCH_I18N_PT_BR, WORKBENCH_I18N_RU]) for (const [k, v] of Object.entries(extra)) if (WORKBENCH_I18N[k]) WORKBENCH_I18N[k].push(v);
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -282,7 +283,7 @@ function extractFileName(filePath = '') {
 }
 
 function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
-  const LANG_IDX = { 'zh-CN': 0, 'zh-TW': 1, en: 2, ja: 3, ko: 4, es: 5, fr: 6, de: 7, tr: 8, vi: 9, 'pt-BR': 10 };
+  const LANG_IDX = { 'zh-CN': 0, 'zh-TW': 1, en: 2, ja: 3, ko: 4, es: 5, fr: 6, de: 7, tr: 8, vi: 9, 'pt-BR': 10, ru: 11 };
   const normalizeLang = (raw) => {
     const s = String(raw || '').trim();
     const lo = s.toLowerCase().replace(/_/g, '-');
@@ -291,6 +292,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     if (/^tr(?:$|-)|^turkish|^türkçe/.test(lo)) return 'tr';
     if (/^vi(?:$|-)|^vietnamese|^tiếng việt|^tieng viet/.test(lo)) return 'vi';
     if (/^pt(?:$|-)|^portugu/.test(lo)) return 'pt-BR';
+    if (/^ru(?:$|-)|^russian|^русск/.test(lo)) return 'ru';
     return Object.prototype.hasOwnProperty.call(LANG_IDX, s) ? s : 'zh-CN';
   };
   const urlQs = new URLSearchParams(typeof location !== 'undefined' ? location.search : '');
@@ -1850,7 +1852,8 @@ export function renderWorkbenchHtml(ctx = {}) {
       : /^tr(?:$|-)|^turkish|^türkçe/.test(rawLangLow) ? 'tr'
       : /^vi(?:$|-)|^vietnamese|^tiếng việt|^tieng viet/.test(rawLangLow) ? 'vi'
       : /^pt(?:$|-)|^portugu/.test(rawLangLow) ? 'pt-BR'
-      : ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'].includes(rawLang) ? rawLang : 'zh-CN';
+      : /^ru(?:$|-)|^russian|^русск/.test(rawLangLow) ? 'ru'
+      : ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'].includes(rawLang) ? rawLang : 'zh-CN';
   const fileName = String(ctx.name ?? ctx.fileName ?? (extractFileName(filePath) || (resolvedKind === 'mermaid' ? 'Mermaid Diagram' : 'Workbench')));
 
   const explicitKind = rawKind && rawKind !== 'auto' && SUPPORTED_KINDS.has(rawKind) ? rawKind : '';

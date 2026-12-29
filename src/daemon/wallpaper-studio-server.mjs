@@ -214,35 +214,50 @@ export async function broadcastWallpaperConfigToWindows(rpc, latestCfg, { exclud
   }
 
   const peerExpr = `(()=>{try{window.__agPrismWallpaper?.applyConfig?.(${cfgJson});}catch{}${dockSyncStmt}${iframeStmt}})()`;
-  let delivered = 0;
-  let sawInclude = false;
 
   const deliverOne = async (other, fallbackCtxId = undefined) => {
-    if (!other || other === excludeEntry || other.session?.closed || other.wallpaperSkipped) return;
+    if (!other || other === excludeEntry || other.session?.closed || other.wallpaperSkipped) return false;
     if (!other.sidebarHostVerified && other.verifyDirty) {
       let tid = null;
       const guard = new Promise((r) => { tid = setTimeout(() => r(null), 2500); });
-      await Promise.race([rpc.invokeVerifyAndHealEntry(other, true), guard]).catch(() => null);
-      if (tid) clearTimeout(tid);
+      const verifyPromise = Promise.resolve()
+        .then(() => rpc.invokeVerifyAndHealEntry(other, true))
+        .catch(() => null);
+      try {
+        await Promise.race([verifyPromise, guard]);
+      } finally {
+        if (tid) clearTimeout(tid);
+      }
     }
     let target = rpc.resolveTrustedBroadcastContextId(other);
     if (!target.ok && other === includeEntry && other.sidebarHostVerified === true && typeof fallbackCtxId === 'number') {
       target = { ok: true, contextId: fallbackCtxId };
     }
-    if (!target.ok) return;
+    if (!target.ok) return false;
     if (broadcastCfg.enabled && needsWallpaperRuntimeMount(rpc, other)) {
       await deliverWallpaperRuntimeToEntry(rpc, other, target.contextId).catch(() => null);
     }
     const p = { expression: peerExpr, returnByValue: true, awaitPromise: false };
     if (typeof target.contextId === 'number') p.contextId = target.contextId;
-    if (await other.session.send('Runtime.evaluate', p, 2500).then(() => true).catch(() => false)) delivered += 1;
+    return other.session.send('Runtime.evaluate', p, 2500).then(() => true).catch(() => false);
   };
 
+  const targets = [];
+  let sawInclude = false;
   for (const other of rpc.sessionRegistry?.sessions?.values?.() || []) {
     if (other === includeEntry) sawInclude = true;
-    await deliverOne(other);
+    targets.push({ entry: other, fallbackCtxId: undefined });
   }
-  if (includeEntry && !sawInclude) await deliverOne(includeEntry, includeContextId);
+  if (includeEntry && !sawInclude) {
+    targets.push({ entry: includeEntry, fallbackCtxId: includeContextId });
+  }
+  const results = await Promise.allSettled(
+    targets.map(({ entry: other, fallbackCtxId }) => deliverOne(other, fallbackCtxId))
+  );
+  let delivered = 0;
+  for (const r of results) {
+    if (r.status === 'fulfilled' && r.value === true) delivered += 1;
+  }
   return delivered;
 }
 

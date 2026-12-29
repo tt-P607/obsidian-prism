@@ -778,6 +778,7 @@ test(
           path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
           path.join(ROOT_DIR, 'installer', 'common', 'InstallManifest.cs'),
+          path.join(ROOT_DIR, 'installer', 'common', 'GeneratedSsot.g.cs'),
           path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'),
           probeCs,
         ],

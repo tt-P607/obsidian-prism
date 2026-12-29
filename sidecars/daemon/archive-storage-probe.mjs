@@ -178,6 +178,104 @@ function probeStorageFilesSync(
   return null;
 }
 
+function normalizeIgnoreFileNames(raw) {
+  if (!raw) return null;
+  if (raw instanceof Set) {
+    if (raw.size === 0) return null;
+    if (raw.__isLowerCaseSet === true) return raw;
+    let allLower = true;
+    for (const n of raw) {
+      if (typeof n !== 'string' || n !== n.toLowerCase()) { allLower = false; break; }
+    }
+    if (allLower) return raw;
+    return new Set(Array.from(raw, (n) => String(n).toLowerCase()));
+  }
+  if (Array.isArray(raw)) {
+    return raw.length === 0 ? null : new Set(raw.map((n) => String(n).toLowerCase()));
+  }
+  return null;
+}
+
+function getOptionalStatIno(st) {
+  const ino = Number(st?.ino);
+  return Number.isFinite(ino) ? ino : 0;
+}
+
+function isBaselineStatMismatch(baseSnap, st) {
+  const size = Number.isFinite(Number(st.size)) ? Number(st.size) : 0;
+  const mtimeMs = Number(st.mtimeMs);
+  if (baseSnap.size !== size || baseSnap.mtimeMs !== mtimeMs) return true;
+  if (Object.prototype.hasOwnProperty.call(baseSnap, 'ino') && Number.isFinite(Number(baseSnap.ino))) {
+    return Number(baseSnap.ino) !== getOptionalStatIno(st);
+  }
+  return false;
+}
+
+function probeBaseStorageBaselineSync(baseDir, resolvedConvDir, settleBaseline, fsImpl) {
+  let baseDirSt;
+  let convDirSt;
+  try {
+    baseDirSt = fsImpl.lstatSync(baseDir);
+    convDirSt = fsImpl.lstatSync(resolvedConvDir);
+  } catch {
+    return { busy: true, reason: 'invalid-or-missing-dir' };
+  }
+  if (
+    !baseDirSt ||
+    baseDirSt.isSymbolicLink() ||
+    !baseDirSt.isDirectory() ||
+    !convDirSt ||
+    convDirSt.isSymbolicLink() ||
+    !convDirSt.isDirectory()
+  ) {
+    return { busy: true, reason: 'invalid-or-missing-dir' };
+  }
+
+  for (const file of BASE_STORAGE_FILES) {
+    const baseSnap = Object.prototype.hasOwnProperty.call(settleBaseline.baseFiles, file)
+      ? settleBaseline.baseFiles[file]
+      : null;
+    if (!baseSnap || typeof baseSnap !== 'object') {
+      return { busy: true, reason: 'invalid-settle-baseline', file };
+    }
+    let st = null;
+    let exists = true;
+    try {
+      st = fsImpl.lstatSync(path.join(baseDir, file));
+    } catch (err) {
+      if (isNotFoundErr(err)) exists = false;
+      else return { busy: true, reason: 'probe-exception', file };
+    }
+    if (exists) {
+      if (st.isSymbolicLink()) return { busy: true, reason: 'symlink-storage-file', file };
+      if (!st.isFile() || !Number.isFinite(st.mtimeMs)) return { busy: true, reason: 'probe-exception', file };
+      if (!baseSnap.exists || isBaselineStatMismatch(baseSnap, st)) {
+        return { busy: true, reason: 'storage-baseline-drift', file };
+      }
+    } else if (baseSnap.exists) {
+      return { busy: true, reason: 'storage-baseline-drift', file };
+    }
+  }
+  return null;
+}
+
+export function probeBaseStorageBaselineDriftSync(convDir, settleBaseline, { fsImpl = fs } = {}) {
+  if (!settleBaseline || typeof settleBaseline !== 'object' || !settleBaseline.baseFiles) {
+    return { busy: true, reason: 'invalid-settle-baseline' };
+  }
+  if (!convDir || typeof convDir !== 'string' || !convDir.trim()) {
+    return { busy: true, reason: 'invalid-or-missing-dir' };
+  }
+  try {
+    const resolvedConvDir = path.resolve(convDir);
+    const baseDir = path.dirname(resolvedConvDir);
+    const hit = probeBaseStorageBaselineSync(baseDir, resolvedConvDir, settleBaseline, fsImpl);
+    return hit || { busy: false, reason: 'clear' };
+  } catch {
+    return { busy: true, reason: 'probe-exception' };
+  }
+}
+
 export function sampleStorageSettleSnapshot(convDir, fsImpl = fs) {
   if (!convDir || typeof convDir !== 'string' || !convDir.trim()) return null;
   try {
@@ -203,7 +301,7 @@ export function sampleStorageSettleSnapshot(convDir, fsImpl = fs) {
         st = fsImpl.lstatSync(path.join(baseDir, file));
       } catch (err) {
         if (isNotFoundErr(err)) {
-          baseFiles[file] = Object.freeze({ exists: false, size: 0, mtimeMs: 0 });
+          baseFiles[file] = Object.freeze({ exists: false, size: 0, mtimeMs: 0, ino: 0 });
           continue;
         }
         return null;
@@ -213,6 +311,7 @@ export function sampleStorageSettleSnapshot(convDir, fsImpl = fs) {
         exists: true,
         size: Number.isFinite(Number(st.size)) ? Number(st.size) : 0,
         mtimeMs: Number(st.mtimeMs),
+        ino: getOptionalStatIno(st),
       });
     }
 
@@ -235,28 +334,41 @@ export function sampleStorageSettleSnapshot(convDir, fsImpl = fs) {
         name,
         size: Number.isFinite(Number(st.size)) ? Number(st.size) : 0,
         mtimeMs: Number(st.mtimeMs),
+        ino: getOptionalStatIno(st),
       });
     }
     convList.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     const convFiles = {};
     for (const item of convList) {
-      convFiles[item.name] = Object.freeze({ exists: true, size: item.size, mtimeMs: item.mtimeMs });
+      convFiles[item.name] = Object.freeze({ exists: true, size: item.size, mtimeMs: item.mtimeMs, ino: item.ino });
     }
 
     const convDirMtimeMs = Number.isFinite(convDirSt.mtimeMs) ? Number(convDirSt.mtimeMs) : 0;
-    const fingerprint = JSON.stringify({ convDirMtimeMs, baseFiles, convFiles });
-    return Object.freeze({
+    const frozenBaseFiles = Object.freeze(baseFiles);
+    const frozenConvFiles = Object.freeze(convFiles);
+    let cachedFingerprint = null;
+    const snapshot = {
       convDirMtimeMs,
-      baseFiles: Object.freeze(baseFiles),
-      convFiles: Object.freeze(convFiles),
-      fingerprint,
+      baseFiles: frozenBaseFiles,
+      convFiles: frozenConvFiles,
+    };
+    Object.defineProperty(snapshot, 'fingerprint', {
+      enumerable: true,
+      configurable: false,
+      get() {
+        if (cachedFingerprint === null) {
+          cachedFingerprint = JSON.stringify({ convDirMtimeMs, baseFiles: frozenBaseFiles, convFiles: frozenConvFiles });
+        }
+        return cachedFingerprint;
+      },
     });
+    return Object.freeze(snapshot);
   } catch {
     return null;
   }
 }
 
-export function probeStorageBaselineDriftSync(convDir, settleBaseline, { fsImpl = fs, ignoreFileNames = null } = {}) {
+export function probeStorageBaselineDriftSync(convDir, settleBaseline, { fsImpl = fs, ignoreFileNames = null, skipBaseCheck = false } = {}) {
   if (!settleBaseline || typeof settleBaseline !== 'object' || !settleBaseline.baseFiles) {
     return { busy: true, reason: 'invalid-settle-baseline' };
   }
@@ -265,59 +377,13 @@ export function probeStorageBaselineDriftSync(convDir, settleBaseline, { fsImpl 
   }
   try {
     const resolvedConvDir = path.resolve(convDir);
-    const baseDir = path.dirname(resolvedConvDir);
-    let baseDirSt;
-    let convDirSt;
-    try {
-      baseDirSt = fsImpl.lstatSync(baseDir);
-      convDirSt = fsImpl.lstatSync(resolvedConvDir);
-    } catch {
-      return { busy: true, reason: 'invalid-or-missing-dir' };
-    }
-    if (
-      !baseDirSt ||
-      baseDirSt.isSymbolicLink() ||
-      !baseDirSt.isDirectory() ||
-      !convDirSt ||
-      convDirSt.isSymbolicLink() ||
-      !convDirSt.isDirectory()
-    ) {
-      return { busy: true, reason: 'invalid-or-missing-dir' };
+    if (!skipBaseCheck) {
+      const baseHit = probeBaseStorageBaselineSync(path.dirname(resolvedConvDir), resolvedConvDir, settleBaseline, fsImpl);
+      if (baseHit) return baseHit;
     }
 
-    for (const file of BASE_STORAGE_FILES) {
-      const baseSnap = Object.prototype.hasOwnProperty.call(settleBaseline.baseFiles, file)
-        ? settleBaseline.baseFiles[file]
-        : null;
-      if (!baseSnap || typeof baseSnap !== 'object') {
-        return { busy: true, reason: 'invalid-settle-baseline', file };
-      }
-      let st = null;
-      let exists = true;
-      try {
-        st = fsImpl.lstatSync(path.join(baseDir, file));
-      } catch (err) {
-        if (isNotFoundErr(err)) exists = false;
-        else return { busy: true, reason: 'probe-exception', file };
-      }
-      if (exists) {
-        if (st.isSymbolicLink()) return { busy: true, reason: 'symlink-storage-file', file };
-        if (!st.isFile() || !Number.isFinite(st.mtimeMs)) return { busy: true, reason: 'probe-exception', file };
-        const size = Number.isFinite(Number(st.size)) ? Number(st.size) : 0;
-        const mtimeMs = Number(st.mtimeMs);
-        if (!baseSnap.exists || baseSnap.size !== size || baseSnap.mtimeMs !== mtimeMs) {
-          return { busy: true, reason: 'storage-baseline-drift', file };
-        }
-      } else if (baseSnap.exists) {
-        return { busy: true, reason: 'storage-baseline-drift', file };
-      }
-    }
-
-    const ignoreSet = ignoreFileNames instanceof Set
-      ? new Set(Array.from(ignoreFileNames, (n) => String(n).toLowerCase()))
-      : Array.isArray(ignoreFileNames)
-        ? new Set(ignoreFileNames.map((n) => String(n).toLowerCase()))
-        : null;
+    const ignoreSet = normalizeIgnoreFileNames(ignoreFileNames);
+    const hasIgnore = Boolean(ignoreSet && ignoreSet.size > 0);
 
     let entries;
     try {
@@ -344,13 +410,11 @@ export function probeStorageBaselineDriftSync(convDir, settleBaseline, { fsImpl 
       if (st.isSymbolicLink()) return { busy: true, reason: 'conv-db-probe-error', file: name };
       if (!st.isFile()) continue;
       if (!Number.isFinite(st.mtimeMs)) return { busy: true, reason: 'conv-db-probe-error', file: name };
-      if (ignoreSet?.has(name.toLowerCase())) continue;
+      if (hasIgnore && ignoreSet.has(name.toLowerCase())) continue;
       const baseConv = convSnapMap && Object.prototype.hasOwnProperty.call(convSnapMap, name)
         ? convSnapMap[name]
         : null;
-      const size = Number.isFinite(Number(st.size)) ? Number(st.size) : 0;
-      const mtimeMs = Number(st.mtimeMs);
-      if (!baseConv || baseConv.size !== size || baseConv.mtimeMs !== mtimeMs) {
+      if (!baseConv || isBaselineStatMismatch(baseConv, st)) {
         return { busy: true, reason: 'storage-baseline-drift', file: name };
       }
     }
@@ -476,11 +540,7 @@ function resolveProbeCtx(opts = {}) {
     : DEFAULT_HUB_RECENT_SYNC_MS;
   const portTimeoutMs = Number.isFinite(Number(opts.portTimeoutMs)) ? Number(opts.portTimeoutMs) : DEFAULT_PORT_TIMEOUT_MS;
   const ignoreConvDirSelfMtime = Boolean(opts.ignoreConvDirSelfMtime);
-  const ignoreFileNames = opts.ignoreFileNames instanceof Set
-    ? new Set(Array.from(opts.ignoreFileNames, (n) => String(n).toLowerCase()))
-    : Array.isArray(opts.ignoreFileNames)
-      ? new Set(opts.ignoreFileNames.map((n) => String(n).toLowerCase()))
-      : null;
+  const ignoreFileNames = normalizeIgnoreFileNames(opts.ignoreFileNames);
   return {
     fsImpl,
     now: nowFn(),

@@ -24,7 +24,8 @@
   const _ts = (s) => `[${A_TID}="${s}"]`, S_HM = '.agy-home', S_SC = '.surface-composer-card';
   const S_SUB = _ts('subagent-tab-conversation'), S_CV = _ts('conversation-view'), S_TKT = _ts('thinking-collapsible-trigger');
   const S_WF = _ts('worked-for-collapsible'), S_SBR = _ts('conversation-row-sidebar'), S_SBL = _ts('conversation-list-sidebar'), S_IB = _ts('agent-input-box'), S_SLS = _ts('status-loading-spinner');
-  const S_VP = _ts('autoscroll-viewport'), S_UMB = _ts('user-message-bubble'), S_CFH = _ts('changed-files-card-header'), S_OVP = _ts('overview-panel');
+  const S_VP = _ts('autoscroll-viewport'), S_UMB = _ts('user-message-bubble'), S_CFH = _ts('changed-files-card-header'), S_OVP = _ts('overview-panel'), S_IBSC = `${S_IB} ${S_SC}`;
+const PRS = `${_ts('input-cancel-button')},${_ts('stop-button')},${_ts('cancel-button')},${_ts('agent-loading')},${S_TKT}[data-op-thought-state="streaming"]`;
 
   const isEl = (n) => !!(n && (n.nodeType === 1 || (n.nodeType === undefined && typeof n.tagName === 'string')));
   const tagOf = (n) => String(n?.tagName || '').toUpperCase();
@@ -45,24 +46,25 @@
   const TH_STOP = new Set('planner-response-text|background-task-command|tool-group-collapsible|conversation-view|autoscroll-viewport'.split('|'));
   const rectOf = (e) => (isF(e?.getBoundingClientRect) ? e.getBoundingClientRect() : null);
   const setProp = (e, k, v) => e?.style?.setProperty?.(k, v);
-  const docOf = () => (typeof document !== 'undefined' ? document : null), deOf = () => docOf()?.documentElement;
+  const docOf = () => (typeof document !== 'undefined' ? document : null), deOf = () => docOf()?.documentElement, wOf = () => (typeof window !== 'undefined' ? window : null);
   const nowOf = () => (typeof performance !== 'undefined' && isF(performance.now) ? performance.now() : Date.now());
   const hasRaf = () => typeof requestAnimationFrame === 'function';
   const rAF = (fn) => (hasRaf() ? requestAnimationFrame(fn) : 0);
   const cAF = (id) => { if (id && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id); return 0; };
   const ST = (fn, ms) => setTimeout(fn, ms), CT = (id) => clearTimeout(id), cT = (id) => { if (id) clearTimeout(id); return 0; }, AF = Array.from, isFin = Number.isFinite;
   const PO = 'ag-prism-overlay-portal';
-  const mkTag = (d, t, c) => { const e = d.createElement(t); if (c) { e.className = c; sa(e, 'aria-hidden', 'true'); } sa(e, 'data-ag-owned', '1'); sa(e, 'data-ag-no-i18n', ''); return e; };
-  const mkOv = (d, c) => mkTag(d, 'div', c);
-  const portalOf = (d) => {
-    let p = d?.getElementById?.(PO);
-    if (!p && d?.body) {
-      p = mkOv(d); p.id = PO; sa(p, 'translate', 'no'); sa(p, 'data-no-translate', 'true');
-      if (p.style) p.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:9990;contain:layout style';
-      ac(d.body, p);
-    }
-    return p || d?.body;
-  };
+const sas = (e, a) => { for (const [k, v] of a) sa(e, k, v); };
+const mkTag = (d, t, c) => { const e = d.createElement(t); if (c) { e.className = c; sa(e, 'aria-hidden', 'true'); } sas(e, [['data-ag-owned', '1'], ['data-ag-no-i18n', '']]); return e; };
+const mkOv = (d, c) => mkTag(d, 'div', c);
+const portalOf = (d) => {
+  let p = d?.getElementById?.(PO);
+  if (!p && d?.body) {
+    p = mkOv(d); p.id = PO; sas(p, [['translate', 'no'], ['data-no-translate', 'true']]);
+    if (p.style) p.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:9990;contain:layout style';
+    ac(d.body, p);
+  }
+  return p || d?.body;
+};
 
   const createStreamChoreographyController = ({
     motionEngine,
@@ -101,18 +103,14 @@
     let convEntrySeq = 0;
     const transientTimers = new Set();
 
-    // 会话进入贴底窗口状态（1400ms 覆盖工作详情与宽表格展开）
-    const ENTRY_PIN_MS = 1400;
-    let pinVp = null, lastPinVp = null, pinRo = null, pinTimer = 0, pinRaf = 0, pinDeadline = 0, pinDetach = null, pinAborted = false;
+const ENTRY_PIN_MS = 2400, K_SHIFT = '__agPrismNotifyViewportShift';
+let pinVp = null, lastPinVp = null, pinRo = null, pinTimer = 0, pinV4bT = 0, pinRaf = 0, pinDeadline = 0, pinDetach = null, pinAborted = false, pinAsRef = null;
 
     const heroState = {
       routeInitialized: false,
       wasInHome: false,
       wasInFormalConv: false,
-      lastModelSig: null,
-      pendingModelShiftNotify: false,
       lastTriggerOrigin: null,
-      lastGroupPress: null,
     };
     let lastHomeRect = null;
     let liftoffBubbleUntil = 0;
@@ -172,13 +170,13 @@
     const setAttrSafe = (el, k, v) => (isF(setAttrIfChanged) ? setAttrIfChanged(el, k, v) : ga(el, k) !== v && sa(el, k, v));
     const tA = (e, k, on) => (on ? setAttrSafe(e, k, '1') : ha(e, k) && ra(e, k));
 
-    const getHlBuckets = () => {
-      const cssObj = typeof CSS !== 'undefined' ? CSS : G.CSS, HlCtor = typeof Highlight === 'function' ? Highlight : G.Highlight, d = docOf();
-      if (!cssObj?.highlights?.set || !isF(HlCtor) || !isF(d?.createRange)) return null;
-      if (!hlBuckets) hlBuckets = HIGHLIGHT_NAMES.map((n) => { const h = cssObj.highlights.get?.(n) || new HlCtor(); cssObj.highlights.set(n, h); return h; });
-      else for (let i = 0; i < 5; i++) { const n = HIGHLIGHT_NAMES[i], cur = cssObj.highlights.get?.(n); if (cur && cur !== hlBuckets[i]) hlBuckets[i] = cur; else if (!cur) cssObj.highlights.set(n, hlBuckets[i]); }
-      return hlBuckets;
-    };
+const getHlBuckets = () => {
+  const cssObj = typeof CSS !== 'undefined' ? CSS : G.CSS, HlCtor = typeof Highlight === 'function' ? Highlight : G.Highlight, d = docOf();
+  if (!cssObj?.highlights?.set || !isF(HlCtor) || !isF(d?.createRange)) return null;
+  if (!hlBuckets) hlBuckets = [];
+  for (let i = 0; i < 5; i++) { const n = HIGHLIGHT_NAMES[i], cur = cssObj.highlights.get?.(n); if (cur) hlBuckets[i] = cur; else cssObj.highlights.set(n, hlBuckets[i] || (hlBuckets[i] = new HlCtor())); }
+  return hlBuckets;
+};
 
     const dropBucketItem = (it) => { if (hlBuckets && it.b >= 0 && it.b < 5) T(() => hlBuckets[it.b].delete(it.r)); it.b = -1; };
     const clearFadeTimer = () => { fadeTimer = cT(fadeTimer); };
@@ -211,7 +209,7 @@
     function stepHighlightFade(ts) {
       clearFadeTimer(); fadeRaf = 0;
       if (!canStepFade()) return clearHighlightFade();
-      const now = typeof ts === 'number' && isFin(ts) ? ts : nowOf();
+      const now = isFin(ts) ? ts : nowOf();
       if (nextFadeDueAt > 0 && now < nextFadeDueAt - 1) return scheduleFadeStep(now, true);
       const buckets = getHlBuckets();
       if (!buckets) return clearHighlightFade();
@@ -262,22 +260,22 @@
       walk(node);
     };
 
-    const flushExpiredClasses = () => {
-      sweepTimer = 0;
-      if (!expirableClasses.size) return;
-      const now = Date.now();
-      let nextDue = Infinity;
-      guardMut(() => {
-        for (const [el, map] of expirableClasses.entries()) {
-          for (const [cls, expAt] of map.entries()) {
-            if (now >= expAt - 2) { clRm(el, cls); map.delete(cls); }
-            else if (expAt < nextDue) nextDue = expAt;
-          }
-          if (!map.size) expirableClasses.delete(el);
-        }
-      });
-      if (!isDestroyed() && expirableClasses.size && isFin(nextDue)) sweepTimer = ST(flushExpiredClasses, mx(16, ce(nextDue - Date.now())));
-    };
+const flushExpiredClasses = () => {
+  sweepTimer = 0;
+  if (!expirableClasses.size) return;
+  const now = Date.now();
+  let nextDue = Infinity;
+  guardMut(() => {
+    for (const [el, map] of expirableClasses) {
+      for (const [cls, expAt] of map) {
+        if (now >= expAt - 2) { clRm(el, cls); map.delete(cls); }
+        else if (expAt < nextDue) nextDue = expAt;
+      }
+      if (!map.size) expirableClasses.delete(el);
+    }
+  });
+  if (!isDestroyed() && expirableClasses.size && isFin(nextDue)) sweepTimer = ST(flushExpiredClasses, mx(16, ce(nextDue - Date.now())));
+};
 
     const scheduleTransient = (fn, ms) => {
       const id = ST(() => { transientTimers.delete(id); if (!isDestroyed()) T(() => guardMut(fn)); }, ms);
@@ -285,61 +283,110 @@
       return id;
     };
 
-    const vpMaxScrollTop = (vp) => mx(0, (vp?.scrollHeight || 0) - (vp?.clientHeight || 0));
-    const isConvEntryPinActive = (vp) => Boolean(pinVp && (!vp || pinVp === vp) && !pinAborted && !isDestroyed());
-    const clearConvEntryPin = () => {
-      pinTimer = cT(pinTimer); pinRaf = cAF(pinRaf);
-      T(() => pinRo?.disconnect?.()); T(() => pinDetach?.());
-      pinRo = pinDetach = pinVp = null; pinDeadline = 0;
-    };
-    const pinVpToBottom = (vp) => {
-      if (!vp || !isConn(vp) || pinAborted || isDestroyed()) return;
-      const maxTop = vpMaxScrollTop(vp);
-      if ((vp.scrollTop || 0) < maxTop - 1) vp.scrollTop = maxTop;
-    };
-    const armPinQuietClose = (delayMs = 320) => {
-      if (!isConvEntryPinActive()) return;
-      pinTimer = cT(pinTimer);
-      const rem = pinDeadline - nowOf();
-      if (rem <= 0) return clearConvEntryPin();
-      pinTimer = ST(() => {
-        pinTimer = 0;
-        if (isConvEntryPinActive() && unfoldQueue.length && nowOf() < pinDeadline) armPinQuietClose(240);
-        else clearConvEntryPin();
-      }, mn(delayMs, mx(16, rd(rem))));
-    };
-    // 进入会话开启 1400ms 贴底窗口：局部 ResizeObserver 跟底、用户输入立即让权、中段历史不误跳底
-    const armConvEntryBottomPin = (convEl) => {
-      clearConvEntryPin();
-      const vp = convEl ? (ga(convEl, A_TID) === 'autoscroll-viewport' ? convEl : qs(convEl, S_VP)) : null;
-      if (!vp || !isConn(vp) || isDestroyed()) return false;
-      const maxTop = vpMaxScrollTop(vp), curTop = vp.scrollTop || 0;
-      if (maxTop > 240 && curTop > 40 && maxTop - curTop > 220) return false;
-      pinVp = lastPinVp = vp; pinAborted = false; pinDeadline = nowOf() + ENTRY_PIN_MS;
-      const onUserInput = () => { pinAborted = true; clearConvEntryPin(); };
-      const bindEv = (fn, opts) => { for (const ev of ['wheel', 'pointerdown', 'touchstart']) vp[fn]?.(ev, onUserInput, opts); };
-      bindEv('addEventListener', { passive: true, once: true });
-      pinDetach = () => bindEv('removeEventListener');
-      if (typeof ResizeObserver === 'function') {
-        try {
-          pinRo = new ResizeObserver(() => {
-            if (!isConvEntryPinActive() || !isConn(pinVp)) clearConvEntryPin();
-            else { pinVpToBottom(pinVp); armPinQuietClose(260); }
-          });
-          pinRo.observe(fec(vp) || vp);
-        } catch { pinRo = null; }
-      }
-      pinVpToBottom(vp);
-      pinRaf = rAF(() => { pinRaf = 0; if (isConvEntryPinActive(vp)) pinVpToBottom(vp); });
-      armPinQuietClose(680);
-      return true;
-    };
+const stOf = (vp) => vp.scrollTop || 0;
+const vpMaxScrollTop = (vp) => mx(0, (vp?.scrollHeight || 0) - (vp?.clientHeight || 0));
+const isConvEntryPinActive = (vp) => Boolean(pinVp && (!vp || pinVp === vp) && !pinAborted && !isDestroyed());
+const readAutoScrollRef = (vp) => {
+  const fk = vp && Object.keys(vp).find((k) => k.startsWith('__reactFiber$'));
+  for (let f = fk ? vp[fk] : null, d = 0; f && d < 12; f = f.return, d++) {
+    const r = (f.memoizedProps || f.pendingProps)?.autoScrollRef?.current;
+    if (r) return r;
+  }
+  return null;
+};
+const clearConvEntryPin = () => {
+  pinTimer = cT(pinTimer); pinV4bT = cT(pinV4bT); pinRaf = cAF(pinRaf);
+  T(() => pinRo?.disconnect?.()); T(() => pinDetach?.());
+  pinRo = pinDetach = pinVp = pinAsRef = null; pinDeadline = 0;
+};
+const pinVpToBottom = (vp, syncHost) => {
+  if (!vp || !isConn(vp) || pinAborted || isDestroyed()) return;
+  if (stOf(vp) < vpMaxScrollTop(vp) - 1) {
+    if (pinAsRef) T(() => { pinAsRef.notifyProgrammaticScroll?.(); if (syncHost) pinAsRef.forceScrollToBottom?.(); });
+    vp.scrollTop = vpMaxScrollTop(vp);
+  }
+};
+const schedPinRaf = (vp, syncHost) => { pinRaf = rAF(() => { pinRaf = 0; if (isConvEntryPinActive(vp)) pinVpToBottom(vp, syncHost); }); };
+const armPinQuietClose = (delayMs = 520) => {
+  if (!isConvEntryPinActive()) return;
+  pinTimer = cT(pinTimer);
+  const rem = pinDeadline - nowOf();
+  if (rem <= 0) return clearConvEntryPin();
+  pinTimer = ST(() => {
+    pinTimer = 0;
+    if (isConvEntryPinActive() && unfoldQueue.length && nowOf() < pinDeadline) armPinQuietClose(280);
+    else clearConvEntryPin();
+  }, mn(delayMs, mx(16, rd(rem))));
+};
+const armConvEntryBottomPin = (convEl, pinCtx) => {
+  clearConvEntryPin();
+  const vp = convEl ? (ga(convEl, A_TID) === 'autoscroll-viewport' ? convEl : qs(convEl, S_VP)) : null;
+  if (!vp || !isConn(vp) || isDestroyed()) return false;
+  const maxTop = vpMaxScrollTop(vp), curTop = stOf(vp), sp = pinCtx?.sp;
+  const forcePin = !!(pinCtx?.running || qs(convEl, _ts('input-cancel-button')) || sp?.wasFollowingBottomAtIdle === true || (sp?.totalStepsLength > 0 && +(pinCtx?.curSteps || 0) > sp.totalStepsLength));
+  if (maxTop > 240 && curTop > 40 && maxTop - curTop > 220 && !forcePin) return false;
+  pinVp = lastPinVp = vp; pinAborted = false; pinDeadline = nowOf() + ENTRY_PIN_MS;
+  pinAsRef = T(() => readAutoScrollRef(vp)) || null;
+  const onUserInput = () => { pinAborted = true; clearConvEntryPin(); };
+  const onKeyAbort = (ev) => {
+    if (/^(?:Page|Arrow)(?:Up|Down)$|^Home$|^End$/.test(ev?.key || '') && !closestOf(ev?.target, '[contenteditable="true"],input,textarea,select')) onUserInput();
+  };
+  const d = docOf();
+  const bindEv = (fn, opts) => {
+    for (const ev of ['wheel', 'pointerdown', 'touchstart']) vp[fn]?.(ev, onUserInput, opts);
+    d?.[fn]?.('keydown', onKeyAbort, opts ? { passive: true, capture: true } : true);
+  };
+  bindEv('addEventListener', { passive: true, once: true });
+  pinDetach = () => bindEv('removeEventListener');
+  if (typeof ResizeObserver === 'function') {
+    T(() => {
+      pinRo = new ResizeObserver(() => {
+        if (!isConvEntryPinActive() || !isConn(pinVp)) clearConvEntryPin();
+        else { pinVpToBottom(pinVp, forcePin); armPinQuietClose(520); }
+      });
+      const c0 = fec(vp) || vp, inner = qs(vp, '.gap-y-3');
+      pinRo.observe(c0);
+      if (inner && inner !== c0 && inner !== vp) pinRo.observe(inner);
+    });
+  }
+  pinVpToBottom(vp, forcePin);
+  schedPinRaf(vp, forcePin);
+  const armV4b = (ms, next) => {
+    pinV4bT = ST(() => { pinV4bT = 0; if (!isConvEntryPinActive(vp)) return; pinVpToBottom(vp, true); if (next) armV4b(next); }, ms);
+  };
+  if (forcePin) armV4b(140, 200);
+  armPinQuietClose(900);
+  return true;
+};
+const notifyViewportShift = (opts) => {
+  if (isDestroyed()) return false;
+  const vp = opts?.viewport || pinVp || lastPinVp;
+  if (!vp || !isConn(vp)) return false;
+  if (isConvEntryPinActive(vp)) {
+    pinVpToBottom(vp, true);
+    if (!pinRaf) schedPinRaf(vp, true);
+    armPinQuietClose(520);
+    return true;
+  }
+  const dy = Number(opts?.deltaY), cur = stOf(vp), m = vpMaxScrollTop(vp);
+  if (dy && cur > 0 && m - cur > 2) { vp.scrollTop = mx(0, cur + dy); return true; }
+  if (opts?.followBottom && !pinAborted && cur < m - 1) { vp.scrollTop = m; return true; }
+  return false;
+};
+const setShiftHook = (on) => {
+  const w = wOf();
+  for (const t of w && w !== G ? [G, w] : [G]) T(() => {
+    if (on) t[K_SHIFT] = notifyViewportShift;
+    else if (t[K_SHIFT] === notifyViewportShift) delete t[K_SHIFT];
+  });
+};
+setShiftHook(1);
 
     const clrEntryTimers = () => { convEntryTimer = cT(convEntryTimer); convEntryRaf = cAF(convEntryRaf); };
     const clearTransientTimers = () => {
       convEntrySeq++; convSwapSeq++;
       clearConvEntryPin();
-      if (isDestroyed()) lastPinVp = null;
+      if (isDestroyed()) { lastPinVp = null; setShiftHook(0); }
       clrEntryTimers();
       wfClickTimer = cT(wfClickTimer); sweepTimer = cT(sweepTimer); runHoldTimer = cT(runHoldTimer);
       convSwapExitTm = cT(convSwapExitTm); convDipEl = null; sentBubbleUntil = 0;
@@ -356,19 +403,20 @@
       sparkQueue = []; iconQueue = []; unfoldQueue = [];
     };
 
-    const applySingleSpark = (trig, brand, st) => {
-      const d = docOf();
-      if (!d || !isConn(trig)) return;
-      tA(trig, 'data-ag-cs-spark-streaming', st === 'streaming');
-      let spark = clHas(fec(trig), 'ag-cs-thinking-spark') ? fec(trig) : qs(trig, '.ag-cs-thinking-spark');
-      if (!spark) trig.insertBefore((spark = mkTag(d, 'span', 'ag-cs-thinking-spark')), trig.firstChild);
-      const isMono = ga(deOf(), 'data-ag-cs-accent') === 'mono', mv = isMono ? '1' : '0';
-      if (ga(spark, 'data-brand') !== brand || ga(spark, 'data-state') !== st || ga(spark, 'data-mono') !== mv) {
-        sa(spark, 'data-brand', brand); sa(spark, 'data-state', st); sa(spark, 'data-mono', mv);
-        const c = cloneCachedSvgElement(`spark:${brand}:${mv}`, buildBrandMarkSvg(brand, 13, 'auto', isMono));
-        if (c) (G.__agPrismSvgUtil ? G.__agPrismSvgUtil.mount(spark, c) : spark.replaceChildren?.(c));
-      }
-    };
+const sparkOf = (t) => clHas(fec(t), 'ag-cs-thinking-spark') ? fec(t) : qs(t, '.ag-cs-thinking-spark');
+const applySingleSpark = (trig, brand, st) => {
+  const d = docOf();
+  if (!d || !isConn(trig)) return;
+  tA(trig, 'data-ag-cs-spark-streaming', st === 'streaming');
+  let spark = sparkOf(trig);
+  if (!spark) trig.insertBefore((spark = mkTag(d, 'span', 'ag-cs-thinking-spark')), trig.firstChild);
+  const isMono = ga(deOf(), 'data-ag-cs-accent') === 'mono', mv = isMono ? '1' : '0';
+  if (ga(spark, 'data-brand') !== brand || ga(spark, 'data-state') !== st || ga(spark, 'data-mono') !== mv) {
+    sas(spark, [['data-brand', brand], ['data-state', st], ['data-mono', mv]]);
+    const c = cloneCachedSvgElement(`spark:${brand}:${mv}`, buildBrandMarkSvg(brand, 13, 'auto', isMono));
+    if (c) (G.__agPrismSvgUtil ? G.__agPrismSvgUtil.mount(spark, c) : spark.replaceChildren?.(c));
+  }
+};
 
     const stepHydration = () => {
       hydrateRaf = 0;
@@ -400,7 +448,7 @@
       return (scope && scope !== d && (ga(scope, 'data-ag-cs-pane-camp') || (isF(scope.closest) && ga(scope.closest('[data-tiling-pane]'), 'data-ag-cs-pane-camp')) || ga(qs(scope, `${_ts('model-selector-trigger')} .ag-cs-model-glyph`), 'data-brand'))) || primaryModelInfo?.brand || 'gemini';
     };
 
-    const syncThinkingSparks = (primaryModelInfo, paneModelMap = null) => {
+const syncThinkingSparks = (primaryModelInfo, paneModelMap) => {
       const d = docOf();
       if (isDestroyed() || !d) return;
       const views = findFormalConvViews(), scopes = views.length ? views : [d], mv = ga(deOf(), 'data-ag-cs-accent') === 'mono' ? '1' : '0', pending = [];
@@ -409,7 +457,7 @@
         for (let i = 0; i < len; i++) {
           const trig = triggers[i], isLast = i === len - 1, expSt = ga(trig, 'data-op-thought-state') === 'streaming';
           if (!expSt && !isLast && doneSparkCache.get(trig) === cacheSig) continue;
-          const spark = clHas(fec(trig), 'ag-cs-thinking-spark') ? fec(trig) : qs(trig, '.ag-cs-thinking-spark');
+          const spark = sparkOf(trig);
           const st = expSt || isStreamingThoughtTrigger(trig, isLast) ? 'streaming' : 'done';
           if (spark && ga(spark, 'data-brand') === brand && ga(spark, 'data-state') === st && ga(spark, 'data-mono') === mv && (st === 'streaming') === ha(trig, 'data-ag-cs-spark-streaming')) {
             if (st === 'done' && !isLast) doneSparkCache.set(trig, cacheSig); else doneSparkCache.delete(trig);
@@ -431,109 +479,86 @@
 
     const clearWorkedForAutoUnfoldAttrs = () => { const d = docOf(); raAll(d, A_AU); raAll(d, A_OO); };
 
-    // Preserve bottom following; native overflow anchoring owns history positions.
-    const clickGroupWithScrollSync = (buttons) => {
-      if (!buttons?.length) return;
-      const d = docOf(), prevActive = d?.activeElement || null, validBtns = [], snaps = new Map();
-      for (const btn of buttons) {
-        if (!btn || !isConn(btn) || ga(btn, A_EXP) !== 'false' || !isF(btn.click)) continue;
-        validBtns.push(btn);
-        const vp = closestOf(btn, S_VP);
-        if (!vp || !isConn(vp)) continue;
-        let snap = snaps.get(vp);
-        if (!snap) {
-          const prevMax = vpMaxScrollTop(vp), prevTop = vp.scrollTop || 0;
-          snap = { top: prevTop, pin: isConvEntryPinActive(vp) || prevMax - prevTop <= 1 };
-          snaps.set(vp, snap);
-        }
-      }
-      if (!validBtns.length) return;
-      for (const btn of validBtns) T(() => btn.click());
-      const curActive = d?.activeElement || null;
-      if (curActive && curActive !== prevActive && validBtns.includes(curActive)) T(() => curActive.blur?.());
-      if (!snaps.size) return;
-      const syncScroll = () => {
-        if (isDestroyed()) return;
-        const writes = [];
-        for (const [vp, s] of snaps) {
-          if (!isConn(vp)) continue;
-          if (!s.pin || (pinAborted && lastPinVp === vp)) continue;
-          const curTop = vp.scrollTop || 0;
-          // A gesture or native anchor moved it after the snapshot: yield ownership.
-          if (M.abs(curTop - s.top) > 1) { snaps.delete(vp); continue; }
-          writes.push([vp, vpMaxScrollTop(vp), s]);
-        }
-        for (let i = 0; i < writes.length; i++) {
-          const wr = writes[i], vp = wr[0], nextTop = wr[1], snap = wr[2];
-          if (nextTop - snap.top > 1) vp.scrollTop = nextTop;
-          snap.top = nextTop;
-          if (isConvEntryPinActive(vp)) armPinQuietClose(260);
-        }
-      };
-      syncScroll();
-      if (hasRaf()) rAF(syncScroll);
-    };
-    const pumpUnfoldQueue = () => {
-      unfoldRaf = 0;
-      if (isDestroyed() || !unfoldQueue.length) { unfoldQueue = []; return; }
-      const batch = [];
-      while (unfoldQueue.length && batch.length < 2) {
-        const cb = unfoldQueue.pop();
-        if (cb && isConn(cb) && ga(cb, A_EXP) === 'false' && isF(cb.click)) batch.push(cb);
-      }
-      if (batch.length) clickGroupWithScrollSync(batch);
-      if (unfoldQueue.length && !isDestroyed()) unfoldRaf = rAF(pumpUnfoldQueue);
-    };
-    const processOuterWf = (btn, pendingClicks) => {
-      if (!isConn(btn)) return;
-      const expanded = ga(btn, A_EXP) === 'true';
-      let scope = nes(btn);
-      if (!scope) { let sib = btn.nextSibling; while (sib && sib.nodeType && sib.nodeType !== 1) sib = sib.nextSibling; scope = sib || null; }
-      if (!scope) scope = peOf(btn);
-      const innerBtns = qsa(scope, _ts('tool-group-collapsible'));
-      if (expanded) {
-        setAttrIfChanged(btn, A_OO, '1');
-        for (const cb of innerBtns) if (cb !== btn && ga(cb, A_AU) !== '1') {
-          sa(cb, A_AU, '1');
-          if (ga(cb, A_EXP) === 'false' && isF(cb.click)) pendingClicks.push(cb);
-        }
-      } else if (ga(btn, A_OO) === '1') {
-        ra(btn, A_OO);
-        for (const cb of innerBtns) ra(cb, A_AU);
-        const p = peOf(btn);
-        if (p && p !== scope) for (const el of qsa(p, '[data-ag-cs-auto-unfolded]')) ra(el, A_AU);
-      }
-    };
-    const flushPendingUnfoldClicks = (pendingClicks) => {
-      if (!pendingClicks.length) return;
-      if (pendingClicks.length <= 2 || !hasRaf()) {
-        clickGroupWithScrollSync(pendingClicks);
-        return;
-      }
-      const immediateBatch = [];
-      for (let k = 0; k < 2 && pendingClicks.length; k++) immediateBatch.push(pendingClicks.pop());
-      clickGroupWithScrollSync(immediateBatch);
-      unfoldQueue.push(...pendingClicks);
-      if (!unfoldRaf && unfoldQueue.length) unfoldRaf = rAF(pumpUnfoldQueue);
-    };
+const isClickFold = (b) => b && isConn(b) && ga(b, A_EXP) === 'false' && isF(b.click);
+const clickGroupWithScrollSync = (buttons) => {
+  if (!buttons?.length) return;
+  const d = docOf(), prevActive = d?.activeElement || null, validBtns = [], snaps = new Map();
+  for (const btn of buttons) {
+    if (!isClickFold(btn)) continue;
+    validBtns.push(btn);
+    const vp = closestOf(btn, S_VP);
+    if (!vp || !isConn(vp) || snaps.has(vp)) continue;
+    const prevTop = stOf(vp);
+    snaps.set(vp, { top: prevTop, pin: isConvEntryPinActive(vp) || vpMaxScrollTop(vp) - prevTop <= 1 });
+  }
+  if (!validBtns.length) return;
+  for (const btn of validBtns) T(() => btn.click());
+  const curActive = d?.activeElement || null;
+  if (curActive && curActive !== prevActive && validBtns.includes(curActive)) T(() => curActive.blur?.());
+  if (!snaps.size) return;
+  const syncScroll = () => {
+    if (isDestroyed()) return;
+    const writes = [];
+    for (const [vp, s] of snaps) {
+      if (!isConn(vp) || !s.pin || (pinAborted && lastPinVp === vp)) continue;
+      if (M.abs(stOf(vp) - s.top) > 1) { snaps.delete(vp); continue; }
+      writes.push([vp, vpMaxScrollTop(vp), s]);
+    }
+    for (const [vp, nextTop, snap] of writes) {
+      if (nextTop - snap.top > 1) vp.scrollTop = nextTop;
+      snap.top = nextTop;
+      if (isConvEntryPinActive(vp)) armPinQuietClose(260);
+    }
+  };
+  syncScroll();
+  if (hasRaf()) rAF(syncScroll);
+};
+const pumpUnfoldQueue = () => {
+  unfoldRaf = 0;
+  if (isDestroyed() || !unfoldQueue.length) { unfoldQueue = []; return; }
+  const batch = [];
+  while (unfoldQueue.length && batch.length < 2) { const cb = unfoldQueue.pop(); if (isClickFold(cb)) batch.push(cb); }
+  if (batch.length) clickGroupWithScrollSync(batch);
+  if (unfoldQueue.length && !isDestroyed()) unfoldRaf = rAF(pumpUnfoldQueue);
+};
+const processOuterWf = (btn, pendingClicks) => {
+  if (!isConn(btn)) return;
+  let scope = nes(btn);
+  if (!scope) { let sib = btn.nextSibling; while (sib && sib.nodeType && sib.nodeType !== 1) sib = sib.nextSibling; scope = sib || peOf(btn); }
+  const innerBtns = qsa(scope, _ts('tool-group-collapsible'));
+  if (ga(btn, A_EXP) === 'true') {
+    setAttrIfChanged(btn, A_OO, '1');
+    for (const cb of innerBtns) if (cb !== btn && ga(cb, A_AU) !== '1') { sa(cb, A_AU, '1'); if (isClickFold(cb)) pendingClicks.push(cb); }
+  } else if (ga(btn, A_OO) === '1') {
+    ra(btn, A_OO);
+    for (const cb of innerBtns) ra(cb, A_AU);
+    const p = peOf(btn);
+    if (p && p !== scope) raAll(p, A_AU);
+  }
+};
+const flushPendingUnfoldClicks = (pendingClicks) => {
+  if (!pendingClicks.length) return;
+  if (pendingClicks.length <= 2 || !hasRaf()) return clickGroupWithScrollSync(pendingClicks);
+  clickGroupWithScrollSync(pendingClicks.splice(-2).reverse());
+  unfoldQueue.push(...pendingClicks);
+  if (!unfoldRaf && unfoldQueue.length) unfoldRaf = rAF(pumpUnfoldQueue);
+};
 
-    const syncWorkedForAutoUnfold = (dirtyTargets = null) => {
+    const isWf = (e) => e && ga(e, A_TID) === 'worked-for-collapsible';
+const syncWorkedForAutoUnfold = (dirtyTargets) => {
       const d = docOf();
       if (isDestroyed()) { clearWorkedForAutoUnfoldAttrs(); return; }
       if (!d) return;
       const pendingClicks = [];
-      if (dirtyTargets && dirtyTargets.size > 0) {
+      if (dirtyTargets?.size) {
         const outers = new Set();
         for (const node of dirtyTargets) {
           if (!isConn(node)) continue;
-          if (ga(node, A_TID) === 'worked-for-collapsible') { outers.add(node); continue; }
+          if (isWf(node)) { outers.add(node); continue; }
           const prev = pes(node);
-          if (prev && ga(prev, A_TID) === 'worked-for-collapsible') outers.add(prev);
+          if (isWf(prev)) outers.add(prev);
           for (const b of qsa(node, S_WF)) outers.add(b);
-          for (let cur = peOf(node); cur && cur !== d.body; cur = peOf(cur)) {
-            const sib = pes(cur);
-            if (sib && ga(sib, A_TID) === 'worked-for-collapsible') { outers.add(sib); break; }
-          }
+          for (let cur = peOf(node); cur && cur !== d.body; cur = peOf(cur)) { const sib = pes(cur); if (isWf(sib)) { outers.add(sib); break; } }
         }
         for (const btn of outers) processOuterWf(btn, pendingClicks);
         return flushPendingUnfoldClicks(pendingClicks);
@@ -591,29 +616,27 @@
       return true;
     };
 
-    const triggerHeroALiftoff = (formalConv, measuredRect = null) => {
+const triggerHeroALiftoff = (formalConv, measuredRect) => {
       const d = docOf();
       if (!isMotionUltra() || !formalConv || !d) return;
       const now = nowOf();
       rmAll(d, '.ag-cs-liftoff-veil');
       const r = lastHomeRect;
       if (!isWpActive()) {
-        const veil = mkOv(d, 'ag-cs-liftoff-veil');
-        setProp(veil, '--ag-lift-x', r && r.width > 0 ? `${rd(r.left + r.width / 2)}px` : '50%');
-        setProp(veil, '--ag-lift-y', r && r.height > 0 ? `${rd(r.top + r.height / 2)}px` : '58%');
+        const veil = mkOv(d, 'ag-cs-liftoff-veil'), [lx, ly] = r && r.width > 0 ? [`${rd(r.left + r.width / 2)}px`, `${rd(r.top + r.height / 2)}px`] : ['50%', '58%'];
+        setProp(veil, '--ag-lift-x', lx); setProp(veil, '--ag-lift-y', ly);
         const ring = d.createElement('div');
         ring.className = 'ag-cs-liftoff-ring';
-        ac(veil, ring);
-        ac(portalOf(d), veil);
+        ac(veil, ring); ac(portalOf(d), veil);
         scheduleTransient(() => veil.remove(), 540);
       }
 
       const inputBox = qs(formalConv, S_IB) || qs(d, S_IB);
       if (inputBox && isF(motionEngine?.spring)) {
         const nr = measuredRect || rectOf(inputBox), rawDelta = r && nr ? rd(r.top - nr.top) : -160;
-        const hostFade = !!(closestOf(inputBox, '.animate-fade-in, .no-transitions') || closestOf(formalConv, '.no-transitions') || clHas(formalConv, 'no-transitions'));
-        const dy = hostFade ? mx(-24, mn(0, rawDelta === 0 ? -10 : rd(rawDelta * 0.08))) : mx(-420, mn(-24, rawDelta === 0 ? -140 : rawDelta));
-        T(() => onAnimDone(motionEngine.spring(inputBox, [{ transform: `translateY(${dy}px) scale(${hostFade ? 0.996 : 0.985})` }, { transform: 'translateY(0) scale(1)' }], { durationMs: hostFade ? 220 : 480, stiffness: hostFade ? 360 : 310, damping: hostFade ? 32 : 28, slot: 'liftoff-dock' }), 'liftoff-dock'));
+        const hf = !!(closestOf(inputBox, '.animate-fade-in, .no-transitions') || closestOf(formalConv, '.no-transitions') || clHas(formalConv, 'no-transitions'));
+        const dy = hf ? mx(-24, mn(0, rawDelta ? rd(rawDelta * 0.08) : -10)) : mx(-420, mn(-24, rawDelta || -140));
+        T(() => onAnimDone(motionEngine.spring(inputBox, [{ transform: `translateY(${dy}px) scale(${hf ? .996 : .985})` }, { transform: 'translateY(0) scale(1)' }], { durationMs: hf ? 220 : 480, stiffness: hf ? 360 : 310, damping: hf ? 32 : 28, slot: 'liftoff-dock' }), 'liftoff-dock'));
       }
       liftoffBubbleUntil = markLiftoffBubble(formalConv) ? 0 : now + 900;
       convAuraCtl?.triggerLiftoffEbb?.(now);
@@ -654,42 +677,40 @@ const isSidebarRowRunning = (row) => !!(row && (qs(row, S_SLS) || (() => { const
       }
     };
 
-    const heldAtOf = (r, cid) => mx(cid ? runningCidMap.get(cid) || 0 : 0, runningRowMap.get(r) || 0);
-    const markRun = (r, cid, now) => { runningRowMap.set(r, now); if (cid) runningCidMap.set(cid, now); };
-    const scheduleRunningHoldExpiry = (delayMs) => {
-      if (isDestroyed() || runHoldTimer) return;
-      runHoldTimer = ST(() => {
-        runHoldTimer = 0;
-        const d = docOf();
-        if (isDestroyed() || !d || isSbOff()) return;
-        const now = nowOf();
-        pruneRunningCidMap(now);
-        let minRem = Infinity;
-        guardMut(() => {
-          for (const r of qsa(d, S_SBR)) {
-            const cid = getSidebarRowCid(r);
-            if (isSidebarRowRunning(r)) { markRun(r, cid, now); tA(r, A_RR, true); continue; }
-            const lastAt = heldAtOf(r, cid), rem = lastAt > 0 ? SIDEBAR_RUN_HOLD_MS - (now - lastAt) : -1;
-            if (rem > 0) { if (rem < minRem) minRem = rem; tA(r, A_RR, true); }
-            else { if (cid && runningCidMap.get(cid) === lastAt) runningCidMap.delete(cid); runningRowMap.delete(r); tA(r, A_RR, false); }
-          }
-        });
-        if (isFin(minRem)) scheduleRunningHoldExpiry(minRem);
-      }, mx(24, mn(SIDEBAR_RUN_HOLD_MS + 40, ce(delayMs) + 16)));
-    };
-
-    const resolveSidebarRowRunning = (row, domRunning, now) => {
-      const cid = getSidebarRowCid(row);
-      if (domRunning) { markRun(row, cid, now); return true; }
-      const lastAt = heldAtOf(row, cid);
-      if (lastAt > 0) {
-        const el = now - lastAt;
-        if (el >= 0 && el <= SIDEBAR_RUN_HOLD_MS) { scheduleRunningHoldExpiry(SIDEBAR_RUN_HOLD_MS - el); return true; }
-        if (cid && runningCidMap.get(cid) === lastAt) runningCidMap.delete(cid);
-        runningRowMap.delete(row);
+const delRun = (r, cid, at) => { if (cid && runningCidMap.get(cid) === at) runningCidMap.delete(cid); runningRowMap.delete(r); };
+const heldAtOf = (r, cid) => mx(cid ? runningCidMap.get(cid) || 0 : 0, runningRowMap.get(r) || 0);
+const markRun = (r, cid, now) => { runningRowMap.set(r, now); if (cid) runningCidMap.set(cid, now); };
+const scheduleRunningHoldExpiry = (delayMs) => {
+  if (isDestroyed() || runHoldTimer) return;
+  runHoldTimer = ST(() => {
+    runHoldTimer = 0;
+    const d = docOf();
+    if (isDestroyed() || !d || isSbOff()) return;
+    const now = nowOf();
+    pruneRunningCidMap(now);
+    let minRem = Infinity;
+    guardMut(() => {
+      for (const r of qsa(d, S_SBR)) {
+        const cid = getSidebarRowCid(r);
+        if (isSidebarRowRunning(r)) { markRun(r, cid, now); tA(r, A_RR, true); continue; }
+        const lastAt = heldAtOf(r, cid), rem = lastAt > 0 ? SIDEBAR_RUN_HOLD_MS - (now - lastAt) : -1;
+        if (rem > 0) { if (rem < minRem) minRem = rem; tA(r, A_RR, true); }
+        else { delRun(r, cid, lastAt); tA(r, A_RR, false); }
       }
-      return false;
-    };
+    });
+    if (isFin(minRem)) scheduleRunningHoldExpiry(minRem);
+  }, mx(24, mn(SIDEBAR_RUN_HOLD_MS + 40, ce(delayMs) + 16)));
+};
+const resolveSidebarRowRunning = (row, domRunning, now) => {
+  const cid = getSidebarRowCid(row);
+  if (domRunning) { markRun(row, cid, now); return true; }
+  const lastAt = heldAtOf(row, cid), el = lastAt > 0 ? now - lastAt : -1;
+  if (lastAt > 0) {
+    if (el >= 0 && el <= SIDEBAR_RUN_HOLD_MS) { scheduleRunningHoldExpiry(SIDEBAR_RUN_HOLD_MS - el); return true; }
+    delRun(row, cid, lastAt);
+  }
+  return false;
+};
 
     const canStampRow = (row) => !!(row && docOf() && !isSbOff());
     const lockSidebarRowRunningOnPointerDown = (row) => {
@@ -731,13 +752,11 @@ if (selIdx < 0 && ga(r, 'data-selected') === 'true') { selIdx = i; selRow = r; s
 states.push([r, run]);
 }
       if (!selRow) return { e: false, i: -1, cid: '', r: null, rn: false, s: null, l: null, le: null, t: 0, st: states };
-      const curCid = getSidebarRowCid(selRow);
-      if (sbInit && sbRect && (curCid && sbCid ? curCid === sbCid : selIdx === sbIndex)) return { e: false, i: selIdx, cid: curCid, r: selRow, rn: selRun, s: sbRect, st: states };
-      const list = listOf(selRow);
-      if (getBus()?.isSkipped?.(selRow)) return { e: false, i: selIdx, cid: curCid, r: selRow, rn: selRun, s: sbRect, st: states };
-      const rr = rectOf(selRow), lr = rectOf(list), stTop = list ? list.scrollTop || 0 : 0;
+      const curCid = getSidebarRowCid(selRow), mkS = (s, ex) => ({ e: false, i: selIdx, cid: curCid, r: selRow, rn: selRun, s, st: states, ...ex });
+      if ((sbInit && sbRect && (curCid && sbCid ? curCid === sbCid : selIdx === sbIndex)) || isSk(selRow)) return mkS(sbRect);
+      const list = listOf(selRow), rr = rectOf(selRow), lr = rectOf(list), stTop = list ? stOf(list) : 0;
       const snap = rr ? { left: rr.left, top: rr.top, width: rr.width, height: rr.height, ry: lr ? rr.top - lr.top + stTop : rr.top, rx: lr ? rr.left - lr.left : rr.left } : null;
-      return { e: false, i: selIdx, cid: curCid, r: selRow, rn: selRun, s: snap, l: lr, le: list, t: stTop, st: states };
+      return mkS(snap, { l: lr, le: list, t: stTop });
     };
 
     const SP = 'cubic-bezier(.22,1,.36,1)';
@@ -784,9 +803,7 @@ states.push([r, run]);
     const prepareConvPressDip = (row) => {
       if (!row) {
         const el = convDipEl; convDipEl = null;
-        if (!el) return;
-        clrAnims();
-        if (isConn(el)) wa(el, [kf(0, 1, .988, .78), K1], 110);
+        if (el) { clrAnims(); if (isConn(el)) wa(el, [kf(0, 1, .988, .78), K1], 110); }
         return;
       }
       if (!canGpuMotion() || ga(row, 'data-selected') === 'true') return;
@@ -807,11 +824,12 @@ states.push([r, run]);
         if (isConn(w)) onAnimDone(wa(w, [{ opacity: .92 }, K1], 160, 'ease-out'), 'conv-swap-recover');
       }, 380);
     };
+    const isSup = () => suppressEntryMotionUntil > nowOf();
     const triggerSplitTransition = (splitEl, toDual) => {
       clrAnims(splitAnims);
       if (!toDual) return;
       const ks = splitEl?.children, n = ks?.length || 0;
-      if (n < 2 || !canGpuMotion() || suppressEntryMotionUntil > nowOf()) return;
+      if (n < 2 || !canGpuMotion() || isSup()) return;
       const l = ks[0], r = ks[n - 1], s = n > 2 ? ks[1] : null, hs = [];
       if (r && r !== l) hs.push(trackA(wa(r, [kf(32, 0, 1, 0), K1], 240, SP, 'backwards'), splitAnims));
       if (s) hs.push(trackA(wO(s, 180), splitAnims));
@@ -839,21 +857,18 @@ states.push([r, run]);
     const syncSidebarSelectionGlide = (snap) => {
       const d = docOf();
       if (!snap || !d) return;
-      if (isSbOff()) {
-        rmAll(d, '.ag-cs-sidebar-glide-pill');
-        if (snap.st) for (let i = 0; i < snap.st.length; i++) tA(snap.st[i][0], A_RR, false);
-        runHoldTimer = cT(runHoldTimer); runningCidMap.clear(); clearSwapGuards();
-        return rstSb();
-      }
-      if (snap.st) for (let i = 0; i < snap.st.length; i++) tA(snap.st[i][0], A_RR, snap.st[i][1]);
+      const off = isSbOff();
+      if (snap.st) for (const [r, on] of snap.st) tA(r, A_RR, !off && on);
+      if (off) { rmAll(d, '.ag-cs-sidebar-glide-pill'); runHoldTimer = cT(runHoldTimer); runningCidMap.clear(); clearSwapGuards(); return rstSb(); }
       if (snap.e) { clearSwapGuards(); return rstSb(); }
       const selIdx = snap.i, curCid = snap.cid, selRow = snap.r, cs = snap.s, lr = snap.l, listEl = snap.le || null, st = snap.t;
       if (!selRow) return;
       const targetRun = !!(snap.rn || ha(selRow, A_RR));
-      if (!sbInit) { sbInit = true; sbIndex = selIdx; sbCid = curCid; sbRect = cs; sbList = listEl; sbRunning = targetRun; return; }
+      const setSb = () => { sbInit = true; sbIndex = selIdx; sbCid = curCid; sbRect = cs; sbList = listEl; sbRunning = targetRun; };
+      if (!sbInit) return setSb();
       const sessionChanged = curCid && sbCid ? curCid !== sbCid : selIdx !== sbIndex;
       if (sessionChanged) { convSwapSeq++; clearSwapGuards(); }
-      if (sbIndex >= 0 && selIdx >= 0 && sessionChanged && sbRect && cs && !(suppressEntryMotionUntil > nowOf())) {
+      if (sbIndex >= 0 && selIdx >= 0 && sessionChanged && sbRect && cs && !isSup()) {
         const fromRect = lr && (!sbList || !listEl || listEl === sbList) ? { left: lr.left + sbRect.rx, top: lr.top + sbRect.ry - st, width: sbRect.width, height: sbRect.height } : sbRect;
         const dir = selIdx < sbIndex ? 'down' : 'up';
         const vps = AF(qsa(d, S_VP)).filter((vp) => !isSub(vp));
@@ -863,46 +878,43 @@ states.push([r, run]);
           rmAll(d, '.ag-cs-sidebar-glide-pill');
           const pill = mkOv(d, 'ag-cs-sidebar-glide-pill');
           if (targetRun) sa(pill, 'data-ag-cs-glide-running', '1'); else if (sbRunning) sa(pill, 'data-ag-cs-glide-from-running', '1');
-          setProp(pill, 'position', 'fixed'); setProp(pill, 'z-index', '38'); setProp(pill, 'pointer-events', 'none');
-          for (const k of ['left', 'top', 'width', 'height']) setProp(pill, k, `${rd(cs[k])}px`);
+          for (const [k, v] of [['position', 'fixed'], ['z-index', '38'], ['pointer-events', 'none'], ...'left|top|width|height'.split('|').map((p) => [p, `${rd(cs[p])}px`])]) setProp(pill, k, v);
           ac(portalOf(d), pill);
           T(() => motionEngine?.glideIndicator?.(pill, fromRect, cs, { durationMs: 240, stiffness: 390, damping: 32, mass: 0.9 }));
           scheduleTransient(() => pill.remove(), 260);
           if (canGpuMotion()) {
             const dy = dir === 'down' ? -28 : 28;
-            for (const vp of targets) {
-              const p = peOf(vp), w = p && ga(p, 'data-ag-cs-vp-wrap') === '1' ? p : vp;
-              trackA(wa(w, [kf(0, dy, 1, .92), K1], 240, SP, 'backwards'));
-            }
-            // Existing conversation layers can start immediately on the compositor.
-            // Pausing here adds a blank frame whenever the main thread is busy.
+            for (const vp of targets) { const p = peOf(vp); trackA(wa(p && ga(p, 'data-ag-cs-vp-wrap') === '1' ? p : vp, [kf(0, dy, 1, .92), K1], 240, SP, 'backwards')); }
           }
         }
-        if (isMotionUltra()) {
-          for (const vp of targets) {
-            sa(vp, 'data-ag-cs-stage-glide', dir);
-            scheduleTransient(() => { if (isConn(vp) && ga(vp, 'data-ag-cs-stage-glide') === dir) ra(vp, 'data-ag-cs-stage-glide'); }, 220);
-          }
+        if (isMotionUltra()) for (const vp of targets) {
+          sa(vp, 'data-ag-cs-stage-glide', dir);
+          scheduleTransient(() => { if (isConn(vp) && ga(vp, 'data-ag-cs-stage-glide') === dir) ra(vp, 'data-ag-cs-stage-glide'); }, 220);
         }
       }
-      sbIndex = selIdx; sbCid = curCid; sbRect = cs; sbList = listEl; sbRunning = targetRun;
+      setSb();
     };
 
     const applyCaustic = (el) => { if (el && isMotionUltra()) { sa(el, 'data-ag-cs-caustic', '1'); clrA(el, 'data-ag-cs-caustic', 920); } };
 
-    const getBus = () => G.__agDomBus || G.__agPrismDomBus || (typeof window !== 'undefined' && (window.__agDomBus || window.__agPrismDomBus)) || null;
+const getBus = () => G.__agDomBus || G.__agPrismDomBus || wOf()?.__agDomBus || wOf()?.__agPrismDomBus || null;
+const isSk = (e) => !!getBus()?.isSkipped?.(e);
+const runBusMM = (rk, wk, mFn, wFn) => {
+  const b = getBus();
+  if (b?.measure && b?.mutate) { let r = null; b.measure(rk, () => { r = mFn(); }); b.mutate(wk, () => { if (!isDestroyed() && r?.length) guardMut(() => wFn(r)); }); }
+  else wFn(mFn());
+};
     const measureVisibleChangedHeaders = () => {
-      const out = [], bus = getBus();
-      const vh = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 1080;
+      const out = [], vh = wOf()?.innerHeight > 0 ? wOf().innerHeight : 1080;
       for (const hdr of qsa(docOf(), S_CFH)) {
-        if (seenHeaders.has(hdr) || bus?.isSkipped?.(hdr)) continue;
+        if (seenHeaders.has(hdr) || isSk(hdr)) continue;
         const r = rectOf(hdr);
         if (!r || r.height <= 0 || (r.bottom > 0 && r.top < vh)) out.push(hdr);
       }
       return out;
     };
 
-    const syncHeaderOpenStates = (scope = null) => {
+    const syncHeaderOpenStates = (scope) => {
       const root = scope || docOf();
       if (!root) return;
       for (const hdr of qsa(root, S_CFH)) {
@@ -921,17 +933,12 @@ states.push([r, run]);
       if (sawNew) notifyMascot('files-changed');
     };
 
-    const syncHeroCCaustics = (measuredHeaders) => {
-      const d = docOf(), now = nowOf(), bus = getBus();
-      syncHeaderOpenStates(d);
-      if (measuredHeaders) applyCausticHeaders(measuredHeaders);
-      else if (bus?.measure && bus?.mutate) {
-        let mHdrs = null;
-        bus.measure('sc:caustics-r', () => { mHdrs = measureVisibleChangedHeaders(); });
-        bus.mutate('sc:caustics-w', () => { if (!isDestroyed() && mHdrs?.length) guardMut(() => applyCausticHeaders(mHdrs)); });
-      } else applyCausticHeaders(measureVisibleChangedHeaders());
+const syncHeroCCaustics = (measuredHeaders) => {
+  const d = docOf(), now = nowOf();
+  syncHeaderOpenStates(d);
+  if (measuredHeaders) applyCausticHeaders(measuredHeaders);
+  else runBusMM('sc:caustics-r', 'sc:caustics-w', measureVisibleChangedHeaders, applyCausticHeaders);
 
-      const PRS = `${_ts('input-cancel-button')},${_ts('stop-button')},${_ts('cancel-button')},${_ts('agent-loading')},${S_TKT}[data-op-thought-state="streaming"]`;
       const vs = findFormalConvViews();
       let pCh = false;
       if (vs.length > 1) {
@@ -944,7 +951,7 @@ states.push([r, run]);
             const dur = ps.t > 0 ? now - ps.t : 0;
             ps.t = 0;
             if (dur >= 6000 && isMotionUltra()) {
-              const c = qs(cv, `${S_IB} ${S_SC}`);
+              const c = qs(cv, S_IBSC);
               if (c && !isSub(c)) { applyCaustic(c); pCh = true; }
             }
           }
@@ -961,7 +968,7 @@ states.push([r, run]);
           convAuraCtl?.triggerErrorHalted?.(now);
           notifyMascot('streamDone', { error: true, durationMs: el });
         } else {
-          if (!pCh && el >= 6000 && isMotionUltra()) for (const c of qsa(d, `${S_IB} ${S_SC}`)) if (!isSub(c)) applyCaustic(c);
+          if (!pCh && el >= 6000 && isMotionUltra()) for (const c of qsa(d, S_IBSC)) if (!isSub(c)) applyCaustic(c);
           if (el >= 15000) { convAuraCtl?.triggerLongTaskComplete?.(now); notifyMascot('aura-complete', { durationMs: el }); }
           else notifyMascot('complete', { durationMs: el });
           if (qs(d, '[data-ag-prism-pulse-bar][data-pv-warn="1"], #ag-prism-pulse-bar[data-pv-warn="1"]') && now - lastVialHighNotifyAt >= 600000) {
@@ -989,8 +996,8 @@ states.push([r, run]);
       for (const s of [_ts('user-input-step'), _ts('conversation-turn'), S_UMB]) if ((turns = qsa(conv, s)).length) break;
       if (!turns.length) return;
       let idx = -1;
-      const rawAttr = ga(navTurn, 'data-turn-index') ?? ga(navTurn, 'data-index');
-      if (rawAttr != null && /^\d+$/.test(String(rawAttr).trim())) idx = parseInt(String(rawAttr).trim(), 10);
+const ra0 = String(ga(navTurn, 'data-turn-index') ?? ga(navTurn, 'data-index') ?? '').trim();
+if (/^\d+$/.test(ra0)) idx = +ra0;
       else if (ga(navTurn, A_TID) === 'conversation-navigator-group') idx = 0;
       else {
         const navRoot = closestOf(navTurn, _ts('conversation-navigator')) || peOf(navTurn);
@@ -1017,30 +1024,31 @@ states.push([r, run]);
       if (inHome && !measured?.homeComposerSampled) sampleHomeComposerRect();
       if (!heroState.routeInitialized) heroState.routeInitialized = true;
       else {
-        if (!(suppressEntryMotionUntil > nowOf())) {
+        if (!isSup()) {
           if (heroState.wasInHome && !inHome && inFormalConv) triggerHeroALiftoff(formalConv, measured?.convInputRect || null);
           else if (heroState.wasInFormalConv && !heroState.wasInHome && inHome) triggerHeroBHomeReturn();
         } else liftoffBubbleUntil = 0;
       }
       heroState.wasInHome = inHome; heroState.wasInFormalConv = inFormalConv;
       if (formalConv) {
-        if (liftoffBubbleUntil > 0 && (nowOf() > liftoffBubbleUntil || markLiftoffBubble(formalConv))) liftoffBubbleUntil = 0;
-        if (sentBubbleUntil > 0 && (nowOf() > sentBubbleUntil || markFreshSentBubble(formalConv))) sentBubbleUntil = 0;
+        const now = nowOf();
+        if (liftoffBubbleUntil > 0 && (now > liftoffBubbleUntil || markLiftoffBubble(formalConv))) liftoffBubbleUntil = 0;
+        if (sentBubbleUntil > 0 && (now > sentBubbleUntil || markFreshSentBubble(formalConv))) sentBubbleUntil = 0;
       }
       if (inHome || (measured?.sw && !measured?.sidebarSnap)) { convSwapSeq++; clearSwapGuards(); }
       if (measured?.sidebarSnap) syncSidebarSelectionGlide(measured.sidebarSnap);
       if (!measured || measured.checkCaustics !== false) syncHeroCCaustics(measured?.visibleChangedHeaders);
     };
 
-    const isBlockCode = (el, stopAt) => {
-      if (!isEl(el)) return false;
-      const t = tagOf(el);
-      if (t === 'PRE' || clHas(el, 'code-block') || clHas(el, 'code-line')) return true;
-      if (t === 'CODE') for (let p = peOf(el); p && p !== stopAt; p = peOf(p)) if (tagOf(p) === 'PRE' || clHas(p, 'code-block')) return true;
-      return false;
-    };
-    const insideCodeOrTable = (node, stopAt) => { for (let c = isEl(node) ? node : peOf(node); c && c !== stopAt; c = peOf(c)) if (TABLE_TAGS.has(tagOf(c)) || isBlockCode(c, stopAt)) return c; return null; };
-    const findRowAnc = (node, stopAt) => { for (let c = isEl(node) ? node : peOf(node); c && c !== stopAt; c = peOf(c)) if (tagOf(c) === 'TR') return c; return null; };
+const walkAnc = (node, stopAt, pred) => { for (let c = isEl(node) ? node : peOf(node); c && c !== stopAt; c = peOf(c)) if (pred(c)) return c; return null; };
+const isBlockCode = (el, stopAt) => {
+if (!isEl(el)) return false;
+const t = tagOf(el);
+if (t === 'PRE' || clHas(el, 'code-block') || clHas(el, 'code-line')) return true;
+return t === 'CODE' && !!walkAnc(peOf(el), stopAt, (p) => tagOf(p) === 'PRE' || clHas(p, 'code-block'));
+};
+const insideCodeOrTable = (node, stopAt) => walkAnc(node, stopAt, (c) => TABLE_TAGS.has(tagOf(c)) || isBlockCode(c, stopAt));
+const findRowAnc = (node, stopAt) => walkAnc(node, stopAt, (c) => tagOf(c) === 'TR');
 
     const flushAllStreamArtifacts = (immediate = true) => {
       scannedNodes = new WeakSet(); seenBlocks = new WeakSet();
@@ -1049,7 +1057,7 @@ states.push([r, run]);
       guardMut(() => {
         const d = docOf();
         if (force) {
-          for (const [el, map] of expirableClasses.entries()) for (const cls of map.keys()) clRm(el, cls);
+          for (const [el, map] of expirableClasses) for (const cls of map.keys()) clRm(el, cls);
           expirableClasses.clear();
           if (d) for (const cls of ['ag-cs-stream-chunk', 'ag-cs-thought-chunk', 'ag-cs-code-scan']) for (const el of qsa(d, '.' + cls)) clRm(el, cls);
         }
@@ -1115,7 +1123,7 @@ states.push([r, run]);
         const target = m.target;
         if (!target || isThoughtIsolatedNode(target)) continue;
         const baseEl = isEl(target) ? target : peOf(target);
-        if (!baseEl || getBus()?.isSkipped?.(baseEl)) continue;
+        if (!baseEl || isSk(baseEl)) continue;
         if (baseEl !== lEl) {
           lEl = baseEl;
           bEx = closestOf(baseEl, `.ag-prism-thought-overlay,.ag-cs-smooth-caret,.ag-cs-crab,.ag-cs-conv-aura-host,${S_IB},script,style`);
@@ -1132,8 +1140,7 @@ states.push([r, run]);
           if (!isTxt(target)) continue;
           const nLen = txtOf(target).length, pLen = textLenMap.get(target);
           textLenMap.set(target, nLen);
-          if (pLen !== undefined ? nLen <= pLen : nLen <= 0 || nLen > 28) continue;
-          if (!bTb && !bPr) continue;
+          if ((pLen !== undefined ? nLen <= pLen : nLen <= 0 || nLen > 28) || (!bTb && !bPr)) continue;
           enqueueFadeRange(target, pLen ?? 0, nLen, now);
           continue;
         }
@@ -1148,34 +1155,31 @@ states.push([r, run]);
         }
         if (!bPr) continue;
         const markCode = (el, lim) => { scannedNodes.add(el); lastCodeAt = now; snapTextLens(el, lim); markStreamClass(el, 'ag-cs-code-scan', 240); };
+        const tryCode = (el, lim, throttled) => { if (el && !scannedNodes.has(el) && (!throttled || now - lastCodeAt >= STREAM_BATCH_MS)) { markCode(el, lim); return true; } return false; };
         const codeCtx = insideCodeOrTable(target, bPr);
         if (codeCtx) {
           const isTbl = TABLE_TAGS.has(tagOf(codeCtx));
           eachAdd((a) => {
             if (isTbl) {
               const tr = tagOf(a) === 'TR' ? a : findRowAnc(a, bPr) || findRowAnc(codeCtx, bPr);
-              if (tr && !scannedNodes.has(tr) && now - lastCodeAt >= STREAM_BATCH_MS) markCode(tr, 12);
-              else fadeLeafTexts(a, now, 3);
-            } else if (tagOf(a) === 'PRE' || clHas(a, 'code-block')) { if (!scannedNodes.has(a)) markCode(a, 16); }
+              if (!tryCode(tr, 12, 1)) fadeLeafTexts(a, now, 3);
+            } else if (tagOf(a) === 'PRE' || clHas(a, 'code-block')) tryCode(a, 16, 0);
             else {
               const ln = clHas(a, 'code-line') ? a : closestOf(a, '.code-line') || a;
-              if (ln && ln !== bPr && tagOf(ln) !== 'PRE' && !clHas(ln, 'code-block') && !scannedNodes.has(ln) && now - lastCodeAt >= STREAM_BATCH_MS) markCode(ln, 8);
-              else fadeLeafTexts(a, now, 3);
+              if (!(ln && ln !== bPr && tagOf(ln) !== 'PRE' && !clHas(ln, 'code-block') && tryCode(ln, 8, 1))) fadeLeafTexts(a, now, 3);
             }
           });
           continue;
         }
         eachAdd((a) => {
           const tag = tagOf(a);
-          if (tag === 'PRE' || tag === 'TABLE' || clHas(a, 'code-block') || clHas(a, 'md-table-host') || clHas(a, 'md-table-frame') || qs(a, 'pre, table, .code-block, .md-table-frame')) {
-            if (!scannedNodes.has(a) && now - lastCodeAt >= STREAM_BATCH_MS) markCode(a, 16);
-          } else if (bIn || (INLINE_TAGS.has(tag) && baseEl !== bPr) || !addBlk(a, 'ag-cs-stream-chunk', 310)) fadeLeafTexts(a, now, 4);
+          if (tag === 'PRE' || tag === 'TABLE' || clHas(a, 'code-block') || clHas(a, 'md-table-host') || clHas(a, 'md-table-frame') || qs(a, 'pre, table, .code-block, .md-table-frame')) tryCode(a, 16, 1);
+          else if (bIn || (INLINE_TAGS.has(tag) && baseEl !== bPr) || !addBlk(a, 'ag-cs-stream-chunk', 310)) fadeLeafTexts(a, now, 4);
         });
 }
 };
 const syncStreamActiveAttr = (on) => {
-const h = deOf();
-if (h && isF(on ? h.setAttribute : h.removeAttribute)) tA(h, 'data-ag-cs-stream-active', on);
+tA(deOf(), 'data-ag-cs-stream-active', on);
 T(() => getBus()?.setStreaming?.(on));
 };
 const syncDualStreamEngine = () => {
@@ -1227,8 +1231,8 @@ const d = docOf();
 if (!isMotionStandardOrUltra() || !d) return [];
 const cands = new Set([...qsa(d, `.agy-overlay,.agy-fastpick,${_ts('context-menu-popup')},${_ts('context-menu-submenu-popup')}`)]);
 eachOvpDiv(d, (p) => cands.add(p));
-const freshNew = [], bus = getBus();
-for (const ov of cands) if (!ha(ov, 'data-hover-card-popup') && !seenOverlays.has(ov) && !bus?.isSkipped?.(ov)) freshNew.push(ov);
+const freshNew = [];
+for (const ov of cands) if (!ha(ov, 'data-hover-card-popup') && !seenOverlays.has(ov) && !isSk(ov)) freshNew.push(ov);
 if (!freshNew.length) return [];
 const trig = resolveTriggerOriginCoords(heroState.lastTriggerOrigin);
 return freshNew.map((ov) => ({ ov, rect: trig ? rectOf(ov) : null }));
@@ -1240,13 +1244,14 @@ for (const { ov, rect: r } of list) {
 if (seenOverlays.has(ov) || (trig && r && (r.width <= 0 || r.height <= 0))) continue;
 seenOverlays.add(ov);
 if (trig && r && r.width > 0 && r.height > 0) {
-setProp(ov, '--ag-origin-x', `${rd(mx(-40, mn(r.width + 40, trig.x - r.left)))}px`);
-setProp(ov, '--ag-origin-y', `${rd(mx(-40, mn(r.height + 40, trig.y - r.top)))}px`);
+const clO = (v, lim) => `${rd(mx(-40, mn(lim + 40, v)))}px`;
+setProp(ov, '--ag-origin-x', clO(trig.x - r.left, r.width));
+setProp(ov, '--ag-origin-y', clO(trig.y - r.top, r.height));
 }
 let idx = 0;
 for (const item of qsa(ov, '[role="option"], [role="menuitem"], [data-testid]')) {
-const role = ga(item, 'role'), tid = ga(item, A_TID) || '';
-if (role === 'option' || role === 'menuitem' || tid.startsWith('overview-panel-row-') || tid === 'subagent-node' || tid === 'artifact-row') {
+const role = ga(item, 'role') || '', tid = ga(item, A_TID) || '';
+if (/^(?:option|menuitem)$/.test(role) || /^(?:overview-panel-row-|subagent-node$|artifact-row$)/.test(tid)) {
 setProp(item, '--ag-row-i', String(idx++));
 setAttrIfChanged(item, 'data-ag-row-stagger', '1');
 if (idx >= 12) break;
@@ -1255,19 +1260,12 @@ if (idx >= 12) break;
 }
 };
 const syncLensOverlayOrigins = (measuredOverlays) => {
-const d = docOf();
-if (!d) return;
-eachOvpDiv(d, (p) => { setAttrIfChanged(p, 'data-ag-cs-overview-shell', '1'); setAttrIfChanged(p, 'data-ag-cs-prism-box', '1'); setAttrIfChanged(p, 'data-ag-cs-prism-mirror', '1'); });
-if (!isMotionStandardOrUltra()) return;
-if (measuredOverlays) return applyLensOverlays(measuredOverlays);
-const bus = getBus();
-if (bus?.measure && bus?.mutate) {
-let mList = null;
-bus.measure('sc:lens-r', () => { mList = measureNewLensOverlays(); });
-bus.mutate('sc:lens-w', () => { if (!isDestroyed() && mList?.length) guardMut(() => applyLensOverlays(mList)); });
-return;
-}
-applyLensOverlays(measureNewLensOverlays());
+  const d = docOf();
+  if (!d) return;
+  eachOvpDiv(d, (p) => { for (const a of ['overview-shell', 'prism-box', 'prism-mirror']) setAttrIfChanged(p, 'data-ag-cs-' + a, '1'); });
+  if (!isMotionStandardOrUltra()) return;
+  if (measuredOverlays) return applyLensOverlays(measuredOverlays);
+  runBusMM('sc:lens-r', 'sc:lens-w', measureNewLensOverlays, applyLensOverlays);
 };
 const scheduleDeferredConvEntry = (fn, delayMs = 65, frame2Fn = null) => {
 const seq = ++convEntrySeq;
@@ -1295,6 +1293,7 @@ syncWorkedForAutoUnfold,
 scheduleWorkedForClickSync,
 armConvEntryBottomPin,
 isConvEntryPinActive,
+notifyViewportShift,
 findFormalConvView,
 findFormalConvViews,
 sampleHomeComposerRect,
@@ -1327,7 +1326,7 @@ liftoffBubbleUntil = sentBubbleUntil = 0;
 const d = docOf();
 rmAll(d, '.ag-cs-liftoff-veil,.ag-cs-sidebar-glide-pill'); convSwapSeq++; clearSwapGuards(); clrAnims(splitAnims);
 },
-isEntryMotionSuppressed: () => suppressEntryMotionUntil > nowOf(),
+isEntryMotionSuppressed: isSup,
 isStreamMutating: () => streamMutating,
 hasStreamObserver: () => !!(streamObs && streamRoots.size > 0),
 stepHighlightFade,

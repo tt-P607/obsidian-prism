@@ -601,7 +601,12 @@
    if (dead || !Array.isArray(turns)) return excludeMap;
    pruneMountedCards(); ensureHoverDelegation();
    const lK = String(getLang() || 'en'), act = resolveActiveTurn(turns, opts), dirty = opts?.dirtyTurns || null, br = win?.__agPrismHostLsBridge;
-   const sameT = Boolean(dirty && prevTurns.length === turns.length && turns.every((el, idx) => el === prevTurns[idx]));
+   const forceFull = Boolean(opts?.forceFull), prevLen = prevTurns.length;
+   let prefixSame = Boolean(dirty && !forceFull && prevLen > 0 && turns.length >= prevLen);
+   if (prefixSame) {
+    for (let i = 0; i < prevLen; i++) if (turns[i] !== prevTurns[i]) { prefixSame = false; break; }
+   }
+   const sameT = prefixSame && turns.length === prevLen;
    prevTurns = turns.slice();
    const ga = (e, k) => String(e.getAttribute?.(k) || '').trim(), lc = (s) => (s ? String(s).toLowerCase() : '');
    for (let t = 0; t < turns.length; t++) {
@@ -609,9 +614,9 @@
     if (!turnEl || turnEl.closest?.(USER_EXCL)) continue;
     const isS = Boolean(turnEl === act || ga(turnEl, 'data-ag-turn-running') === '1'), isD = Boolean(dirty && dirty.has(turnEl));
     if (isS) settledTurns.delete(turnEl);
-    else {
-     const sd = settledTurns.get(turnEl);
-     if (sd && ((sameT && !isD && sd.lK === lK && sd.ea === eager) || (!isD && sd.key === turnCacheKey(turnEl, lK, eager)))) {
+    else if (!forceFull) {
+     const sd = settledTurns.get(turnEl), canReuse = sameT || (prefixSame && t < prevLen - 1);
+     if (sd && ((canReuse && !isD && sd.lK === lK && sd.ea === eager) || (!isD && sd.key === turnCacheKey(turnEl, lK, eager)))) {
       excludeMap.set(turnEl, sd.ex); if (sd.ps) preMap.set(turnEl, sd.ps); continue;
      }
     }

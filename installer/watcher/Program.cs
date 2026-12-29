@@ -474,7 +474,7 @@ namespace AgyClaudeStyle.Watcher
             if (!string.IsNullOrEmpty(archiveDirArg))
             {
                 string fullArchive = Path.GetFullPath(archiveDirArg).TrimEnd('\\', '/');
-                if (CdpHelper.IsUnsafeReparsePoint(fullArchive))
+                if (CdpHelper.IsUnsafeDirectoryChain(fullArchive))
                 {
                     WriteResult(outFile, false, "unsafe archive dir (reparse point)", null);
                     return 1;
@@ -497,7 +497,7 @@ namespace AgyClaudeStyle.Watcher
             using (Timer watchdog = StartHardWatchdog(exitEvent, OneShotWatchdogMs))
             {
                 string ad = GetConversationsArchiveDir();
-                if (string.IsNullOrEmpty(ad) || !Directory.Exists(ad) || CdpHelper.IsUnsafeReparsePoint(ad))
+                if (string.IsNullOrEmpty(ad) || !Directory.Exists(ad) || CdpHelper.IsUnsafeDirectoryChain(ad))
                 {
                     WriteResult(outFile, false, "archive dir missing or unsafe", null);
                     return 1;
@@ -1212,7 +1212,7 @@ namespace AgyClaudeStyle.Watcher
             try
             {
                 string ad = GetConversationsArchiveDir();
-                if (string.IsNullOrEmpty(ad) || CdpHelper.IsUnsafeReparsePoint(ad)) return;
+                if (string.IsNullOrEmpty(ad) || CdpHelper.IsUnsafeDirectoryChain(ad)) return;
                 if (!Directory.Exists(ad)) Directory.CreateDirectory(ad);
                 string tp = Path.Combine(ad, "archive-trace.log");
                 if (CdpHelper.IsUnsafeReparsePoint(tp)) return;
@@ -1289,7 +1289,7 @@ namespace AgyClaudeStyle.Watcher
             {
                 string ad = GetConversationsArchiveDir();
                 if (string.IsNullOrEmpty(ad) || !Directory.Exists(ad)) return false;
-                if (CdpHelper.IsUnsafeReparsePoint(ad)) return true;
+                if (CdpHelper.IsUnsafeDirectoryChain(ad)) return true;
                 string pp = Path.Combine(ad, ".archive-task-pending.json");
                 if (!File.Exists(pp)) return false;
                 if (CdpHelper.IsUnsafeReparsePoint(pp)) return true;
@@ -1345,7 +1345,7 @@ namespace AgyClaudeStyle.Watcher
             try
             {
                 string ad = GetConversationsArchiveDir();
-                if (string.IsNullOrEmpty(ad) || !Directory.Exists(ad) || CdpHelper.IsUnsafeReparsePoint(ad)) return null;
+                if (string.IsNullOrEmpty(ad) || !Directory.Exists(ad) || CdpHelper.IsUnsafeDirectoryChain(ad)) return null;
                 string pp = Path.Combine(ad, ".archive-task-pending.json");
                 if (!File.Exists(pp)) return null;
                 if (CdpHelper.IsUnsafeReparsePoint(pp)) { Log(InstallerI18n.Tr("[storage-guard] 检测到不安全的待执行归档移交路径（重解析点），已拒绝执行", "[storage-guard] Refusing unsafe pending archive handoff path (reparse point)")); return null; }
@@ -1453,7 +1453,7 @@ namespace AgyClaudeStyle.Watcher
             {
                 string archiveDir = GetConversationsArchiveDir();
                 if (string.IsNullOrEmpty(archiveDir) || !Directory.Exists(archiveDir)) return false;
-                if (CdpHelper.IsUnsafeReparsePoint(archiveDir)) return true;
+                if (CdpHelper.IsUnsafeDirectoryChain(archiveDir)) return true;
                 if (IsLockFileAlive(Path.Combine(archiveDir, ".archive.lock"))) return true;
                 if (IsActiveTaskFileAlive(Path.Combine(archiveDir, ".archive-task-active.json"))) return true;
                 string resPath = Path.Combine(archiveDir, ".last-archive-result.json");
@@ -1505,7 +1505,7 @@ namespace AgyClaudeStyle.Watcher
 
             int exitCode; bool timedOut; string errMsg;
             AppendWatcherArchiveTrace("WATCHER_EXIT_FALLBACK_START", "\"mode\":\"subagents\",\"subagentMaxAgeHours\":2");
-            if (TryRunConversationArchiveScript("--archive --subagent-hours=2", 60000, exitEvent, out exitCode, out timedOut, out errMsg))
+            if (TryRunConversationArchiveScript("--archive --subagent-hours=2 --auto-exit", 60000, exitEvent, out exitCode, out timedOut, out errMsg))
             {
                 AppendWatcherArchiveTrace("WATCHER_EXIT_FALLBACK_DONE", "\"exitCode\":" + exitCode + ",\"timedOut\":" + (timedOut ? "true" : "false"));
                 if (!timedOut) Log(InstallerI18n.TrFormat("[storage-guard] Watcher 退出兜底自动归档已执行 (exitCode={0})", "[storage-guard] Watcher auto-archive on exit finished (exitCode={0})", exitCode));

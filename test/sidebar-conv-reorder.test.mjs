@@ -329,7 +329,7 @@ test('3. All 5 cross-theme contract DOM markers mount during drag and clean up 1
   const ghost = doc.body.querySelector('.ag-conv-drag-ghost');
   assert.ok(ghost && ghost.textContent.includes('First Chat'), 'Marker 2: .ag-conv-drag-ghost floating card');
   const line = doc.body.querySelector('.ag-conv-drop-line');
-  assert.ok(line && line.style.top === '60px', 'Marker 3: .ag-conv-drop-line insertion line at target top');
+  assert.ok(line && line.style.left === '0px' && line.style.top === '0px' && /^translate3d\([^,]+,\s*60px,\s*0\)/.test(line.style.transform || '') && line.style.opacity === '1' && line.style.visibility === 'visible', 'Marker 3: .ag-conv-drop-line moves via translate3d at target top');
   assert.equal(b.wrap.getAttribute('data-ag-conv-drop-before'), '1', 'Marker 4a: [data-ag-conv-drop-before="1"] on target row');
   assert.equal(b.wrap.getAttribute('data-ag-conv-drop-after'), null, 'Before and after markers must be mutually exclusive');
   assert.equal(group.getAttribute('data-ag-conv-drop-target'), '1', 'Marker 5: [data-ag-conv-drop-target="1"] on target group');
@@ -339,7 +339,8 @@ test('3. All 5 cross-theme contract DOM markers mount during drag and clean up 1
   flushRaf();
   assert.equal(b.wrap.getAttribute('data-ag-conv-drop-before'), null, 'Previous target row marker cleared');
   assert.equal(c.wrap.getAttribute('data-ag-conv-drop-after'), '1', 'Marker 4b: [data-ag-conv-drop-after="1"] on lower half');
-  assert.equal(doc.body.querySelector('.ag-conv-drop-line')?.style.top, '136px', 'Drop line moves to bottom edge');
+  const line2 = doc.body.querySelector('.ag-conv-drop-line');
+  assert.ok(line2 && line2.style.left === '0px' && line2.style.top === '0px' && /^translate3d\([^,]+,\s*136px,\s*0\)/.test(line2.style.transform || ''), 'Drop line moves to bottom edge via translate3d');
 
   // Press Escape -> cancel drag, strip ALL 5 markers, keep original order untouched
   let prevented = false;
@@ -635,5 +636,132 @@ test('6. Issue #526: virtual out-of-viewport drag commits via orderedSnapshot & 
   win.dispatchEvent({ type: 'pointerup', clientX: 40, clientY: 176 });
 
   assert.deepEqual([...ctrl.getOrder('proj:proj-var')], ['v-tall', 'v-s2', 'v-s1'], 'Mid-drag unmounted virtual row must still commit via orderedSnapshot');
+  ctrl.destroy();
+});
+
+test('7. Battle A: Fiber/measurementsCache authoritative nativeY, data-sidebar-section-id grouping, virtual zero-reflow DnD, global lock & dual-owned guard', () => {
+  const { win, doc, flushRaf, mount } = createHarness();
+  const lockCalls = [];
+  const routerCalls = [];
+  win.__agPrismDomBus = { setDragResizing: (v) => lockCalls.push(v) };
+  win.__agBorealisBusRouter = { setDragResizing: (v) => routerCalls.push(v) };
+  const sidebar = doc.createElement('div');
+  sidebar.setAttribute('data-testid', 'conversation-list-sidebar');
+  let rectCalls = 0, qaCalls = 0;
+  sidebar.__rect = { left: 0, top: 0, width: 240, height: 320, right: 240, bottom: 320 };
+  const origRect = sidebar.getBoundingClientRect.bind(sidebar);
+  sidebar.getBoundingClientRect = () => { rectCalls += 1; return origRect(); };
+  const origQa = sidebar.querySelectorAll.bind(sidebar);
+  sidebar.querySelectorAll = (sel) => { qaCalls += 1; return origQa(sel); };
+
+  const canvas = doc.createElement('div');
+  canvas.__reactFiber$t = {
+    return: {
+      memoizedState: {
+        memoizedState: {
+          measurementsCache: [{ start: 100 }, { start: 132 }, { start: 164 }],
+        },
+        next: null,
+      },
+    },
+  };
+
+  // No project-header mounted (scrolled out of virtual viewport); rows carry 2.43.1 data-sidebar-section-id
+  const mkVirt = (cid, title, domY, fiberY, dataIdx, secId) => {
+    const r = makeConvWrapper(doc, { cid, title, top: domY, height: 32, virtual: true });
+    r.wrap.offsetHeight = 32;
+    r.wrap.setAttribute('data-index', String(dataIdx));
+    r.wrap.setAttribute('data-sidebar-section-id', secId);
+    if (fiberY !== null) r.wrap.__reactFiber$t = { memoizedProps: { style: { transform: `translateY(${fiberY}px)` } } };
+    const rOrig = r.wrap.getBoundingClientRect.bind(r.wrap);
+    r.wrap.getBoundingClientRect = () => { rectCalls += 1; return rOrig(); };
+    r.wrap.__rect = { left: 0, top: fiberY ?? domY, width: 240, height: 32, right: 240, bottom: (fiberY ?? domY) + 32 };
+    return r;
+  };
+  // Stale/colliding DOM style.transform on row B (reads 100px, Fiber says 132px); row C has no Fiber and uses measurementsCache[2]=164
+  const rA = mkVirt('s-a', 'Alpha', 100, 100, 0, 'proj-243');
+  const rB = mkVirt('s-b', 'Beta', 100, 132, 1, 'proj-243');
+  const rC = mkVirt('s-c', 'Gamma', 100, null, 2, 'proj-243');
+  // Foreign theme-pack owned pill must be ignored
+  const extPill = doc.createElement('div');
+  extPill.setAttribute('data-ag-prism-theme-pack-owned', '1');
+  extPill.style.transform = 'translateY(112px)';
+  for (const n of [rA.wrap, rB.wrap, rC.wrap, extPill]) canvas.appendChild(n);
+  sidebar.appendChild(canvas);
+  doc.body.appendChild(sidebar);
+
+  const ctrl = mount();
+  assert.equal(ctrl.reorderById('proj:proj-243', 's-c', 's-a', true), true, 'data-sidebar-section-id must group without mounted project-header');
+  assert.deepEqual([...ctrl.getOrder('proj:proj-243')], ['s-c', 's-a', 's-b']);
+  const ys = [rA.wrap.style.transform, rB.wrap.style.transform, rC.wrap.style.transform].sort();
+  assert.deepEqual(ys, ['translateY(100px)', 'translateY(132px)', 'translateY(164px)'], 'Fiber & measurementsCache nativeY must yield 3 collision-free slots');
+
+  // Monotonic guard repairs colliding DOM fallback rows without Fiber/cache
+  const sb2 = doc.createElement('div');
+  sb2.setAttribute('data-testid', 'conversation-list-sidebar');
+  const cv2 = doc.createElement('div');
+  const d1 = makeConvWrapper(doc, { cid: 'd-1', title: 'D1', top: 40, height: 30, virtual: true });
+  const d2 = makeConvWrapper(doc, { cid: 'd-2', title: 'D2', top: 40, height: 30, virtual: true });
+  d1.wrap.offsetHeight = 30; d2.wrap.offsetHeight = 30;
+  d1.wrap.setAttribute('data-sidebar-section-id', 'proj-dup');
+  d2.wrap.setAttribute('data-sidebar-section-id', 'proj-dup');
+  cv2.appendChild(d1.wrap); cv2.appendChild(d2.wrap);
+  sb2.appendChild(cv2);
+  sidebar.remove();
+  doc.body.appendChild(sb2);
+  ctrl.applyNow();
+  assert.equal(ctrl.reorderById('proj:proj-dup', 'd-2', 'd-1', true), true);
+  assert.notEqual(d1.wrap.style.transform, d2.wrap.style.transform, 'Monotonic slotYs guard must repair colliding fallback nativeY');
+
+  // Switch back to main sidebar for zero-reflow DnD + pointer capture + global drag lock + R-04 checks
+  sb2.remove();
+  doc.body.appendChild(sidebar);
+  ctrl.applyNow();
+  let captured = null, released = null;
+  rA.row.setPointerCapture = (id) => { captured = id; };
+  rA.row.releasePointerCapture = (id) => { released = id; };
+
+  doc.dispatchEvent({ type: 'pointerdown', button: 0, pointerId: 7, clientX: 40, clientY: 112, target: rA.row });
+  win.dispatchEvent({ type: 'pointermove', pointerId: 7, clientX: 40, clientY: 140, preventDefault() {} });
+  flushRaf();
+  assert.equal(captured, 7, 'Must call setPointerCapture on drag activation');
+  assert.equal(doc.documentElement.getAttribute('data-ag-cs-resizing'), '1');
+  assert.equal(doc.documentElement.getAttribute('data-ag-cs-drag-sorting'), '1');
+  assert.deepEqual(lockCalls, [true]);
+  assert.deepEqual(routerCalls, [true]);
+  assert.equal(canvas.getAttribute('data-ag-conv-drop-target'), null, 'R-04: virtual mode must not paint drop-target ring across entire canvas');
+  const firstLine = doc.body.querySelector('.ag-conv-drop-line');
+  const firstGhost = doc.body.querySelector('.ag-conv-drag-ghost');
+  assert.ok(firstLine && firstGhost);
+  assert.equal(firstLine.getAttribute('data-ag-prism-theme-pack-owned'), '1');
+  assert.equal(firstGhost.getAttribute('data-ag-prism-theme-pack-owned'), '1');
+  assert.equal(firstLine.getAttribute('data-ag-owned'), '1');
+  assert.equal(firstGhost.getAttribute('data-ag-owned'), '1');
+
+  // Steady-state pointermove frames must do 0 getBoundingClientRect / querySelectorAll and keep drop line mounted
+  rectCalls = 0; qaCalls = 0;
+  win.dispatchEvent({ type: 'pointermove', pointerId: 7, clientX: 40, clientY: 280, preventDefault() {} });
+  flushRaf();
+  assert.equal(rectCalls, 0, 'Steady-state pointermove rAF must perform 0 getBoundingClientRect calls');
+  assert.equal(qaCalls, 0, 'Steady-state pointermove rAF must perform 0 querySelectorAll calls');
+  assert.equal(doc.body.querySelector('.ag-conv-drop-line'), firstLine, 'Drop line stays mounted when hidden during drag');
+  assert.equal(firstLine.style.opacity, '0');
+  assert.equal(firstLine.style.visibility, 'hidden');
+
+  win.dispatchEvent({ type: 'pointerup', pointerId: 7, clientX: 40, clientY: 280 });
+  assert.equal(released, 7, 'Must release pointer capture cleanly on pointerup');
+  assert.equal(doc.documentElement.getAttribute('data-ag-cs-resizing'), null);
+  assert.equal(doc.documentElement.getAttribute('data-ag-cs-drag-sorting'), null);
+  assert.deepEqual(lockCalls, [true, false]);
+  assert.deepEqual(routerCalls, [true, false]);
+
+  // R-04: click suppression ignores clicks outside sidebar, suppresses clicks inside sidebar
+  let outsidePrevented = false;
+  win.dispatchEvent({ type: 'click', target: doc.body, preventDefault() { outsidePrevented = true; }, stopPropagation() {} });
+  assert.equal(outsidePrevented, false, 'R-04: click suppression must not swallow clicks outside sidebar');
+  let insidePrevented = false;
+  win.dispatchEvent({ type: 'click', target: rA.row, preventDefault() { insidePrevented = true; }, stopPropagation() {} });
+  assert.equal(insidePrevented, true, 'R-04: click suppression still blocks trailing click inside sidebar');
+
   ctrl.destroy();
 });

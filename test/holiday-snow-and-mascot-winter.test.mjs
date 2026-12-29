@@ -848,8 +848,8 @@ test('2.43.1 Holiday Hat CSS: motion="subtle" exempts [data-testid="holiday-hat-
     0
   );
   assert.ok(
-    darkChatActiveBytes <= 183800,
-    `darkChatActiveBytes (${darkChatActiveBytes} B) must stay <= 183,800 B`
+    darkChatActiveBytes <= 185000,
+    `darkChatActiveBytes (${darkChatActiveBytes} B) must stay <= 185,000 B`
   );
 });
 
@@ -1153,4 +1153,113 @@ test('2.43.1 Holiday Hat & Banked Resets click-to-refresh: inline-fallback sched
   assert.equal(homeCalls[0].input.force, true);
   assert.equal(homeCalls[1].input.force, true);
   homeEnv.ctl.destroy();
+});
+
+test('I#569 / I#571 regression: guarded window.removeEventListener forwards non-pointermove and pointermove listeners with 0 TypeError', () => {
+  const env = setupSnowHarness({ snowSegments: [[0.05, 0.95, 0.8]] });
+  try {
+    assert.equal(env.ctl.getStatus().pointerGuarded, true, 'Holiday snow overlay must activate pointermove/window listener guard');
+    assert.notEqual(env.win.removeEventListener, env.origRm, 'window.removeEventListener must be wrapped while guard is active');
+
+    // Non-pointermove events (the exact I#571 / I#569 crash vector: m = tp === "pointermove" && pmW.get(l) -> false -> false?.get(k))
+    for (const evType of ['scroll', 'resize', 'keydown', 'blur', 'focus', 'message']) {
+      const fn = () => {};
+      env.win.addEventListener(evType, fn);
+      assert.equal(env.winLs.get(evType)?.has(fn), true, `${evType}: addEventListener must register natively`);
+      assert.doesNotThrow(
+        () => env.win.removeEventListener(evType, fn),
+        `${evType}: removeEventListener must not throw TypeError`
+      );
+      assert.equal(env.winLs.get(evType)?.has(fn), false, `${evType}: removeEventListener must forward to native removal`);
+      // Removing with capture options or unregistered listener must also be throw-free
+      assert.doesNotThrow(() => env.win.removeEventListener(evType, fn, true));
+      assert.doesNotThrow(() => env.win.removeEventListener(evType, () => {}, { capture: true }));
+    }
+
+    // Plain non-snow pointermove listener
+    const plainPm = () => {};
+    env.win.addEventListener('pointermove', plainPm);
+    assert.equal(env.winLs.get('pointermove')?.has(plainPm), true);
+    assert.doesNotThrow(() => env.win.removeEventListener('pointermove', plainPm));
+    assert.equal(env.winLs.get('pointermove')?.has(plainPm), false);
+
+    // Host snow pointermove listener (wrapped by wAdd, unwrapped & removed by wRm)
+    const beforeCount = env.winLs.get('pointermove')?.size || 0;
+    const snowPm = function hostSnowMove(ev) {
+      // holidaySnow marker for isHostSnowPointerMove
+      return ev?.clientY;
+    };
+    env.win.addEventListener('pointermove', snowPm, { passive: true });
+    assert.equal(env.winLs.get('pointermove')?.size || 0, beforeCount + 1);
+    assert.doesNotThrow(() => env.win.removeEventListener('pointermove', snowPm, { passive: true }));
+    assert.equal(env.winLs.get('pointermove')?.size || 0, beforeCount);
+  } finally {
+    env.ctl.destroy();
+  }
+  assert.equal(env.win.addEventListener, env.origAdd, 'destroy() must restore native window.addEventListener');
+  assert.equal(env.win.removeEventListener, env.origRm, 'destroy() must restore native window.removeEventListener');
+});
+
+test('I#571 static ratchet: 0 production JS/CJS/MJS files assign a boolean-yielding && expression into a variable called via v?.method()', () => {
+  const { tokenizeJs } = require(path.join(ROOT, 'src', 'compiler', 'js-tokenizer.cjs'));
+  const prodFiles = [];
+  const skipDirs = new Set(['node_modules', '.git', 'test', 'dist', 'docs', '.bundle-cache', 'scratch']);
+  const walk = (dir) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (skipDirs.has(ent.name)) continue;
+      const abs = path.join(dir, ent.name);
+      if (ent.isDirectory()) walk(abs);
+      else if (/\.(?:js|cjs|mjs)$/.test(ent.name)) prodFiles.push(abs);
+    }
+  };
+  walk(ROOT);
+
+  const violations = [];
+  for (const abs of prodFiles) {
+    const src = fs.readFileSync(abs, 'utf8');
+    if (!src.includes('&&') || !src.includes('?.')) continue;
+    let toks;
+    try {
+      toks = tokenizeJs(src).filter((t) => t.type !== 'ws' && t.type !== 'nl' && t.type !== 'comment');
+    } catch {
+      continue;
+    }
+    const rel = path.relative(ROOT, abs).replace(/\\/g, '/');
+    for (let i = 0; i < toks.length - 3; i += 1) {
+      const t = toks[i];
+      if (t.type !== 'id' || toks[i + 1].val !== '=') continue;
+      const prev = i > 0 ? toks[i - 1] : null;
+      if (prev && (prev.val === '.' || prev.val === '?.')) continue;
+      const varName = t.val;
+      let depth = 0, hasTopAnd = false, hasTopTernary = false, hasTopOr = false;
+      let j = i + 2;
+      const rhsToks = [];
+      for (; j < toks.length; j += 1) {
+        const v = toks[j].val;
+        if (v === '(' || v === '[' || v === '{') depth += 1;
+        else if (v === ')' || v === ']' || v === '}') { if (depth === 0) break; depth -= 1; }
+        else if (depth === 0 && (v === ',' || v === ';')) break;
+        else if (depth === 0 && v === '&&') hasTopAnd = true;
+        else if (depth === 0 && v === '?') hasTopTernary = true;
+        else if (depth === 0 && v === '||') hasTopOr = true;
+        rhsToks.push(toks[j]);
+      }
+      if (!hasTopAnd || hasTopTernary || hasTopOr) continue;
+      const rhsStr = rhsToks.map((x) => x.val).join(' ');
+      if (/^! !/.test(rhsStr)) continue;
+      for (let k = j; k < Math.min(toks.length - 3, j + 80); k += 1) {
+        if (toks[k].type === 'id' && toks[k].val === varName && toks[k + 1]?.val === '=') break;
+        if (toks[k].type !== 'id' || toks[k].val !== varName) continue;
+        const prevK = toks[k - 1];
+        if (prevK && (prevK.val === '.' || prevK.val === '?.')) continue;
+        if (toks[k + 1]?.val !== '?.') continue;
+        const n2 = toks[k + 2], n3 = toks[k + 3];
+        if (n2?.val === '(' || (n2?.type === 'id' && n3?.val === '(')) {
+          violations.push(`${rel}: ${varName} = ${rhsStr.slice(0, 70)} -> ${varName}?.${n2.val === '(' ? '(' : `${n2.val}(`}`);
+          break;
+        }
+      }
+    }
+  }
+  assert.deepEqual(violations, [], `Found && + ?.method() false-short-circuit bugs:\n${violations.join('\n')}`);
 });

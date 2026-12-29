@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import * as conversationArchive from '../../sidecars/daemon/conversation-archive.mjs';
 import { invalidateAllProxyFetchCaches } from '../../sidecars/daemon/proxy-fetch.mjs';
 import { refreshLegacyLlmState } from './prism-dock-actions.mjs';
+import { createConfigDirWatchHandler } from './custom-css-loader.mjs';
 import { NETWORK_PROXY_FILENAME } from './network-proxy-store.mjs';
 import { DEFAULT_ROOT_DIR, resolvePortFileCandidates, discoverActivePort, isPluginEnabledInHostConfig } from './constants.mjs';
 import { HOST_FSM_STATES, ENTRY_FSM_STATES, transitionEntryState } from './session-fsm.mjs';
@@ -642,27 +643,21 @@ export class DaemonLoop {
         }, 120);
         this._aiReloadTimer?.unref?.();
       };
-      let lastConfigMtimeMs = readMtimeMs(configPath);
+      const nonDevWatch = createConfigDirWatchHandler({
+        watchTargetDir, configPath, aiWatchFiles, ch,
+        getCdp: () => this._getCdp?.(), isRunning: () => this.running, scheduleAiReload,
+      });
+      this._nonDevWatch?.dispose?.();
+      this._nonDevWatch = nonDevWatch;
       try {
         this.fsw = fs.watch(watchTargetDir, devWatch ? { recursive: true } : { persistent: false }, (_, filename) => {
           if (!this.running) return;
           const base = filename ? path.basename(String(filename)) : '';
           const baseLower = base.toLowerCase();
-          if (baseLower && aiWatchFiles.has(baseLower)) {
-            scheduleAiReload();
-            return;
-          }
           if (!devWatch) {
-            if (base && baseLower !== configBaseName.toLowerCase()) return;
-            if (!base) {
-              const nextMtime = readMtimeMs(configPath);
-              if (nextMtime === lastConfigMtimeMs && ch.isWatchedConfigUnchangedPeek(configPath)) return;
-              lastConfigMtimeMs = nextMtime;
-            } else {
-              lastConfigMtimeMs = readMtimeMs(configPath);
-            }
-            if (ch.isWatchedConfigUnchangedPeek(configPath)) return;
+            if (!nonDevWatch.handleNonDev(baseLower)) return;
           } else {
+            if (baseLower && aiWatchFiles.has(baseLower)) { scheduleAiReload(); return; }
             if (!base || base.startsWith('.') || !/\.(css|c?js|mjs|json)$/i.test(base)) return;
             if (base === 'daemon.log' || base === 'watch.log' || base === 'repo-meta.json') return;
             if (baseLower === configBaseName.toLowerCase()) {
@@ -759,6 +754,8 @@ export class DaemonLoop {
     this._clearTimer('timer');
     this._clearTimer('_reloadTimer');
     this._clearTimer('_aiReloadTimer');
+    this._nonDevWatch?.dispose?.();
+    this._nonDevWatch = null;
     this._resetLegacyWatchState();
     this._stopPortFileWatchers();
     ch.clearFlushTimer();

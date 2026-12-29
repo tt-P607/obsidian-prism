@@ -21,7 +21,7 @@
   const MM_HOVER_INTENT_MS = 150;
   const MM_LEAVE_GRACE_MS = 140;
   const MAX_HOPS = 12;
-  const SUPPORTED_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+  const SUPPORTED_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']);
   const NO_TR = 'translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:1,data-agi18n-ignore:true,data-ag-owned:1,data-ag-artifact-owned:1'.split(',').map((s) => s.split(':'));
   const SVG_ATTRS = 'viewBox:0 0 24 24,fill:none,stroke:currentColor,stroke-width:1.8,stroke-linecap:round,stroke-linejoin:round,aria-hidden:true'.split(',').map((s) => s.split(':'));
 
@@ -37,6 +37,7 @@
     tr: { fm: 'Ustveri', toc: 'Icindekiler', fields: '{n} alan', wide: 'Tam genislik', center: 'Okuma genisligi' },
     vi: { fm: 'Thong tin dau trang', toc: 'Muc luc', fields: '{n} truong', wide: 'Toan chieu rong', center: 'Can giua' },
     'pt-BR': { fm: 'Metadados', toc: 'Sumario', fields: '{n} campos', wide: 'Largura total', center: 'Centralizado' },
+    ru: { fm: 'Метаданные', toc: 'Оглавление', fields: 'Полей: {n}', wide: 'На всю ширину', center: 'По центру' },
   });
 
   const ARTIFACT_POLISH_CSS = [
@@ -92,7 +93,8 @@
     if (!s || s === 'auto') s = String(win?.navigator?.language || 'en').toLowerCase().replace(/_/g, '-');
     if (s === 'yue' || s.startsWith('yue-')) return 'zh-CN';
     if (s.startsWith('zh')) return /tw|hk|mo|hant/.test(s) ? 'zh-TW' : 'zh-CN';
-    for (const loc of ['ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi']) if (s.startsWith(loc)) return loc;
+    for (const loc of ['ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'ru']) if (s.startsWith(loc)) return loc;
+    if (/^русск/.test(s)) return 'ru';
     return s.startsWith('pt') ? 'pt-BR' : 'en';
   }
 

@@ -189,41 +189,80 @@ function createCodexMockDom() {
   return { doc, win, localStorageMock, winListeners, docListeners };
 }
 
-test('mascot-bond-i18n supports 11 locales with 0 CJK in non-CJK locales, 0 yue, 0 forbidden terms, 0 HTML sinks & ASCII CSS', () => {
+test('mascot-bond-i18n supports 12 locales with 0 CJK in non-CJK locales, 0 yue, 0 forbidden terms, 0 HTML sinks & ASCII CSS', () => {
   const bondI18n = require('../src/runtime/mascot-bond-i18n.js');
-  const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-  const NON_CJK = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const CANONICAL_11 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
+  const NON_CJK = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   const FORBIDDEN_RE = /八方旅人|octopath/i;
+  const TRADEMARK_RE = /claude|gemini|gpt|deepseek/i;
+  const BOGUS_CMD_RE = /\/(?:donut|coffee|dance|flip)\b/i;
 
-  assert.deepEqual([...bondI18n.LOCALES], CANONICAL_9);
+  assert.deepEqual([...bondI18n.LOCALES], CANONICAL_11);
   assert.equal(bondI18n.normalizeLocale('yue'), 'zh-CN');
   assert.equal(bondI18n.normalizeLocale('zh-yue'), 'zh-CN');
   assert.equal(bondI18n.normalizeLocale('tr-TR'), 'tr');
   assert.equal(bondI18n.normalizeLocale('vi-VN'), 'vi');
   assert.equal(bondI18n.normalizeLocale('pt-BR'), 'pt-BR');
+  assert.equal(bondI18n.normalizeLocale('ru-RU'), 'ru');
   assert.equal(bondI18n.normalizeLocale('zh-HK'), 'zh-TW');
   assert.equal(bondI18n.normalizeLocale('auto'), 'en');
 
+  assert.deepEqual(bondI18n.TABLE.mascotSpeciesCrab, ['火蟹', '火蟹', 'Ember Crab', '炎ガニ', '화염 크랩', 'Cangrejo', 'Crabe ardent', 'Feuerkrabbe', 'Ateş Yengeci', 'Cua Lửa', 'Caranguejo', 'Краб']);
+  assert.deepEqual(bondI18n.TABLE.mascotSpeciesCat, ['暗影猫', '暗影貓', 'Shadow Cat', 'シャドウ猫', '그림자 캣', 'Gato sombra', "Chat d'ombre", 'Schattenkatze', 'Gölge Kedi', 'Mèo Bóng', 'Gato Sombra', 'Кот тени']);
+  assert.deepEqual(bondI18n.TABLE.mascotSpeciesDragon, ['星尘龙', '星塵龍', 'Stardust Dragon', '星屑ドラゴン', '별빛 드래곤', 'Dragón estelar', 'Dragon stellaire', 'Sternendrache', 'Yıldız Ejderi', 'Rồng Sao', 'Dragão Estelar', 'Дракон']);
+  assert.deepEqual(bondI18n.TABLE.mascotSpeciesWhale, ['深海鲸', '深海鯨', 'Abyssal Whale', '深海クジラ', '심해 고래', 'Ballena abisal', 'Baleine abyssale', 'Tiefseewal', 'Derin Balina', 'Cá Voi Sâu', 'Baleia Abissal', 'Кит']);
+
   const keys = Object.keys(bondI18n.TABLE);
+  assert.equal(keys.length, 57, 'mascot-bond-i18n.js TABLE must add 0 new keys (57 canonical keys)');
   assert.ok(keys.includes('mascotCodexBtn') && keys.includes('mc_chroma_cat_clue') && keys.includes('mascotCodexClose'));
   for (const k of keys) {
-    assert.equal(bondI18n.TABLE[k].length, 11, `TABLE.${k} must have 11 locale columns`);
+    assert.equal(bondI18n.TABLE[k].length, 12, `TABLE.${k} must have 12 locale columns`);
   }
 
-  for (const loc of CANONICAL_9) {
+  for (const loc of CANONICAL_11) {
     const dict = bondI18n.getStrings(loc);
     for (const k of keys) {
       assert.ok(typeof dict[k] === 'string' && dict[k].trim().length > 0, `Missing ${k} for ${loc}`);
       assert.equal(FORBIDDEN_RE.test(dict[k]), false, `Forbidden term in ${loc}.${k}`);
+      assert.equal(TRADEMARK_RE.test(dict[k]), false, `Trademark leak in ${loc}.${k}: ${dict[k]}`);
+      assert.equal(BOGUS_CMD_RE.test(dict[k]), false, `Removed slash cmd in ${loc}.${k}: ${dict[k]}`);
       if (NON_CJK.includes(loc)) {
         assert.equal(CJK_RE.test(dict[k]), false, `CJK leak in ${loc}.${k}: ${dict[k]}`);
       }
     }
   }
 
+  // Verify calibrated zh-CN & en hints
+  assert.ok(bondI18n.t('zh-CN', 'mc_pet_h').includes('0.4'));
+  assert.ok(bondI18n.t('zh-CN', 'mc_feed_donut_h').includes('右键'));
+  assert.ok(bondI18n.t('zh-CN', 'mc_feed_coffee_h').includes('Alt'));
+  assert.ok(bondI18n.t('zh-CN', 'mc_chroma_cat_h').includes('暗影猫') && bondI18n.t('zh-CN', 'mc_chroma_cat_h').includes('四连击'));
+  assert.ok(bondI18n.t('zh-CN', 'mc_slash_theater_h').includes('/plan') && bondI18n.t('zh-CN', 'mc_slash_theater_h').includes('/goal'));
+  assert.ok(bondI18n.t('zh-CN', 'mc_ripple_gaze_h').includes('未开启壁纸'));
+  assert.ok(bondI18n.t('zh-CN', 'mc_mini_crabs_h').includes('+迷你蟹群'));
+
+  const codexTheme = require('../src/runtime/mascot-codex-theme.js');
+  assert.equal(Object.keys(codexTheme.TRIGGER_TAGS).length, 18, 'TRIGGER_TAGS must cover all 18 catalog IDs');
+  for (const loc of CANONICAL_11) {
+    for (const k of Object.keys(codexTheme.UI_STRINGS)) {
+      const val = codexTheme.tTheme(loc, k);
+      assert.ok(val && val.length > 0);
+      assert.equal(TRADEMARK_RE.test(val), false);
+      if (NON_CJK.includes(loc)) assert.equal(CJK_RE.test(val), false, `CJK leak in UI_STRINGS.${k} (${loc}): ${val}`);
+    }
+    for (const id of Object.keys(codexTheme.TRIGGER_TAGS)) {
+      const tag = codexTheme.getTriggerTag(loc, id);
+      assert.ok(tag && tag.length > 0);
+      assert.equal(TRADEMARK_RE.test(tag), false);
+      assert.equal(BOGUS_CMD_RE.test(tag), false);
+      if (NON_CJK.includes(loc)) assert.equal(CJK_RE.test(tag), false, `CJK leak in TRIGGER_TAGS.${id} (${loc}): ${tag}`);
+    }
+  }
+
   for (const [rel, maxLines, maxBytes] of [
     ['src/runtime/mascot-bond-i18n.js', 400, 25600],
+    ['src/runtime/mascot-codex-theme.js', 800, 40960],
     ['src/runtime/mascot-codex-ui.js', 700, 38912],
   ]) {
     const buf = fs.readFileSync(path.join(ROOT, rel));
@@ -235,10 +274,15 @@ test('mascot-bond-i18n supports 11 locales with 0 CJK in non-CJK locales, 0 yue,
     assert.equal(/\.(?:innerHTML|outerHTML)\s*=|insertAdjacentHTML\s*\(/.test(txt), false, `${rel} must have 0 HTML sinks`);
     assert.equal(/:has\s*\(/.test(txt), false, `${rel} must have 0 :has(`);
     assert.equal(FORBIDDEN_RE.test(txt), false, `${rel} must have 0 forbidden terms`);
+    assert.equal(TRADEMARK_RE.test(txt), false, `${rel} must have 0 trademark names`);
   }
 
-  // Red-team check injected CODEX_CSS: 100% ASCII, 0 :has(, 0 --_* / <=4-char CSS vars
+  // Red-team check injected CODEX_CSS: 100% ASCII, 0 :has(, 0 * universal selector, 0 --_* / <=4-char CSS vars
   const codexUiMod = require('../src/runtime/mascot-codex-ui.js');
+  assert.deepEqual(
+    codexUiMod.PET_META.map((m) => m.fb),
+    ['Ember Crab', 'Shadow Cat', 'Stardust Dragon', 'Abyssal Whale']
+  );
   const { doc, win } = createCodexMockDom();
   const host = doc.createElement('div');
   doc.body.appendChild(host);
@@ -248,9 +292,13 @@ test('mascot-bond-i18n supports 11 locales with 0 CJK in non-CJK locales, 0 yue,
   const css = styleEl.textContent;
   assert.equal(/[^\x09\x0a\x20-\x7e]/.test(css), false, 'CODEX_CSS must be 100% ASCII');
   assert.equal(/:has\s*\(/.test(css), false, 'CODEX_CSS must have 0 :has(');
+  assert.equal(css.includes('*'), false, 'CODEX_CSS must have 0 * universal selector');
+  assert.ok(css.includes('min(660px,calc(100vw - 32px))') && css.includes('scrollbar-width:thin') && css.includes('@container'));
+  assert.ok(css.includes('font-variation-settings:normal'), 'CODEX_CSS must reset host font-variation-settings');
+  assert.ok(css.includes('.prism-codex-card') && css.includes('.prism-codex-pet-btn'), 'CODEX_CSS must host Dock specimen card styles');
   for (const m of css.matchAll(/(--[A-Za-z0-9_-]+)/g)) {
     assert.equal(m[1].startsWith('--_'), false, `Forbidden --_* var: ${m[1]}`);
-    assert.ok(m[1].length - 2 > 4, `Forbidden <=4-char CSS var: ${m[1]}`);
+    assert.ok(m[1].length - 2 >= 5, `Forbidden <5-char CSS var: ${m[1]}`);
   }
   p.dispose();
   assert.equal(doc.getElementById(codexUiMod.STYLE_ID), null);
@@ -296,11 +344,44 @@ test('mountCodexPanel: Lv.1-5 cards, pet filter, secret masking, live event sync
     assert.equal(p1.el.querySelector('[data-ag-codex-pet-lv="dragon"]').textContent, 'Lv.3');
     assert.equal(p1.el.querySelector('[data-ag-codex-pet-lv="whale"]').textContent, 'Lv.5');
 
-    // Secret chroma_cat masked before discovery
+    // Secret chroma_cat masked before discovery (no trigger <kbd> spoiler!)
     const chroma = p1.el.querySelector('[data-ag-codex-entry="chroma_cat"]');
     assert.equal(chroma.getAttribute('data-discovered'), '0');
     assert.ok(chroma.textContent.includes('???'));
-    assert.equal(chroma.textContent.includes('双击 Gemini 猫'), false);
+    assert.equal(chroma.textContent.includes('四连击'), false);
+    assert.equal(chroma.querySelector('[data-ag-codex-kbd="chroma_cat"]'), null, 'Masked secret must hide <kbd> trigger');
+
+    // Non-secret entries show <kbd> trigger keycaps and are strictly read-only on click
+    const pokeCard = p1.el.querySelector('[data-ag-codex-entry="poke"]');
+    assert.equal(pokeCard.querySelector('[data-ag-codex-kbd="poke"]')?.textContent, '左键单击');
+    const petCardEntry = p1.el.querySelector('[data-ag-codex-entry="pet"]');
+    assert.equal(petCardEntry.getAttribute('data-discovered'), '0');
+    assert.equal(petCardEntry.querySelector('[data-ag-codex-kbd="pet"]')?.textContent, '长按 0.4s');
+    petCardEntry.click();
+    assert.equal(petCardEntry.getAttribute('data-discovered'), '0', 'Clicking an entry card must NEVER unlock it');
+
+    // Per-pet unlocked count & species achievement pills
+    assert.equal(p1.el.querySelector('[data-ag-codex-pet-cnt="clawd"]').textContent, '1/17');
+    assert.equal(p1.el.querySelector('[data-ag-codex-pet-cnt="cat"]').textContent, '0/18');
+    const pokeSpClawd = pokeCard.querySelector('[data-ag-codex-entry-sp="clawd"]');
+    const pokeSpCat = pokeCard.querySelector('[data-ag-codex-entry-sp="cat"]');
+    assert.equal(pokeSpClawd.getAttribute('data-unlocked'), '1');
+    assert.equal(pokeSpCat.getAttribute('data-unlocked'), '0');
+    assert.ok(pokeSpClawd.getAttribute('title').includes('火蟹'));
+
+    // Swiss 3-segment status filter (all | todo | done)
+    p1.el.querySelector('[data-ag-codex-status="done"]').click();
+    assert.equal(p1.getStatusFilter(), 'done');
+    assert.equal(p1.el.querySelectorAll('[data-ag-codex-entry]').length, 1);
+    assert.equal(p1.el.querySelector('[data-ag-codex-summary-count="1"]').textContent, '1/18');
+
+    p1.el.querySelector('[data-ag-codex-status="todo"]').click();
+    assert.equal(p1.getStatusFilter(), 'todo');
+    assert.equal(p1.el.querySelectorAll('[data-ag-codex-entry]').length, 17);
+
+    p1.el.querySelector('[data-ag-codex-status="all"]').click();
+    assert.equal(p1.getStatusFilter(), 'all');
+    assert.equal(p1.el.querySelectorAll('[data-ag-codex-entry]').length, 18);
 
     // Pet filtering via click & programmatic API
     p1.el.querySelector('[data-ag-codex-pet="clawd"]').click();
@@ -330,6 +411,7 @@ test('mountCodexPanel: Lv.1-5 cards, pet filter, secret masking, live event sync
     const chromaAfter = p1.el.querySelector('[data-ag-codex-entry="chroma_cat"]');
     assert.equal(chromaAfter.getAttribute('data-discovered'), '1');
     assert.ok(chromaAfter.textContent.includes('七彩星虹猫'));
+    assert.equal(chromaAfter.querySelector('[data-ag-codex-kbd="chroma_cat"]')?.textContent, '叠塔四连击');
     assert.equal(p1.el.querySelector('[data-ag-codex-pet-lv="cat"]').textContent, 'Lv.2');
     assert.equal(p1.el.querySelector('[data-ag-codex-summary-count="1"]').textContent, '2/18');
 
@@ -343,6 +425,22 @@ test('mountCodexPanel: Lv.1-5 cards, pet filter, secret masking, live event sync
     assert.equal(c2.children.length, 0);
     assert.equal(winListeners.get(codexUiMod.EVENT_NAME)?.size, 0);
     assert.equal(doc.getElementById(codexUiMod.STYLE_ID), null, 'Style must be removed when ref count reaches 0');
+
+    // mountDockSummaryCard shares ref-counted CODEX_CSS with mountCodexPanel inside Shadow DOM
+    const shadowRoot = doc.createElement('div');
+    shadowRoot.host = doc.createElement('div');
+    const cardApi = codexUiMod.mountDockSummaryCard({ doc, win, styleRoot: shadowRoot });
+    assert.ok(cardApi && cardApi.el);
+    shadowRoot.appendChild(cardApi.el);
+    cardApi.syncBond();
+    cardApi.syncRoster('quad');
+    assert.ok(shadowRoot.querySelector(`#${codexUiMod.STYLE_ID}`), 'mountDockSummaryCard must inject CODEX_CSS into ShadowRoot');
+    const p3 = codexUiMod.mountCodexPanel({ doc, win, container: shadowRoot, styleRoot: shadowRoot, getLang: () => 'zh-CN' });
+    p3.dispose();
+    assert.ok(shadowRoot.querySelector(`#${codexUiMod.STYLE_ID}`), 'Disposing Codex panel must preserve CODEX_CSS while Dock specimen card is still mounted');
+    cardApi.dispose();
+    assert.equal(shadowRoot.querySelector(`#${codexUiMod.STYLE_ID}`), null, 'Disposing Dock specimen card must release CODEX_CSS when ref count reaches 0');
+    assert.equal(doc.getElementById(codexUiMod.STYLE_ID), null);
   } finally {
     if (prevBondI18n === undefined) delete globalThis.__agPrismMascotBondI18n;
     else globalThis.__agPrismMascotBondI18n = prevBondI18n;
@@ -389,6 +487,106 @@ test('openCodex supports openModal callback, inline container, and standalone ac
       assert.equal(doc.getElementById(codexUiMod.STYLE_ID), null);
       h.close(); // idempotent
       assert.equal(modalClosedCalls, 0);
+    }
+
+    // Mode 1b: P0 Shadow DOM late mount (Dock ctx.openModal mounts detached contentEl into .dock-modal-card inside ShadowRoot)
+    {
+      const { doc, win, winListeners } = createCodexMockDom();
+      const dockHost = doc.createElement('div');
+      dockHost.id = 'ag-prism-dock-host';
+      doc.body.appendChild(dockHost);
+      const shadowRoot = doc.createElement('div');
+      shadowRoot.host = dockHost;
+      let focusableBeforeAppend = false;
+      let modalCloseCount = 0;
+      let shellCardRef = null;
+
+      const h = codexUiMod.openCodex({
+        doc,
+        win,
+        selectedPet: 'dragon',
+        getLang: () => 'en',
+        openModal(cfg) {
+          focusableBeforeAppend = Boolean(cfg.content.querySelector('button'));
+          const card = doc.createElement('div');
+          card.className = 'dock-modal-card';
+          const h3 = doc.createElement('h3');
+          h3.className = 'dock-modal-title';
+          h3.textContent = cfg.title;
+          card.appendChild(h3);
+          card.appendChild(cfg.content);
+          shadowRoot.appendChild(card);
+          shellCardRef = card;
+          return {
+            close() {
+              modalCloseCount += 1;
+              cfg.onClose?.();
+            },
+          };
+        },
+      });
+
+      assert.equal(h.ok, true);
+      assert.equal(focusableBeforeAppend, true, 'mountCodexPanel must run synchronously before openModal for focus management');
+      assert.equal(h.panel.getSelectedPet(), 'dragon', 'selectedPet option must pre-filter codex modal');
+      assert.ok(shadowRoot.querySelector(`#${codexUiMod.STYLE_ID}`), 'CODEX_CSS must inject into late ShadowRoot after openModal mounts');
+      assert.equal(shellCardRef.getAttribute('data-ag-codex-shell'), '1');
+      assert.equal(shellCardRef.querySelectorAll('h3').length, 1, 'Must not duplicate <h3> inside .dock-modal-card');
+      const quickClose = shellCardRef.querySelector('[data-ag-codex-quick-close="1"]');
+      assert.ok(quickClose, 'Top-right quick-close button must mount on .dock-modal-card');
+
+      quickClose.click();
+      assert.equal(modalCloseCount, 1);
+      assert.equal(shellCardRef.getAttribute('data-ag-codex-shell'), null);
+      assert.equal(shellCardRef.querySelector('[data-ag-codex-quick-close="1"]'), null);
+      assert.equal(shadowRoot.querySelector(`#${codexUiMod.STYLE_ID}`), null);
+      assert.equal(doc.getElementById(codexUiMod.STYLE_ID), null);
+      assert.equal(winListeners.get(codexUiMod.EVENT_NAME)?.size, 0);
+    }
+
+    // Portrait painter: Mock DOM safe, __agPrismMascotArt delegation, and 4-species static pixel fallback (0 rAF, 0px clip)
+    {
+      const codexTheme = require('../src/runtime/mascot-codex-theme.js');
+      assert.equal(codexTheme.drawPetPortrait(null, {}, 'clawd', 1), false);
+      assert.equal(codexTheme.drawPetPortrait({}, {}, 'clawd', 1), false);
+
+      for (const kind of ['clawd', 'cat', 'dragon', 'whale']) {
+        for (const lv of [1, 5]) {
+          const rects = [];
+          const cv = {
+            width: 44,
+            height: 32,
+            getContext: () => ({
+              imageSmoothingEnabled: true,
+              fillStyle: '',
+              clearRect() {},
+              fillRect(x, y, w, h) { rects.push({ x, y, w, h }); },
+            }),
+          };
+          assert.equal(codexTheme.drawPetPortrait(cv, {}, kind, lv), true);
+          assert.ok(rects.length > 20, `${kind} Lv.${lv} fallback must draw pixel blocks`);
+          for (const r of rects) {
+            assert.ok(r.x >= 0 && r.x + r.w <= 44 && r.y >= 0 && r.y + r.h <= 32, `${kind} Lv.${lv} pixel clipped: ${JSON.stringify(r)}`);
+          }
+        }
+      }
+
+      let artCall = null;
+      const artWin = {
+        __agPrismMascotArt: {
+          drawMainActor(_ctx, kind, pose, tick, ox, oy, px, opts) {
+            artCall = { kind, pose, tick, ox, oy, px, opts };
+            return 4;
+          },
+        },
+      };
+      const cvArt = { width: 44, height: 32, getContext: () => ({ clearRect() {}, fillRect() {} }) };
+      assert.equal(codexTheme.drawPetPortrait(cvArt, artWin, 'dragon', 5), true);
+      assert.deepEqual(artCall, { kind: 'dragon', pose: 'happy', tick: 1, ox: 3, oy: 4, px: 2, opts: { noShadow: true } });
+
+      assert.deepEqual(codexTheme.parseActiveRoster('off'), { clawd: false, cat: false, dragon: false, whale: false });
+      assert.deepEqual(codexTheme.parseActiveRoster('quad'), { clawd: true, cat: true, dragon: true, whale: true });
+      assert.deepEqual(codexTheme.parseActiveRoster('r:c1,w1+m'), { clawd: true, cat: false, dragon: false, whale: true });
     }
 
     // Mode 2: inline container mount

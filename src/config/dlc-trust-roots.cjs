@@ -11,6 +11,7 @@ const PERIODIC_3D_TRUSTED_FILES = Object.freeze({
     'c1447a21098557b04aa3d09c067863bb174399e2786b3cbbb9ce1431ca59aa65',
     '1d0caf8560d5f0e1853c3a40d7c4d5d10672ef060dad78d85242575517ac74bc',
     '7808923f710e2b674e065dbbb15e1c5774c489d47adc7d9803097d76effcc42a',
+    '02d6c45beee0ea77a92a550df8d753b0c10afc57c7afbf4d84d509b62c0d1ea7',
   ]),
   'keyboard-3d-gl.js': Object.freeze([
     '5e4c7d024256a85cf150746cc54ab72e9dbb3452fc44070b568a42ab1c4543f9',
@@ -20,6 +21,7 @@ const PERIODIC_3D_TRUSTED_FILES = Object.freeze({
     '5d1ae4ea3887bcfe1968a3f107782645ea9bc853052f07e7daecff763d30179b',
     '75d762f21393dd958cfdd9d29f86d5bdacdafb79c863c72def596360ccf9b9e7',
     'ef12ce1b901a555e5a3ed84c02a6783077de2f67c126a46b27ac5420aa38a346',
+    '25bcbcdde98a18cfab5138da9f823f778cb091f944831deacff4bbdcef1e4814',
   ]),
   'periodic-picker.js': Object.freeze([
     'c4d7b9908f5888c1b794f7d001184936caba4bcbec2091444824b10a9a96a9f3',
@@ -28,6 +30,8 @@ const PERIODIC_3D_TRUSTED_FILES = Object.freeze({
     'bbae829fbf18411aaf38fd41b7a482b246ac0db834b5d77fc58c9908f57e9516',
     '2a38dcafcd761108a628c14c199cd281896c0363361aca5bc920907cbc1699c6',
     '8915c290f9a28ff0bcae69f30d848e799c3cff0a09de9144c81bd4663f0f2e26',
+    'ded857aa70f3888323ddbdb5c64b06d8c87d5e0405b312ca0ca72ecc9087e999',
+    'cb4960eed7d02719fb7aaed481f58f0e5284cec5342f840ec92be4454939443f',
   ]),
 });
 

@@ -168,6 +168,7 @@
     tr: 'Önbellek|Verim|TTFT|Son Hız|Bağlam|Aktif Model|dolu|boş| alt|5h|Hf|5s Kota|Haftalık Kota|ort.|Yerel Gemini API Key etkin',
     vi: 'Cache|Thông lượng|TTFT|Tốc độ gần nhất|Khung ngữ cảnh|Mô hình chạy|đã dùng|trống| phụ|5h|Tuần|Quota 5h|Quota tuần|TB|Đang dùng Gemini API Key cục bộ',
     'pt-BR': 'Cache|Vazão|TTFT|Taxa recente|Janela de ctx|Modelo ativo|usado|livre| sub|5h|Sem|Cota 5h|Cota sem.|méd.|Usando API Key local do Gemini',
+    ru: 'Кэш|Скорость|TTFT|Последн.|Окно контекста|Модель|исп.|своб.| суб|5ч|Нед|Квота 5ч|Нед. квота|сред.|Используется локальный Gemini API Key',
   };
 
   const FB_I18N = Object.fromEntries(
@@ -216,36 +217,14 @@
     };
   };
 
-  const sOpt = (e, k, v) => (v ? sA(e, k, v) : rA(e, k));
-  const routeTip = (rm, sm, me, fb = '—') => ((rm || sm || me) ? `Selected: ${sm || fb} | Routed: ${rm || fb}${me ? ` (${me})` : ''}` : '');
-  const sT = (e, v) => { const s = String(v); if (e && e.textContent !== s) e.textContent = s; };
-  const wLvl = (e, r) => (r <= 0.15 ? sA(e, WARN_ATTR, '2') : r <= 0.35 ? sA(e, WARN_ATTR, '1') : rA(e, WARN_ATTR));
-  const fmtTok = (n) => (!isN(n) || n < 0 ? '—' : n >= 1e6 ? `${formatDecimal(n / 1e6).replace(/\.0$/, '')}M` : n >= 1e3 ? `${rd(n / 1e3)}K` : String(rd(n)));
-  const qRt = (r) => { const ms = typeof r === 'number' ? (r > 1e11 ? r : r * 1e3) : Date.parse(r || ''); return isN(ms) ? ms : NaN; };
-  const qEta = (r) => {
-    const d0 = qRt(r) - Date.now();
-    if (!isN(d0) || d0 <= 0) return '';
-    const s = mx(1, rd(d0 / 1e3)), d = (s / 86400) | 0, h = ((s % 86400) / 3600) | 0;
-    return d ? `${d}d${h}h` : h ? `${h}h${((s % 3600) / 60) | 0}m` : `${mx(1, (s / 60) | 0)}m`;
-  };
-  const qWin = (b) => {
-    if (!b || typeof b !== 'object' || b.available === false || b.disabled) return null;
-    const t = b.resetAt ?? b.resetTime, ms = qRt(t);
-    if (b.expired || (isN(ms) && ms <= Date.now())) return { r: 1, t };
-    const n = +(b.remaining ?? b.remainingFraction);
-    return isN(n) ? { r: mx(0, mn(1, n)), t } : null;
-  };
-  const readQuotaWindow = (group, winKey, legacyKey) => qWin(group?.windows?.[winKey] || group?.[legacyKey]);
-  const hasQWin = (g) => !!(readQuotaWindow(g, '5h', 'fiveHour') || readQuotaWindow(g, 'weekly', 'weekly'));
+  const sOpt = (e, k, v) => (v ? sA(e, k, v) : rA(e, k)), routeTip = (rm, sm, me, fb = '—') => (rm || sm || me ? `Selected: ${sm || fb} | Routed: ${rm || fb}${me ? ` (${me})` : ''}` : ''), sT = (e, v) => { const s = '' + v; e && e.textContent !== s && (e.textContent = s); }, wLvl = (e, r) => (r <= 0.15 ? sA(e, WARN_ATTR, '2') : r <= 0.35 ? sA(e, WARN_ATTR, '1') : rA(e, WARN_ATTR));
+  const fmtTok = (n) => (!isN(n) || n < 0 ? '—' : n >= 1e6 ? `${formatDecimal(n / 1e6).replace(/\.0$/, '')}M` : n >= 1e3 ? `${rd(n / 1e3)}K` : '' + rd(n)), qRt = (r) => { const ms = typeof r === 'number' ? (r > 1e11 ? r : r * 1e3) : Date.parse(r || ''); return isN(ms) ? ms : NaN; };
+  const qEta = (r) => { const d0 = qRt(r) - Date.now(); if (!isN(d0) || d0 <= 0) return ''; const s = mx(1, rd(d0 / 1e3)), d = (s / 86400) | 0, h = ((s % 86400) / 3600) | 0; return d ? `${d}d${h}h` : h ? `${h}h${((s % 3600) / 60) | 0}m` : `${mx(1, (s / 60) | 0)}m`; };
+  const qWin = (b) => { if (!b || typeof b !== 'object' || b.available === !1 || b.disabled) return null; const t = b.resetAt ?? b.resetTime, ms = qRt(t); if (b.expired || (isN(ms) && ms <= Date.now())) return { r: 1, t }; const n = +(b.remaining ?? b.remainingFraction); return isN(n) ? { r: mx(0, mn(1, n)), t } : null; };
+  const readQuotaWindow = (g, w, l) => qWin(g?.windows?.[w] || g?.[l]), hasQWin = (g) => !!(readQuotaWindow(g, '5h', 'fiveHour') || readQuotaWindow(g, 'weekly', 'weekly'));
   const Q_CL = /claude|anthropic|gpt|openai/i, Q_GM = /gemini|google|neon|carbon|hydrogen|argon|helium|orchestrator|wtu/i;
-  const qKind = (g) => {
-    const m = (s) => (Q_CL.test(s) ? 'claude' : Q_GM.test(s) ? 'gemini' : '');
-    return g && typeof g === 'object' ? m([g.id, g.groupId, g.name, g.label, g.displayName, g.windows?.['5h']?.id || g.fiveHour?.id, g.windows?.weekly?.id || g.weekly?.id].join(' ')) || (g.description && m(g.description)) || 'other' : 'other';
-  };
-  const chooseQuotaGroupFallback = (gs, m) => {
-    const list = Array.isArray(gs) ? gs.filter((g) => g && typeof g === 'object') : [], byK = (k) => list.find((g) => qKind(g) === k), ms = String(m || '').toLowerCase();
-    return list.length ? (/claude|anthropic|sonnet|opus|haiku|gpt|openai|\bo[134]\b/.test(ms) ? byK('claude') : /gemini|carbon|hydrogen|neon|argon|helium|orchestrator|pro|flash/.test(ms) ? byK('gemini') : 0) || list.find(hasQWin) || byK('gemini') || list[0] : null;
-  };
+  const qKind = (g) => { const m = (s) => (Q_CL.test(s) ? 'claude' : Q_GM.test(s) ? 'gemini' : ''); return g && typeof g === 'object' ? m([g.id, g.groupId, g.name, g.label, g.displayName, g.windows?.['5h']?.id || g.fiveHour?.id, g.windows?.weekly?.id || g.weekly?.id].join(' ')) || (g.description && m(g.description)) || 'other' : 'other'; };
+  const chooseQuotaGroupFallback = (gs, m) => { const ls = Array.isArray(gs) ? gs.filter((g) => g && typeof g === 'object') : [], bk = (k) => ls.find((g) => qKind(g) === k), ms = ('' + (m || '')).toLowerCase(); return ls.length ? (/claude|anthropic|sonnet|opus|haiku|gpt|openai|\bo[134]\b/.test(ms) ? bk('claude') : /gemini|carbon|hydrogen|neon|argon|helium|orchestrator|pro|flash/.test(ms) ? bk('gemini') : 0) || ls.find(hasQWin) || bk('gemini') || ls[0] : null; };
   const resolveQuotaGroup = (gs, m, w) => { if (!Array.isArray(gs) || !gs.length) return null; try { const hit = w?.__agCsUsageCore?.chooseQuotaGroup?.(gs, m); if (hit) return hit; } catch {} return chooseQuotaGroupFallback(gs, m); };
 
   const cfm = new WeakMap();
@@ -303,62 +282,37 @@
   };
 
   const paintFallbackDom = (it, sn, clr, opts) => {
-    const { win, str, mSet, qm, isLe, cardOpen } = opts, sr = it.sr, fbEl = it.host, sp = sn?.speed || {}, ctx = sp.context || {}, gE = (id) => sr.getElementById(id), tId = (id, v) => sT(gE(id), v), C2 = 'context-';
+    const { win, str, mSet, qm, isLe, cardOpen } = opts, sr = it.sr, fbEl = it.host, sp = sn?.speed || {}, ctx = sp.context || {}, gE = (id) => sr.getElementById(id), tId = (id, v) => sT(gE(id), v), C2 = 'context-', EM = '—';
     sOpt(fbEl, 'data-ag-prism-cid', !clr && !isLe && it.cid);
-    const mT = ctx.maxTokens > 0 ? ctx.maxTokens : null, uT = isN(ctx.usedTokens) ? ctx.usedTokens : null;
-    const uf = isN(ctx.usedFraction) ? mx(0, mn(1, ctx.usedFraction)) : uT !== null && mT ? mn(1, uT / mT) : null;
-    const uT0 = uT ?? (uf != null && mT ? rd(uf * mT) : null), pct = uf != null ? rd(uf * 100) : null;
-    const okS = (v) => (isS(v) && (v = v.trim()) && v !== '—' ? v : ''), isP = (v) => /^model_placeholder_/i.test(v), noP = (v) => (isP(v) ? '' : v), f = (k) => okS(ctx[k]) || okS(sp[k]);
-    const rm = f('routedModel'), sm = f('selectedModel'), me = f('modelEnum'), rmD = noP(rm), smD = noP(sm), mm = (ctx.routeMismatch === true || sp.routeMismatch === true) && !isP(rm);
-    const ca = sp.cache, qModel = noP(okS(ctx.model)) || noP(okS(sp.model)) || smD || rmD || '—', dModel = rmD || smD || qModel, subs = +(sp.taskUsage?.subagents || 0), rTip = routeTip(rm, sm, me, qModel);
-    const tot = sp.taskUsage?.total?.totalTokens ?? sp.tokens?.totalTokens ?? ca?.totalTokens ?? sp.totalTokens ?? 0;
-    const ch = [sp.avgCacheRate, ca?.hitRate, sp.cacheHitRate].find(isN) ?? null;
-    const lh = [sp.latestCacheRate, ca?.latestHitRate].find(isN) ?? null, hit = lh ?? ch;
-    const hS = lh !== null && ch !== null && Math.abs(lh - ch) >= 0.005, hB = ca?.latestBreak === true && hit !== null ? (hit < 0.45 ? '2' : '1') : '';
-    sOpt(fbEl, 'data-collection', sn?.collection?.state === 'processing' && 'processing');
-    applyFbLabels(sr, str);
-    const tps = isN(sp.tps) && sp.tps > 0 ? formatDecimal(sp.tps) : '', kt = tot > 0 ? tot : uT0, subagentLabel = subs > 0 ? str.agents(subs) : '';
-    const hitPctText = hit !== null ? `${formatDecimal(hit * 100)}%` : '', tf = isN(sp.ttftSeconds) ? `${formatDecimal(sp.ttftSeconds, 2)}s` : '', tfs = tf || '—';
-    const sb = gE('subagent-badge'), mEl = gE(C2 + 'model'), mmEl = gE(C2 + 'route-mm'), nE = gE(C2 + 'note'), fl = gE(C2 + 'fill'), isAk = sn?.isUsingLocalGeminiApiKey === true;
-    for (const [id, v] of [
-      ['rounds', sp.rounds > 0 ? sp.rounds + 'r' : '—'], ['tps', tps || '—'], ['cache-total', kt != null ? `${fmtTok(kt)} tok` : '—'],
-      ['cache-rate', hitPctText || '—'], [C2 + 'percent', pct != null ? pct + '%' : '—'], ['ttft', tfs], ['ttft-val', tfs],
-      ['latest-rate', isN(sp.latestTps) ? `${formatDecimal(sp.latestTps)} tok/s` : '—'], [C2 + 'summary', pct != null ? str.summary(pct, mx(0, 100 - pct)) : '—'],
-      [C2 + 'tokens', uT0 != null ? `${fmtTok(uT0)}${mT != null ? ' / ' + fmtTok(mT) : ''} tok` : '—'],
-    ]) tId(id, v);
-    sb && (sb.hidden = !subagentLabel, subagentLabel && sT(sb, subagentLabel));
-    sT(mEl, mm && rmD ? `${smD && smD !== rmD ? `${smD} \u2192 ` : ''}\u26a1 ${rmD}` : dModel);
-    sOpt(mEl, 'data-mismatch', mm && rmD && '1'); sOpt(mEl, 'title', rTip);
-    mmEl && (mmEl.hidden = !mm, sOpt(mmEl, 'title', mm && rTip));
-    it.xC && (sOpt(it.xC, 'data-route-mismatch', mm && '1'), sOpt(it.xC, 'title', mm && !cardOpen && rTip));
+    const mT = ctx.maxTokens > 0 ? ctx.maxTokens : null, uT = isN(ctx.usedTokens) ? ctx.usedTokens : null, uf = isN(ctx.usedFraction) ? mx(0, mn(1, ctx.usedFraction)) : uT !== null && mT ? mn(1, uT / mT) : null;
+    const uT0 = uT ?? (uf != null && mT ? rd(uf * mT) : null), pct = uf != null ? rd(uf * 100) : null, okS = (v) => (isS(v) && (v = v.trim()) && v !== EM ? v : ''), isP = (v) => /^model_placeholder_/i.test(v), noP = (v) => (isP(v) ? '' : v), f = (k) => okS(ctx[k]) || okS(sp[k]);
+    const rm = f('routedModel'), sm = f('selectedModel'), me = f('modelEnum'), rmD = noP(rm), smD = noP(sm), mm = (ctx.routeMismatch === !0 || sp.routeMismatch === !0) && !isP(rm);
+    const ca = sp.cache, qModel = noP(okS(ctx.model)) || noP(okS(sp.model)) || smD || rmD || EM, dModel = rmD || smD || qModel, subs = +(sp.taskUsage?.subagents || 0), rTip = routeTip(rm, sm, me, qModel);
+    const tot = sp.taskUsage?.total?.totalTokens ?? sp.tokens?.totalTokens ?? ca?.totalTokens ?? sp.totalTokens ?? 0, ch = [sp.avgCacheRate, ca?.hitRate, sp.cacheHitRate].find(isN) ?? null, lh = [sp.latestCacheRate, ca?.latestHitRate].find(isN) ?? null, hit = lh ?? ch;
+    const hS = lh !== null && ch !== null && Math.abs(lh - ch) >= 0.005, hB = ca?.latestBreak === !0 && hit !== null ? (hit < 0.45 ? '2' : '1') : '';
+    sOpt(fbEl, 'data-collection', sn?.collection?.state === 'processing' && 'processing'); applyFbLabels(sr, str);
+    const tps = isN(sp.tps) && sp.tps > 0 ? formatDecimal(sp.tps) : '', kt = tot > 0 ? tot : uT0, sL = subs > 0 ? str.agents(subs) : '', hT = hit !== null ? `${formatDecimal(hit * 100)}%` : '', tf = isN(sp.ttftSeconds) ? `${formatDecimal(sp.ttftSeconds, 2)}s` : '', tfs = tf || EM;
+    const sb = gE('subagent-badge'), mEl = gE(C2 + 'model'), mmEl = gE(C2 + 'route-mm'), nE = gE(C2 + 'note'), fl = gE(C2 + 'fill'), isAk = sn?.isUsingLocalGeminiApiKey === !0;
+    for (const [id, v] of [['rounds', sp.rounds > 0 ? sp.rounds + 'r' : EM], ['tps', tps || EM], ['cache-total', kt != null ? `${fmtTok(kt)} tok` : EM], ['cache-rate', hT || EM], [C2 + 'percent', pct != null ? pct + '%' : EM], ['ttft', tfs], ['ttft-val', tfs], ['latest-rate', isN(sp.latestTps) ? `${formatDecimal(sp.latestTps)} tok/s` : EM], [C2 + 'summary', pct != null ? str.summary(pct, mx(0, 100 - pct)) : EM], [C2 + 'tokens', uT0 != null ? `${fmtTok(uT0)}${mT != null ? ' / ' + fmtTok(mT) : ''} tok` : EM]]) tId(id, v);
+    sb && (sb.hidden = !sL, sL && sT(sb, sL));
+    sT(mEl, mm && rmD ? `${smD && smD !== rmD ? `${smD} \u2192 ` : ''}\u26a1 ${rmD}` : dModel); sOpt(mEl, 'data-mismatch', mm && rmD && '1'); sOpt(mEl, 'title', rTip);
+    mmEl && (mmEl.hidden = !mm, sOpt(mmEl, 'title', mm && rTip)); it.xC && (sOpt(it.xC, 'data-route-mismatch', mm && '1'), sOpt(it.xC, 'title', mm && !cardOpen && rTip));
     nE && (nE.hidden = !isAk, sT(nE, isAk ? str.apiKeyHint || 'Using local Gemini API Key' : ''), sOpt(nE, 'data-ag-ak', isAk && '1'));
-    fl?.style && (fl.style.width = (pct ?? 0) + '%');
-    gE(C2 + 'ring')?.style?.setProperty?.('--used-angle', rd((uf || 0) * 360) + 'deg');
-    gA(fbEl, 'data-pv-mode') || sOpt(fbEl, 'data-pv-crit', uf >= 0.85 && '1');
-    const qGs = Array.isArray(sn?.groups) && (sn.groups.length || (!clr && !isLe)) ? (it.lG = sn.groups) : it.lG;
-    const g = resolveQuotaGroup(qGs, qModel, win), gn = g?.name || g?.id || '';
-    const w5 = readQuotaWindow(g, '5h', 'fiveHour'), wW = readQuotaWindow(g, 'weekly', 'weekly');
-    const hasM = (k) => mSet?.has(k), exp = mSet && (!hasM('auto') || (hasM('five') && hasM('week')));
-    let s5 = !!w5 && (!exp || hasM('five')), sW = !!wW && (!exp || hasM('week'));
-    w5 && wW && !exp && (mSet || qm !== 'both') && (wW.r < w5.r ? (s5 = false) : (sW = false));
+    fl?.style && (fl.style.width = (pct ?? 0) + '%'); gE(C2 + 'ring')?.style?.setProperty?.('--used-angle', rd((uf || 0) * 360) + 'deg'); gA(fbEl, 'data-pv-mode') || sOpt(fbEl, 'data-pv-crit', uf >= 0.85 && '1');
+    const qGs = Array.isArray(sn?.groups) && (sn.groups.length || (!clr && !isLe)) ? (it.lG = sn.groups) : it.lG, g = resolveQuotaGroup(qGs, qModel, win), gn = g?.name || g?.id || '';
+    const w5 = readQuotaWindow(g, '5h', 'fiveHour'), wW = readQuotaWindow(g, 'weekly', 'weekly'), hasM = (k) => mSet?.has(k), exp = mSet && (!hasM('auto') || (hasM('five') && hasM('week')));
+    let s5 = !!w5 && (!exp || hasM('five')), sW = !!wW && (!exp || hasM('week')); w5 && wW && !exp && (mSet || qm !== 'both') && (wW.r < w5.r ? (s5 = !1) : (sW = !1));
     for (const [chip, id, qId, w0, lbl, vis] of [[it.fC, 'five-balance', C2 + 'five-quota', w5, str.fiveShort, s5], [it.wC, 'week-balance', C2 + 'week-quota', wW, str.weekShort, sW]]) {
       const qEl = gE(qId);
-      if (!w0) {
-        chip && (chip.hidden = true, rA(chip, WARN_ATTR), rA(chip, 'aria-label'), rA(chip, 'title'), tId(id, '—'));
-        qEl && (sT(qEl, '—'), rA(qEl, WARN_ATTR));
-        continue;
-      }
+      if (!w0) { chip && (chip.hidden = !0, rA(chip, WARN_ATTR), rA(chip, 'aria-label'), rA(chip, 'title'), tId(id, EM)); qEl && (sT(qEl, EM), rA(qEl, WARN_ATTR)); continue; }
       const p = rd(w0.r * 100), e = qEta(w0.t), lb = `${gn ? gn + ' · ' : ''}${lbl} ${p}%${e ? ` (${e})` : ''}`;
       chip && (chip.hidden = !vis, tId(id, p + '%'), wLvl(chip, w0.r), sA(chip, 'aria-label', lb), sOpt(chip, 'title', !it.nT && !cardOpen && lb));
       qEl && (sT(qEl, `${p}%${e ? ` · ${e}` : ''}`), wLvl(qEl, w0.r));
     }
     sA(fbEl, 'data-quota-mode', qm);
     const sR = tps ? `${tps} tok/s` : isN(sp.latestTps) && sp.latestTps > 0 ? `${formatDecimal(sp.latestTps)} tok/s` : '', sF = tf ? `TTFT ${tf}` : '';
-    tId(C2 + 'speed', [sR, sF].filter(Boolean).join(' · ') || '—');
-    const cH = hitPctText ? (hS ? `${hitPctText} (${str.cum} ${formatDecimal(ch * 100)}%)` : hitPctText) : '';
-    tId(C2 + CACHE_KEY, [cH, subagentLabel].filter(Boolean).join(' · ') || '—');
-    [it.cC, gE(C2 + CACHE_KEY)].forEach((el) => sOpt(el, WARN_ATTR, hB));
-    return { s5, sW };
+    tId(C2 + 'speed', [sR, sF].filter(Boolean).join(' · ') || EM); tId(C2 + CACHE_KEY, [hT ? (hS ? `${hT} (${str.cum} ${formatDecimal(ch * 100)}%)` : hT) : '', sL].filter(Boolean).join(' · ') || EM);
+    [it.cC, gE(C2 + CACHE_KEY)].forEach((el) => sOpt(el, WARN_ATTR, hB)); return { s5, sW };
   };
 
   const createStaticSkins = (doc, theme, accent) => {

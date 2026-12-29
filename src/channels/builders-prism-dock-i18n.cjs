@@ -8,7 +8,7 @@ const { serializeJsonForEval, getFileSig } = require('../utils/fs-safe.cjs');
 const { packDeflateBase91Expr } = require('../compiler/pack-deflate-b91.cjs');
 const { minifySingleSource } = require('../compiler/js-string-pool.cjs');
 
-const CANONICAL_DOCK_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+const CANONICAL_DOCK_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']);
 const DOCK_I18N_REL_FILES = Object.freeze([
   'vendor/prism-dock/dock-i18n-cjk.js',
   'vendor/prism-dock/dock-i18n-latin.js',
@@ -16,10 +16,44 @@ const DOCK_I18N_REL_FILES = Object.freeze([
   'vendor/prism-dock/dock-i18n-v2-latin.js',
   'vendor/prism-dock/dock-i18n-v2-vi.js',
   'vendor/prism-dock/dock-i18n-v2-pt-br.js',
+  'vendor/prism-dock/dock-i18n-v2-ru.js',
   'vendor/prism-dock/dock-i18n-v3-cjk.js',
   'vendor/prism-dock/dock-i18n-v3-latin.js',
 ]);
 const PACK_CACHE = new Map();
+
+// 仅出现在按需子包（we-props/wp-gallery/theme-gallery/mascot-stage/ai-profiles/wp-optics）且不命中首包动态前缀的词典键
+// 首包编译时剥离，按需子包注入时自动回填至 globalThis.__agPrismDockI18n.packs，确保零丢失且 dock-i18n-pack RPC 仍返回全量
+const AUX_DOCK_I18N_GROUPS = Object.freeze({
+  weProps: Object.freeze('wpSceneNeedDlc wpSceneDlcTitle wpSceneDlcDesc wpSceneDlcInstall wpSceneDlcWinOnly wpSceneModeLoop wpSceneWgcHint wpSceneNoProps wpSceneRenderBtn wpSceneRendering wpSceneRenderDone wpSceneRenderFail wpSceneCachedBadge wpScenePendingBadge wpSceneLiveRunning wpSceneLiveStarted wpSceneModeNowLive wpSceneModeNowBaked wpSceneSwitchToBaked wpSceneSwitchToLive wpSceneDlcHiddenHint wpSceneNoActive wpDepFfmpegTitle wpDepFfmpegDesc wpDepWeTitle wpDepWeDesc wpDepCopyCmdBtn wpDepCmdCopied wpDepRecheckBtn wpDepRechecking wpDepReadyBadge wpDepMissingBadge'.split(' ')),
+  wpGallery: Object.freeze('wpPickFile wpPathPlaceholder wpApplyPath wpSteamDetect wpSteamAuth wpSteamScan wpSteamEmpty wpTypeScene wpTypeVideo wpTypeImage wpManualPathToggle wpScanning wpDetecting wpAuthorizing wpFavAdd wpFavRemove wpEmptyFav wpEmptyRecent wpSceneNeedDlc wpSceneDlcTitle wpSceneDlcWinOnly wpSceneApplied wpSceneLiveStarted wpSearchPh wpFilterAll wpFilterBuiltin wpFilterLocal wpFilterSteam wpFilterScene wpFilterFav wpFilterEmpty wpFilterClear wpRecentRemoved wpRecentRestored wpSceneDlcHiddenHint wpDepFfmpegTitle wpDepFfmpegDesc wpDepWeTitle wpDepWeDesc wpDepCopyCmdBtn wpDepCmdCopied wpDepRecheckBtn wpDepRechecking wpDepReadyBadge wpDepMissingBadge'.split(' ')),
+  themeGallery: Object.freeze(['appGrpAtmosphere', 'appPaletteHostHint']),
+  mascotStage: Object.freeze(['masTavernOn', 'masTavernOff']),
+  aiProfiles: Object.freeze('aiValidateSave aiValidating aiFetchModels aiFetchingModels aiModelsLoaded aiModelsEmpty aiModelFilterPh aiShowKey aiHideKey aiCopyKey aiCopied aiDisableProfile aiEnableProfile aiDisabledBadge aiCopyNewKeyOnly aiAllowInsecureHttp aiAllowInsecureHttpErr'.split(' ')),
+  wpOptics: Object.freeze('wpMoodAuto wpMoodEditorial wpMoodFocus wpStageMelt wpStageIsland wpStageAperture wpFitCover wpFitContain wallpaper.opticsDirectorTitle wallpaper.opticsPlaybackTitle wpAdaptiveTint wpResetMediaPreset wpBottomAura wpLightVeilHint'.split(' ')),
+});
+const AUX_ONLY_KEY_SET = new Set(Object.values(AUX_DOCK_I18N_GROUPS).flat());
+
+function buildAuxDockI18nPatchSnippet(rootDir, groupName) {
+  const keys = AUX_DOCK_I18N_GROUPS[groupName];
+  if (!keys || !keys.length) return '';
+  const entries = DOCK_I18N_REL_FILES
+    .map((rel) => ({ rel, fullPath: path.join(rootDir, ...rel.split('/')) }))
+    .filter((e) => fs.existsSync(e.fullPath));
+  const packs = loadMergedDockI18nPacks(entries);
+  if (!packs) return '';
+  const patch = {};
+  for (const l of Object.keys(packs)) {
+    const p = packs[l];
+    if (!p || typeof p !== 'object') continue;
+    const sub = {};
+    for (const k of keys) if (typeof p[k] === 'string' && p[k]) sub[k] = p[k];
+    if (Object.keys(sub).length) patch[l] = sub;
+  }
+  if (!Object.keys(patch).length) return '';
+  const expr = packDeflateBase91Expr(serializeJsonForEval(patch), { lzThreshold: 5600, minSavingsBytes: 64 });
+  return `(()=>{try{const g=typeof globalThis!='undefined'?globalThis:window,P=g.__agPrismDockI18n?.packs;if(!P)return;const d=JSON.parse(${expr});for(const l of Object.keys(d))if(P[l])Object.assign(P[l],d[l])}catch{}})()`;
+}
 
 function normalizeExplicitDockLocale(raw) {
   if (typeof raw !== 'string') return '';
@@ -29,6 +63,7 @@ function normalizeExplicitDockLocale(raw) {
   if (s === 'yue' || s.startsWith('yue-') || s.startsWith('zh-yue') || s.includes('cantonese') || s === 'zh' || s === 'zh-cn' || s === 'zh-sg' || s === 'zh-hans' || s.startsWith('zh-hans-') || s.startsWith('zh-cn-')) return 'zh-CN';
   if (s === 'pt' || s === 'pt-br' || s.startsWith('pt-')) return 'pt-BR';
   if (s === 'vi' || s.startsWith('vi-')) return 'vi';
+  if (s === 'ru' || s.startsWith('ru-') || s === 'russian' || s === 'русский') return 'ru';
   if (s === 'tr' || s.startsWith('tr-') || s === 'turkish' || s === 'türkçe') return 'tr';
   for (const c of ['en', 'ja', 'ko', 'es', 'fr', 'de']) {
     if (s === c || s.startsWith(`${c}-`)) return c;
@@ -113,16 +148,17 @@ function packI18nTextExpr(text) {
 }
 
 // 在隔离沙箱中读取词典包并按目标语种切片提取可扁平化的纯文本或回退表达式
-function extractCompactI18nData(i18nEntries, targetLocale = 'en') {
+function extractCompactI18nData(i18nEntries, targetLocale = 'en', opts = null) {
   if (!i18nEntries.length) return { flat: '', fallback: '' };
   const keepList = resolveKeepLocales(targetLocale);
+  const stripAux = Boolean(opts && opts.stripAuxKeys);
   try {
     const packs = loadMergedDockI18nPacks(i18nEntries);
     const langs = packs && typeof packs === 'object' ? keepList.filter((l) => packs[l] && typeof packs[l] === 'object') : [];
     const fallbackLangs = langs.length > 0 ? langs : (packs && typeof packs === 'object' ? Object.keys(packs).slice(0, 1) : []);
     if (fallbackLangs.length > 0) {
       const keySet = new Set();
-      for (const l of fallbackLangs) for (const k of Object.keys(packs[l] || {})) keySet.add(k);
+      for (const l of fallbackLangs) for (const k of Object.keys(packs[l] || {})) if (!stripAux || !AUX_ONLY_KEY_SET.has(k)) keySet.add(k);
       const keys = [...keySet].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
       if (keys.length > 0) {
         const rows = {};
@@ -180,4 +216,6 @@ module.exports = {
   buildI18nUnpackCode,
   compileFallbackI18nPart,
   extractDockI18nDict,
+  AUX_DOCK_I18N_GROUPS,
+  buildAuxDockI18nPatchSnippet,
 };

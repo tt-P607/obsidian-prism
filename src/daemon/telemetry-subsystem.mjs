@@ -196,6 +196,9 @@ export class TelemetrySubsystem {
     this._backendSummariesAt = 0;
     this._scopedTrajCache?.clear?.();
     this._scopedTrajInFlight?.clear?.();
+    this._heavyTxEpoch = (this._heavyTxEpoch || 0) + 1;
+    this._heavyTxSigMap?.clear?.();
+    this._heavyTxInFlight?.clear?.();
     await this.waitPendingUsageFlush();
     this._usageDiskCache = null;
   }

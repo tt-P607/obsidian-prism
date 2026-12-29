@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -274,7 +275,7 @@ function createV238Env() {
     return el;
   }
 
-  const html = makeEl('html', { attrs: { 'data-ag-cs-theme': 'dark', 'data-ag-cs-lang': 'zh-CN', 'data-ag-cs-motion': 'ultra' } });
+  const html = makeEl('html', { attrs: { 'data-ag-cs-theme': 'dark', 'data-ag-cs-lang': 'en', 'data-ag-cs-motion': 'ultra' } });
   html.isConnected = true;
   const head = makeEl('head');
   const body = makeEl('body');
@@ -584,5 +585,185 @@ test('2.38.0 cascading model selector: domBus auto-mounts slider on <div data-ba
 
   ctl.destroy();
   unUi();
+  env.bus.dispose(env.doc, env.win);
+});
+
+test('effort-slider prevents re-entrant double mount when __agPrism.sync() calls effortSlider.sync() during initial mount', () => {
+  const env = createV238Env();
+  const neonMed = { label: 'Gemini 4 Neon (Medium)', value: 1533, modelId: 'gemini-4-neon-medium' };
+  const neonHigh = { label: 'Gemini 4 Neon (High)', value: 1532, modelId: 'gemini-4-neon-high' };
+  const orchOpt = { label: 'Orchestrator (Neon)', value: 1537, modelId: 'gemini-pro-orchestrator-neon' };
+  const effortIndex = new Map([['gemini-4-neon', new Map([['medium', neonMed], ['high', neonHigh]])]]);
+  const orchestratorPlannerIndex = new Map([['gemini-4-neon', new Map([['medium', neonMed], ['high', neonHigh]])]]);
+  const ctxVal = {
+    effortIndex,
+    modelOptions: [neonMed, neonHigh, orchOpt],
+    selectedModel: orchOpt,
+    orchestratorPlanners: [neonMed, neonHigh],
+    orchestratorPlannerIndex,
+    orchestratorDefaultPlanner: neonHigh,
+    orchestratorPick: { model: neonHigh, select() {} },
+    groups: [],
+  };
+
+  // Pre-open the model selector panel before mounting the controller (reproduces hot-inject / live reload while menu is open)
+  const portal = env.makeEl('div', { attrs: { id: ':rdup:', 'data-base-ui-portal': '' } });
+  const panel = env.makeEl('div', { attrs: { 'data-testid': 'model-selector-panel' } });
+  panel['__reactFiber$1'] = { memoizedProps: { value: ctxVal }, return: null };
+  const listWrap = env.makeEl('div');
+  const orchRow = env.makeEl('div', { attrs: { role: 'menuitem', 'data-testid': 'model-selector-orchestrator' }, text: 'Orchestrator Gemini 4 Neon High' });
+  listWrap.appendChild(orchRow);
+  panel.appendChild(listWrap);
+  portal.appendChild(panel);
+  env.body.appendChild(portal);
+
+  let installCalls = 0;
+  const origInstall = upstreamLib.installCodexEffortSlider;
+  env.win.AntigravityCodexEffortSlider = Object.assign({}, upstreamLib, {
+    installCodexEffortSlider(opts) {
+      installCalls += 1;
+      return origInstall.call(this, opts);
+    },
+  });
+
+  const ctl = sliderCoexist.createEffortSliderController({ window: env.win, document: env.doc });
+  let reentrantSyncs = 0;
+  env.win.__agPrism = {
+    sync() {
+      reentrantSyncs += 1;
+      if (reentrantSyncs <= 3) ctl.sync({ effortSliderModule: 'on', effortMemory: 'on' });
+    },
+  };
+
+  ctl.sync({ effortSliderModule: 'on', effortMemory: 'on' });
+  assert.equal(installCalls, 1, 'installCodexEffortSlider must only be called once despite synchronous __agPrism.sync() reentry');
+  assert.ok(reentrantSyncs >= 1, 'Test must actually trigger synchronous __agPrism.sync() during Orchestrator mount');
+  assert.equal(panel.querySelectorAll('.ces-ag-section').length, 1, 'Panel must contain strictly 1 .ces-ag-section on initial mount');
+
+  // Close & reopen panel -> still strictly 1 .ces-ag-section (no leaked observer)
+  env.body.removeChild(portal);
+  ctl.sync({ effortSliderModule: 'on', effortMemory: 'on' });
+  assert.equal(panel.querySelectorAll('.ces-ag-section').length, 0, 'Closing panel must remove .ces-ag-section');
+  env.body.appendChild(portal);
+  ctl.sync({ effortSliderModule: 'on', effortMemory: 'on' });
+  assert.equal(panel.querySelectorAll('.ces-ag-section').length, 1, 'Reopening panel must mount strictly 1 .ces-ag-section');
+
+  ctl.destroy();
+  assert.equal(panel.querySelectorAll('.ces-ag-section').length, 0, 'destroy() must remove prism-owned .ces-ag-section');
+  env.bus.dispose(env.doc, env.win);
+});
+
+test('effort-slider sweeps orphan .ces-ag-section on mount/rescan and preserves single section under nested _withMut', () => {
+  const env = createV238Env();
+  const neonMed = { label: 'Gemini 4 Neon (Medium)', value: 1533, modelId: 'gemini-4-neon-medium' };
+  const neonHigh = { label: 'Gemini 4 Neon (High)', value: 1532, modelId: 'gemini-4-neon-high' };
+  const effortIndex = new Map([['gemini-4-neon', new Map([['medium', neonMed], ['high', neonHigh]])]]);
+  const portal = env.makeEl('div', { attrs: { id: ':rorph:', 'data-base-ui-portal': '' } });
+  const panel = env.makeEl('div', { attrs: { 'data-testid': 'model-selector-panel' } });
+  panel['__reactFiber$1'] = {
+    memoizedProps: { value: { effortIndex, modelOptions: [neonMed, neonHigh], selectedModel: neonMed, groups: [] } },
+    return: null,
+  };
+  const listWrap = env.makeEl('div');
+  panel.appendChild(listWrap);
+
+  // Pre-seed an orphan .ces-ag-section before mounting
+  const orphanBefore = env.makeEl('div', { className: 'ces-ag-section', attrs: { 'data-ces-part': 'ag-section', 'data-orphan': '1' } });
+  panel.appendChild(orphanBefore);
+  portal.appendChild(panel);
+  env.body.appendChild(portal);
+
+  env.win.AntigravityCodexEffortSlider = upstreamLib;
+  const ctl = sliderCoexist.createEffortSliderController({ window: env.win, document: env.doc });
+  ctl.sync({ effortSliderModule: 'on', effortMemory: 'on' });
+
+  const afterMount = panel.querySelectorAll('.ces-ag-section');
+  assert.equal(afterMount.length, 1, 'Mount must sweep pre-existing orphan .ces-ag-section');
+  assert.equal(afterMount[0].getAttribute('data-orphan'), null, 'Remaining section must be the live mounted one');
+
+  // Inject a stray duplicate .ces-ag-section while mounted and rescan
+  const orphanDuring = env.makeEl('div', { className: 'ces-ag-section', attrs: { 'data-ces-part': 'ag-section', 'data-orphan': '2' } });
+  panel.appendChild(orphanDuring);
+  assert.equal(panel.querySelectorAll('.ces-ag-section').length, 2);
+  ctl.sync({ effortSliderModule: 'on', effortMemory: 'on' });
+
+  const afterRescan = panel.querySelectorAll('.ces-ag-section');
+  assert.equal(afterRescan.length, 1, 'Rescan reuse branch must remove stray duplicate .ces-ag-section');
+  assert.equal(afterRescan[0].getAttribute('data-orphan'), null);
+
+  ctl.destroy();
+  env.bus.dispose(env.doc, env.win);
+});
+
+test('I#571 same-class regression: upstream-client _syncAgDom fallback without _MS does not throw on Orchestrator trigger', () => {
+  const env = createV238Env();
+  const neonMed = { label: 'Gemini 4 Neon (Medium)', value: 1533, modelId: 'gemini-4-neon-medium' };
+  const neonHigh = { label: 'Gemini 4 Neon (High)', value: 1532, modelId: 'gemini-4-neon-high' };
+  const orchOpt = { label: 'Orchestrator', value: 2001, modelId: 'orchestrator' };
+  const effortIndex = new Map([['gemini-4-neon', new Map([['medium', neonMed], ['high', neonHigh]])]]);
+  const orchestratorPlannerIndex = new Map([['gemini-4-neon', new Map([['medium', neonMed], ['high', neonHigh]])]]);
+  const ctxVal = {
+    effortIndex,
+    modelOptions: [orchOpt, neonMed, neonHigh],
+    selectedModel: orchOpt,
+    orchestratorPlanners: [neonMed, neonHigh],
+    orchestratorPlannerIndex,
+    orchestratorDefaultPlanner: neonHigh,
+    orchestratorPick: { model: neonHigh, select() {} },
+    groups: [],
+  };
+
+  // Trigger button present so `trig` is truthy while `profile.isOrchestrator` is true
+  const trig = env.makeEl('button', { attrs: { 'data-testid': 'model-selector-trigger', 'aria-expanded': 'true' } });
+  const trigSpan = env.makeEl('span', { className: 'min-w-0', text: 'Orchestrator' });
+  trig.appendChild(trigSpan);
+  env.body.appendChild(trig);
+
+  const portal = env.makeEl('div', { attrs: { id: ':rorchfb:', 'data-base-ui-portal': '' } });
+  const panel = env.makeEl('div', { attrs: { 'data-testid': 'model-selector-panel' } });
+  panel['__reactFiber$1'] = { memoizedProps: { value: ctxVal }, return: null };
+  const orchRow = env.makeEl('div', { attrs: { role: 'menuitem', 'data-testid': 'model-selector-orchestrator' }, text: 'Orchestrator' });
+  panel.appendChild(orchRow);
+  portal.appendChild(panel);
+  env.body.appendChild(portal);
+
+  // Load upstream-client.js in an isolated VM context without require or __agPrismModelSync so _MS is undefined
+  const src = fs.readFileSync(path.join(ROOT, 'vendor', 'effort-slider', 'upstream-client.js'), 'utf8');
+  const sandbox = {
+    window: env.win,
+    document: env.doc,
+    console,
+    Map,
+    Set,
+    WeakMap,
+    WeakSet,
+    Object,
+    Array,
+    Number,
+    String,
+    Boolean,
+    Math,
+    Date,
+    RegExp,
+    JSON,
+    Promise,
+    Error,
+    TypeError,
+    setTimeout: env.win.setTimeout,
+    clearTimeout: env.win.clearTimeout,
+    queueMicrotask: (fn) => fn(),
+    __agCodexEffortSliderDisableAutoBoot: true,
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(src, sandbox, { filename: 'upstream-client-no-ms.js' });
+  const noMsLib = sandbox.AntigravityCodexEffortSlider;
+  assert.ok(noMsLib && typeof noMsLib.installCodexEffortSlider === 'function', 'Isolated upstream-client must export installCodexEffortSlider');
+
+  let inst = null;
+  assert.doesNotThrow(() => {
+    inst = noMsLib.installCodexEffortSlider({ document: env.doc, window: env.win, root: env.win });
+  }, '_syncAgDom fallback without _MS must not throw TypeError (os?.querySelector) when profile.isOrchestrator is true');
+  assert.ok(inst);
+  inst.destroy?.();
   env.bus.dispose(env.doc, env.win);
 });

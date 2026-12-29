@@ -12,7 +12,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : window, function () {
   'use strict';
 
-  const LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+  const LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']);
   const LOCALE_INDEX = Object.freeze(Object.fromEntries(LOCALES.map((loc, idx) => [loc, idx])));
 
   const TABLE = Object.freeze({
@@ -29,6 +29,7 @@
       'Genel Arayüz Yazı Tipi',
       'Font giao diện toàn cục',
       'Fonte Global da Interface',
+      'Шрифт интерфейса',
     ],
     setUiFontDesc: [
       '统一修改宿主全局界面字体（侧栏、弹窗、菜单与按钮），自动保护图标字体与代码块；正文为「宿主默认」时自动继承此字体。',
@@ -42,6 +43,7 @@
       'Simge yazı tiplerini ve kod bloklarını koruyarak tüm arayüz yazı tipini değiştirir. Sohbet metni varsayılan ayardayken bunu devralır.',
       'Áp dụng cho toàn giao diện (thanh bên, hộp thoại, menu, nút), bảo vệ icon và khối mã. Nội dung chat kế thừa khi để Mặc định.',
       'Aplica à interface inteira (barras, diálogos, menus), protegendo ícones e código monoespaçado. O chat herda no padrão do host.',
+      'Меняет общий шрифт интерфейса, защищая иконки и код. Чат наследует при «По умолчанию».',
     ],
     uiFontCustomPlaceholder: [
       '输入全局 UI 字体名，逗号分隔（如 Inter, MiSans, PingFang SC）',
@@ -55,6 +57,7 @@
       'Virgülle ayrılmış arayüz yazı tipleri (örn. Inter, Segoe UI)',
       'Tên font UI cách nhau dấu phẩy (vd. Inter, Segoe UI)',
       'Fontes da interface separadas por vírgula (ex.: Inter, Segoe UI)',
+      'Шрифты UI через запятую (напр. Inter, Segoe UI)',
     ],
     uiFontPresetDefault: [
       '宿主默认',
@@ -68,6 +71,7 @@
       'Ana Uygulama Varsayılanı',
       'Mặc định gốc',
       'Padrão do Host',
+      'По умолчанию',
     ],
     uiFontPresetSystemSans: [
       '系统无衬线',
@@ -81,6 +85,7 @@
       'Sistem Sans',
       'Sans hệ thống',
       'Sans do Sistema',
+      'Системный Sans',
     ],
     uiFontPresetNotoSans: [
       '思源黑体 (Noto Sans)',
@@ -94,8 +99,10 @@
       'Noto Sans',
       'Noto Sans',
       'Noto Sans',
+      'Noto Sans',
     ],
     uiFontPresetInter: [
+      'Inter',
       'Inter',
       'Inter',
       'Inter',
@@ -120,6 +127,7 @@
       'HarmonyOS Sans',
       'HarmonyOS Sans',
       'HarmonyOS Sans',
+      'HarmonyOS Sans',
     ],
     uiFontPresetCustom: [
       '自定义字体',
@@ -133,6 +141,7 @@
       'Özel Yazı Tipi',
       'Font tùy chỉnh',
       'Fonte Personalizada',
+      'Свой шрифт',
     ],
 
     // xterm Terminal Font
@@ -148,6 +157,7 @@
       'Terminal Yazı Tipi (xterm)',
       'Font Terminal (xterm)',
       'Fonte do Terminal (xterm)',
+      'Шрифт терминала (xterm)',
     ],
     setTerminalFontDesc: [
       '原生同步到内置 xterm.js 终端引擎，精准保持光标与字符列宽对齐（支持 Nerd Font 图标与自定义等宽字体栈）。',
@@ -161,6 +171,7 @@
       'İmleç ve karakter hücresi hizalamasını korumak için yerleşik xterm.js motoruyla yerel olarak eşzamanlanır (Nerd Fonts ve özel sabit genişlikli yığınlar desteklenir).',
       'Đồng bộ gốc với xterm.js để giữ thẳng hàng con trỏ & ô ký tự (hỗ trợ Nerd Fonts và font monospace riêng).',
       'Sincroniza nativamente com o xterm.js mantendo alinhamento do cursor e células (compatível com Nerd Fonts).',
+      'Синхронируется с xterm.js, сохраняя сетку символов и курсора (поддержка Nerd Fonts).',
     ],
     terminalFontCustomPlaceholder: [
       '输入终端等宽字体名，逗号分隔（如 JetBrainsMono Nerd Font Mono, Cascadia Code）',
@@ -174,6 +185,7 @@
       'Virgülle ayrılmış terminal sabit genişlikli yazı tipleri (örn. JetBrainsMono Nerd Font Mono)',
       'Font monospace terminal cách nhau dấu phẩy (vd. JetBrainsMono Nerd Font Mono)',
       'Fontes monoespaçadas do terminal separadas por vírgula (ex.: JetBrainsMono Nerd Font Mono)',
+      'Моноширинные шрифты через запятую (напр. JetBrainsMono Nerd Font Mono)',
     ],
     terminalFontPresetDefault: [
       '宿主默认',
@@ -187,6 +199,7 @@
       'Ana Uygulama Varsayılanı',
       'Mặc định gốc',
       'Padrão do Host',
+      'По умолчанию',
     ],
     terminalFontPresetNerdMono: [
       'Nerd Font 等宽',
@@ -200,8 +213,10 @@
       'Nerd Font Mono',
       'Nerd Font Mono',
       'Nerd Font Mono',
+      'Nerd Font Mono',
     ],
     terminalFontPresetJetBrains: [
+      'JetBrains Mono',
       'JetBrains Mono',
       'JetBrains Mono',
       'JetBrains Mono',
@@ -226,8 +241,10 @@
       'Cascadia Code',
       'Cascadia Code',
       'Cascadia Code',
+      'Cascadia Code',
     ],
     terminalFontPresetSfMono: [
+      'SF Mono',
       'SF Mono',
       'SF Mono',
       'SF Mono',
@@ -252,6 +269,7 @@
       'Özel Terminal Yazı Tipi',
       'Font Terminal riêng',
       'Fonte de Terminal Personalizada',
+      'Свой шрифт терминала',
     ],
 
     // Local custom.css
@@ -267,6 +285,7 @@
       'Özel CSS (custom.css)',
       'CSS tùy chỉnh (custom.css)',
       'CSS Personalizado (custom.css)',
+      'Свой CSS (custom.css)',
     ],
     setCustomCssDesc: [
       '加载插件目录中的本地 custom.css（最高优先级，保存文件后自动热重载，升级保留；上限 256 KB，自动拦截外部 @import）。',
@@ -280,6 +299,7 @@
       'Eklenti klasöründeki yerel custom.css dosyasını en yüksek öncelikle yükler. Dosyayı kaydettiğinizde değişiklikler otomatik olarak anında yenilenir (güncellemede korunur, <= 256 KB, @import engelli).',
       'Nạp custom.css cục bộ với độ ưu tiên cao nhất; lưu tệp tự nạp nóng (giữ khi cập nhật, <= 256 KB, chặn @import).',
       'Carrega o custom.css local com prioridade máxima; ao salvar recarrega automaticamente (preservado em atualizações, <= 256 KB, bloqueia @import).',
+      'Загружает custom.css с наивысшим приоритетом. Автообновление при сохранении (<= 256 KB, без @import).',
     ],
     customCssOpenBtn: [
       '打开',
@@ -293,6 +313,7 @@
       'Aç',
       'Mở',
       'Abrir',
+      'Открыть',
     ],
     customCssCreateTemplateBtn: [
       '创建模板',
@@ -306,6 +327,7 @@
       'Şablon Oluştur',
       'Tạo mẫu',
       'Criar Modelo',
+      'Создать шаблон',
     ],
     customCssReloadBtn: [
       '重新加载',
@@ -319,6 +341,7 @@
       'Yeniden Yükle',
       'Tải lại',
       'Recarregar',
+      'Обновить',
     ],
     customCssStatusActive: [
       '已生效 ({kb} KB)',
@@ -332,6 +355,7 @@
       'Etkin ({kb} KB)',
       'Đang bật ({kb} KB)',
       'Ativo ({kb} KB)',
+      'Активен ({kb} KB)',
     ],
     customCssStatusMissing: [
       '未检测到 custom.css（零开销待命）',
@@ -345,6 +369,7 @@
       'custom.css bulunamadı (0 yük)',
       'Chưa có custom.css (0 tải)',
       'Nenhum custom.css encontrado (0 sobrecarga)',
+      'custom.css не найден (0 нагрузки)',
     ],
     customCssStatusEmpty: [
       'custom.css 当前为空或仅含注释（保存后自动热重载）',
@@ -358,6 +383,7 @@
       'custom.css şu anda boş (kaydetmede otomatik yenilenir)',
       'custom.css đang trống (lưu tệp tự nạp nóng)',
       'custom.css está vazio (recarrega automaticamente ao salvar)',
+      'custom.css пуст (автообновление при сохранении)',
     ],
     customCssStatusDisabled: [
       '已关闭（本地文件保留不受影响）',
@@ -371,6 +397,7 @@
       'Devre dışı (yerel dosya korunur)',
       'Đã tắt (tệp cục bộ được giữ)',
       'Desativado (arquivo local preservado)',
+      'Отключён (локальный файл сохранён)',
     ],
     customCssStatusTooLarge: [
       '已拒绝：超过 256 KB 安全上限（已禁止打开，请在插件目录处理）',
@@ -384,6 +411,7 @@
       'Reddedildi: 256 KB sınırını aşıyor (güvenlik için açma engellendi)',
       'Bị từ chối: vượt giới hạn 256 KB (chặn mở vì an toàn)',
       'Rejeitado: excede limite de 256 KB (abertura bloqueada por segurança)',
+      'Отклонён: превышает лимит 256 KB (открытие заблокировано)',
     ],
     customCssStatusBlockedImports: [
       '已安全拦截 {n} 条 @import 规则',
@@ -397,6 +425,7 @@
       'Güvenlik için {n} @import kuralı engellendi',
       'Đã chặn {n} quy tắc @import vì an toàn',
       '{n} regra(s) @import bloqueada(s) por segurança',
+      'Заблокировано правил @import: {n}',
     ],
     customCssStatusError: [
       '读取 custom.css 失败（请检查文件权限）',
@@ -410,6 +439,7 @@
       'custom.css okunamadı (izinleri kontrol edin)',
       'Không đọc được custom.css (kiểm tra quyền)',
       'Falha ao ler custom.css (verifique as permissões)',
+      'Ошибка чтения custom.css (проверьте права)',
     ],
     customCssStatusSymlink: [
       '已拒绝：不允许符号链接或非普通文件（已禁止打开，请在插件目录检查）',
@@ -423,6 +453,7 @@
       'Reddedildi: sembolik bağlantılara izin verilmez (açma engellendi)',
       'Bị từ chối: không cho phép symlink (đã chặn mở)',
       'Rejeitado: links simbólicos não permitidos (abertura bloqueada)',
+      'Отклонён: симлинки запрещены (открытие заблокировано)',
     ],
     customCssOpenTooltip: [
       '用系统默认编辑器打开 custom.css（保存后自动热重载）',
@@ -436,6 +467,7 @@
       'custom.css dosyasını varsayılan düzenleyicide aç (kaydetmede otomatik yenilenir)',
       'Mở custom.css bằng trình sửa mặc định (lưu tệp tự nạp nóng)',
       'Abrir custom.css no editor padrão (recarrega automaticamente ao salvar)',
+      'Открыть custom.css в редакторе (автообновление при сохранении)',
     ],
     customCssTemplateRequested: [
       '已创建并正在打开 custom.css，保存后自动热重载',
@@ -449,6 +481,7 @@
       'custom.css oluşturuldu ve açılıyor; kaydetmede otomatik yenilenir',
       'Đã tạo và đang mở custom.css; lưu tệp tự nạp nóng',
       'Modelo criado e abrindo custom.css; recarrega automaticamente ao salvar',
+      'custom.css создан и открывается (автообновление при сохранении)',
     ],
     customCssFontOverrideTooltip: [
       '当前由 custom.css 覆写，删除对应变量即可恢复面板控制',
@@ -462,6 +495,7 @@
       'custom.css tarafından geçersiz kılındı — panel kontrolünü geri yüklemek için ilgili değişkeni kaldırın',
       'Đang bị custom.css ghi đè — xóa biến tương ứng để bảng điều khiển quản lý lại',
       'Substituído por custom.css — remova a variável correspondente para restaurar o controle do painel',
+      'Переопределено в custom.css — удалите переменную для возврата управления',
     ],
   });
 
@@ -505,6 +539,9 @@
     }
     if (raw === 'pt' || raw.startsWith('pt-') || raw === 'portuguese' || raw === 'português' || raw === 'portugues') {
       return 'pt-BR';
+    }
+    if (raw === 'ru' || raw.startsWith('ru-') || raw === 'russian' || raw === 'русский') {
+      return 'ru';
     }
     return 'en';
   }

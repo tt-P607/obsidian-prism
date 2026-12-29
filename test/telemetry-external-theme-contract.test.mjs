@@ -333,10 +333,16 @@ test('Contract 5: Home cold-start empty_quota_groups short-backoff self-heals to
     return origClearTimeout(t);
   };
 
+  const waitUntil = async (pred, timeoutMs = 1000) => {
+    const deadline = Date.now() + timeoutMs;
+    while (!pred() && Date.now() < deadline) {
+      await new Promise((r) => origSetTimeout(r, 5));
+    }
+  };
   const ctl = telemetryMod.createTelemetryController({ window: win, document: doc });
   try {
     ctl.sync({ telemetryModule: 'auto' });
-    await new Promise((r) => origSetTimeout(r, 20));
+    await waitUntil(() => callCount >= 1 && scheduled.length >= 1, 1000);
     assert.equal(callCount, 1, 'Home cold-start must fire an initial non-blocking quota fetch');
     assert.deepEqual(scheduled, [1500], 'Empty quota groups on Home must schedule 1.5s short backoff retry');
 
@@ -345,7 +351,7 @@ test('Contract 5: Home cold-start empty_quota_groups short-backoff self-heals to
     pendingTimers.clear();
     assert.equal(typeof retryFn, 'function');
     retryFn();
-    await new Promise((r) => origSetTimeout(r, 20));
+    await waitUntil(() => callCount >= 2 && (ctl.getLatestSnapshot()?.groups?.length || 0) >= 1, 1000);
 
     assert.equal(callCount, 2, 'Retry probe must re-fetch quota bypassing early empty cooldown');
     assert.equal(ctl.getLatestSnapshot()?.groups?.length, 1, 'Latest snapshot must hold recovered Gemini quota group');
@@ -367,7 +373,7 @@ test('Contract 5: Home cold-start empty_quota_groups short-backoff self-heals to
 test('Contract 6 (PR #517 / #516): pulse-vial-bridge emits .pv-qmark[data-pace-trend="fast|on_track|slow"] with style.left="<pct>%"', () => {
   const pvbSrc = fs.readFileSync(path.join(ROOT, 'pulse-vial-bridge.js'), 'utf8');
   assert.ok(pvbSrc.includes("qPc=(r,m0,w"), 'pulse-vial-bridge.js must include linear pace calculator qPc');
-  assert.ok(pvbSrc.includes("'fast':dl>=.05?'slow':'on_track'"), 'pulse-vial-bridge.js must normalize neutral paceTrend to on_track (never steady)');
+  assert.ok(pvbSrc.includes("'fast':dl>=th?'slow':'on_track'"), 'pulse-vial-bridge.js must normalize neutral paceTrend to on_track (never steady)');
   assert.equal(pvbSrc.includes("'steady'"), false, 'pulse-vial-bridge.js must not emit legacy steady paceTrend');
   assert.ok(pvbSrc.includes("c:j+'qmark',[D+'pace-trend']:pc.tr"), 'pulse-vial-bridge.js must render .pv-qmark[data-pace-trend]');
   assert.ok(pvbSrc.includes("mk[ST].left=f0(pc.ex*100)+'%'"), 'pulse-vial-bridge.js must position .pv-qmark with style.left="<pct>%"');
@@ -383,6 +389,67 @@ test('Contract 6 (PR #517 / #516): pulse-vial-bridge emits .pv-qmark[data-pace-t
   assert.equal(qPc(0.51, span5h * 0.5, '5h')?.tr, 'on_track');
   assert.equal(qPc(0.80, span5h * 0.5, '5h')?.tr, 'slow');
   assert.equal(qPc(1.0, span5h * 0.99, '5h'), null);
+});
+
+test('Contract 9 (Q7): pulse-vial-bridge uses subgrid alignment, consumes backend pace/expPct/paceTrend, keeps .pv-qval clean and puts ~ETA in row title', () => {
+  const pvbSrc = fs.readFileSync(path.join(ROOT, 'pulse-vial-bridge.js'), 'utf8');
+  assert.ok(pvbSrc.includes("pK.indexOf(o?.pace)"), 'rQ must consume backend pace field');
+  assert.ok(pvbSrc.includes("o?.expPct"), 'rQ must consume backend expPct field');
+  assert.ok(pvbSrc.includes("o?.etaMs"), 'rQ must consume backend etaMs field');
+  assert.ok(pvbSrc.includes("em<m0*.95?' ~'"), 'rQ must compute compact ~ETA when depleting before reset');
+  assert.ok(pvbSrc.includes('grid-template-columns:subgrid!important'), 'QP_CSS must align .pv-qbar tracks via subgrid');
+  const pvbMod = require(path.join(ROOT, 'pulse-vial-bridge.js'));
+  const { doc, win, body, mkNode } = createMiniDom('/c/99999999-9999-4999-8999-999999999999');
+  const origCE = doc.createElement;
+  doc.createElement = (tag) => {
+    const el = origCE(tag);
+    const origSA = el.setAttribute;
+    el.setAttribute = (k, v) => { if (k === 'class') el.className = String(v); return origSA(k, v); };
+    return el;
+  };
+  const conv = mkNode('div'); conv.setAttribute('data-testid', 'conversation-view');
+  const footer = mkNode('div'); footer.className = 'agy-composer-footer';
+  conv.appendChild(footer); body.appendChild(conv);
+  const ctl = telemetryMod.createTelemetryController({ window: win, document: doc });
+  let bridge = null;
+  try {
+    ctl.sync({ telemetryModule: 'on', telemetrySpeedCard: true, telemetryQuotaMode: 'both' });
+    const sr = ctl.getPrimaryBar()?.shadowRoot;
+    const ctxCard = sr?.getElementById('context-card');
+    if (ctxCard) ctxCard.hidden = false;
+    bridge = pvbMod.mountPulseVialBridge({ win, doc, autoPoll: false });
+    const now = Date.now();
+    const resetAt = new Date(now + 4 * 3600 * 1000).toISOString();
+    win.__agPulseExternalBridge?.({
+      event: 'render',
+      host: ctl.getPrimaryBar(),
+      conversationId: '99999999-9999-4999-8999-999999999999',
+      data: {
+        quotaContext: 'local:test',
+        groups: [{
+          id: 'gemini',
+          name: 'Gemini',
+          windows: {
+            '5h': { available: true, remaining: 0.45, resetAt, etaMs: 90 * 60 * 1000, expPct: 72.5, paceTrend: 'fast', pace: 'tight' },
+          },
+        }],
+        speed: { context: { usedFraction: 0.25, usedTokens: 12000, maxTokens: 512000, model: 'Gemini 4 Neon (High)' } },
+      },
+    });
+    const paceEl = sr?.querySelector('.pv-pace');
+    assert.equal(paceEl?.getAttribute('data-pace'), 'tight');
+    const qmark = sr?.querySelector('.pv-qmark');
+    assert.equal(qmark?.getAttribute('data-pace-trend'), 'fast');
+    assert.equal(qmark?.style?.left, '72.5%');
+    const qval = sr?.querySelector('.pv-qval');
+    assert.doesNotMatch(qval?.textContent || '', /~/, '.pv-qval surface text must never append ~ETA tail');
+    assert.match(qval?.textContent || '', /^45% · \d+h\d*m$/);
+    const qrow = sr?.querySelector('.pv-qrow');
+    assert.match(qrow?.getAttribute('title') || '', / · ~1h30m$/, 'row title tooltip must preserve compact ~ETA');
+  } finally {
+    bridge?.destroy?.();
+    ctl.destroy();
+  }
 });
 
 test('Contract 7 (#511) & Contract 8 (#512): hover leave bridge guard & :host data-pv-open + z-index:9999!important', async () => {

@@ -114,6 +114,16 @@ const TRANSLATOR_MESSAGES = Object.freeze({
     emptyReplyLength: 'O modelo atingiu o limite de saída sem retornar texto',
     emptyReply: 'O modelo não retornou conteúdo de resposta',
   },
+  ru: {
+    defaultProfileName: 'Основной OpenAI-совместимый канал',
+    profileFallbackName: 'Профиль {n}',
+    missingModel: 'Сначала выберите или введите ID модели (Model)',
+    missingApiKey: 'Сначала введите API-ключ (для локальных Ollama / LM Studio / vLLM не обязательно)',
+    testPrompt: 'Ответьте только "OK".',
+    invalidJson: 'Ответ не является корректным JSON',
+    emptyReplyLength: 'Модель достигла лимита вывода и не вернула текст',
+    emptyReply: 'Модель не вернула содержимое ответа',
+  },
 });
 
 const SIDEBAR_MESSAGES = Object.freeze({
@@ -391,6 +401,31 @@ const SIDEBAR_MESSAGES = Object.freeze({
     notValidDirectory: 'O caminho de destino não é um diretório válido',
     dirNotFoundOrInaccessible: 'O diretório de destino não existe ou está inacessível',
     openDirFailed: 'Não foi possível abrir o diretório: {detail}',
+  },
+  ru: {
+    folderNameType: 'Имя папки должно быть строкой',
+    folderNameEmpty: 'Имя папки не может быть пустым',
+    folderNameTooLong: 'Имя папки не может превышать {max} символов',
+    folderNameInvalidPath: 'Имя папки содержит недопустимые символы пути',
+    folderNameEdgeDot: 'Имя папки не может начинаться или заканчиваться точкой',
+    folderNameInvalidChars: 'Имя папки содержит неподдерживаемые спецсимволы',
+    folderNameReserved: 'Имя папки зарезервировано системой',
+    sandboxRootSymlink: 'Запрещено создавать песочницу внутри корня-симлинка',
+    sandboxRootInitFailed: 'Не удалось инициализировать корневую папку песочницы Spark',
+    targetPathOutOfBounds: 'Целевой путь выходит за допустимые пределы и заблокирован',
+    refuseSymlinkTarget: 'Операция над символической ссылкой отклонена',
+    targetRealPathOutOfBounds: 'Реальный путь цели вышел за корень песочницы и заблокирован',
+    sameNameFileExists: 'Файл с таким именем уже существует и не является каталогом',
+    createdDirOutOfBounds: 'Созданный каталог вышел за корень песочницы и был откачен',
+    createSandboxDirFailed: 'Не удалось создать каталог песочницы',
+    serviceDisposed: 'SidebarStudioService уже закрыт',
+    unknownAction: 'Неизвестное действие sidebar-studio: {action}',
+    pickWorkspaceTitle: 'Выбрать рабочую папку',
+    pickFolderFailed: 'Не удалось открыть диалог выбора папки: {detail}',
+    invalidDirPath: 'Некорректный путь к каталогу',
+    notValidDirectory: 'Указанный путь не является допустимым каталогом',
+    dirNotFoundOrInaccessible: 'Каталог не существует или недоступен',
+    openDirFailed: 'Не удалось открыть каталог: {detail}',
   },
 });
 

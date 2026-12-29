@@ -7,7 +7,9 @@
 
   const TOOLBAR_SEL = '[data-testid="cascade-system-message-toolbar"]';
   const TURN_SCOPE_SEL = '[data-testid="conversation-turn"], [data-turn-index], [data-ag-cf-turn="1"], [data-message-id]';
-  const PORTAL_ID = 'ag-prism-overlay-portal', SVG_NS = 'http://www.w3.org/2000/svg';
+  const PORTAL_ID = 'ag-prism-overlay-portal', SVG_NS = 'http://www.w3.org/2000/svg', CTX_OPEN = 'data-ag-cs-ctx-open', PILL_SUPP = 'data-ag-cs-pill-suppressed';
+  const PILL_SEL = '.agy-selection-pill,.selection-quote-popup,[data-testid="selection-quote-button"],[data-testid="selection-btw-button"]';
+  const PILL_SHELL_SEL = '.selection-quote-popup,.selection-popup,.agy-selection-pill';
   const NO_TR = 'translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:1,data-agi18n-ignore:true,data-ag-owned:1'.split(',').map((s) => s.split(':'));
   const FILE_EDIT_TOOL_RE = /(?:edit|write|create|replace|code_?action|patch|apply_diff|multi_replace|delete_file)/i;
   const ICONS = {
@@ -85,11 +87,27 @@
       return p;
     }
 
+    function syncCtxOpen(on, force) {
+      const de = doc?.documentElement;
+      if (!de) return;
+      try {
+        if (on) {
+          de.setAttribute?.(CTX_OPEN, '1');
+          for (const n of doc?.querySelectorAll?.(PILL_SEL) || []) (n.closest?.(PILL_SHELL_SEL) || n)?.setAttribute?.(PILL_SUPP, '1');
+          return;
+        }
+        if (!force && [...(doc?.querySelectorAll?.('.ag-cs-ctx-menu') || [])].some((m) => m.isConnected !== false && ga(m, 'data-closing') !== '1')) return;
+        de.removeAttribute?.(CTX_OPEN);
+        for (const n of doc?.querySelectorAll?.('[' + PILL_SUPP + ']') || []) n.removeAttribute?.(PILL_SUPP);
+      } catch {}
+    }
+
     function closeMenu() {
       while (mUns.length) try { mUns.pop()(); } catch {}
       try { aMenu?.remove?.(); } catch {}
       aMenu = null;
       if (aTrig) { try { sa(aTrig, 'aria-expanded', 'false'); } catch {} aTrig = null; }
+      syncCtxOpen(false);
     }
 
     function openUpwardMenu(toolbarEl, trig) {
@@ -121,7 +139,7 @@
       const mr = menu.getBoundingClientRect?.() || { width: 236, height: 168 }, vw = Number(win?.innerWidth) || 1280, vh = Number(win?.innerHeight) || 800;
       const mw = mr.width > 0 ? mr.width : 236, mh = mr.height > 0 ? mr.height : 168, topUp = ar.top - mh - 6;
       if (menu.style) { menu.style.left = Math.round(Math.max(8, Math.min(ar.left, vw - mw - 8))) + 'px'; menu.style.top = Math.round(topUp >= 8 ? topUp : Math.min(vh - mh - 8, (ar.bottom || ar.top + 26) + 6)) + 'px'; }
-      aMenu = menu; aTrig = trig; sa(trig, 'aria-expanded', 'true');
+      aMenu = menu; aTrig = trig; sa(trig, 'aria-expanded', 'true'); syncCtxOpen(true);
       try { win?.__agPrismRim?.mountNewBoxes?.(); } catch {}
       const onDown = (ev) => { const t = ev?.target; if (!t || (!aMenu?.contains?.(t) && !trig.contains?.(t))) closeMenu(); };
       const onKey = (ev) => { if (ev?.key === 'Escape') { stopEv(ev); closeMenu(); } };
@@ -230,7 +248,7 @@
     }
     function destroy() {
       if (dead) return;
-      dead = true; closeMenu(); pHid = pFull = false; dBars.clear();
+      dead = true; closeMenu(); syncCtxOpen(false); pHid = pFull = false; dBars.clear();
       if (visB) { try { doc?.removeEventListener?.('visibilitychange', onVis); } catch {} visB = false; }
       if (sT) { clearTimeout(sT); sT = 0; }
       if (sR) { try { win?.cancelAnimationFrame?.(sR); } catch {} sR = 0; }

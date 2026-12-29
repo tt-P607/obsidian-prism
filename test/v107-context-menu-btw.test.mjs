@@ -699,10 +699,10 @@ test('8. 8-language live sync (zh-CN, zh-TW, en, ja, ko, es, fr, de) + yue->zh-C
   const ctl = ctxMenuMod.createContextMenuController({ doc: env.doc, win: env.win, nav: env.nav, loc: env.loc, stepDelayMs: 0 });
 
   const expectations = [
-    ['zh-CN', 'zh-CN', '复制', '打开侧边会话'],
-    ['zh-TW', 'zh-TW', '複製', '開啟側邊會話'],
-    ['zh-HK', 'zh-TW', '複製', '開啟側邊會話'],
-    ['yue', 'zh-CN', '复制', '打开侧边会话'],
+    ['zh-CN', 'zh-CN', '复制', '打开侧边提问'],
+    ['zh-TW', 'zh-TW', '複製', '開啟側邊提問'],
+    ['zh-HK', 'zh-TW', '複製', '開啟側邊提問'],
+    ['yue', 'zh-CN', '复制', '打开侧边提问'],
     ['en', 'en', 'Copy', 'Open side chat'],
     ['ja', 'ja', 'コピー', 'サイド会話を開く'],
     ['ko', 'ko', '복사', '사이드 채팅 열기'],
@@ -1313,4 +1313,86 @@ test('17. Round 3: /btw pushes ?tab=side_question__draft + popstate, prioritizes
   assert.equal(appended.length, 0, 'M4 /btw must rely on native sideQuestion/enqueueDraftSideQuestionQuote pill without writing > markdown');
   assert.equal(env.getActiveFocus()?.getAttribute?.('data-lexical-editor'), 'true');
   ctl.destroy();
+});
+
+test('18. Touchscreen pointerdown dismiss & focus hygiene: blurs menu before removal and pairs allowReturnFocus on non-jump actions', () => {
+  const env = createMockEnv();
+  const box = env.makeEl('div', { attrs: { 'data-testid': 'agent-input-box' } });
+  const ed = env.makeEl('div', { attrs: { contenteditable: 'true' } });
+  box.appendChild(ed);
+  env.rootEl.appendChild(box);
+  const outside = env.makeEl('div');
+  env.rootEl.appendChild(outside);
+
+  let activeEl = ed;
+  Object.defineProperty(env.doc, 'activeElement', { configurable: true, get: () => activeEl });
+  let edFocusCount = 0;
+  ed.focus = () => { activeEl = ed; edFocusCount += 1; };
+
+  const returnFocusCalls = [];
+  const fakeStrictFocus = {
+    allowReturnFocus: (d, el, ms) => { returnFocusCalls.push([d, el, ms]); return true; },
+  };
+  const ctl = ctxMenuMod.createContextMenuController({
+    doc: env.doc, win: env.win, nav: env.nav, loc: env.loc, strictFocus: fakeStrictFocus,
+  });
+
+  try {
+    // 1) Touch pointerdown outside dismisses menu & blurs focused menu item before removal
+    const m1 = ctl.openAt(120, 120, { selectedText: 'hello' });
+    assert.equal(ctl.isOpen(), true);
+    const firstBtn = m1.querySelector('button');
+    let blurred1 = 0;
+    firstBtn.blur = () => { blurred1 += 1; activeEl = env.doc.body; };
+    activeEl = firstBtn;
+    env.doc.dispatchDocEvent('pointerdown', { target: outside, pointerType: 'touch' });
+    assert.equal(ctl.isOpen(), false, 'touch pointerdown outside must dismiss menu');
+    assert.equal(blurred1, 1, 'focused menu item must be explicitly blurred before removal');
+    assert.equal(returnFocusCalls.length, 1, 'outside close authorizes return without forcing focus');
+    assert.equal(edFocusCount, 0, 'outside tap must not steal focus back to editor');
+
+    // 2) Escape while menu item focused blurs menu item, calls allowReturnFocus, and restores editor focus
+    activeEl = ed;
+    returnFocusCalls.length = 0;
+    const m2 = ctl.openAt(120, 120, { selectedText: 'hello' });
+    const btn2 = m2.querySelector('button');
+    let blurred2 = 0;
+    btn2.blur = () => { blurred2 += 1; activeEl = env.doc.body; };
+    activeEl = btn2;
+    env.doc.dispatchDocEvent('keydown', { key: 'Escape', preventDefault() {}, stopPropagation() {} });
+    assert.equal(ctl.isOpen(), false);
+    assert.equal(blurred2, 1);
+    assert.equal(returnFocusCalls.length, 1);
+    assert.equal(edFocusCount, 1, 'Escape from focused menu must return focus to prior editable composer');
+
+    // 3) Non-jump action (copy) calls allowReturnFocus; jump action (openInSidebar) does NOT
+    activeEl = ed;
+    returnFocusCalls.length = 0;
+    const m3 = ctl.openAt(120, 120, {
+      spec: {
+        zone: 'conversation',
+        quickActions: [],
+        items: [
+          { id: 'copy', label: 'Copy', run: () => {} },
+          { id: 'openInSidebar', label: 'Open', run: () => {} },
+        ],
+      },
+    });
+    m3.querySelector('[data-ctx-action="copy"]').click();
+    assert.equal(returnFocusCalls.length, 1, 'non-jump copy action should pair allowReturnFocus');
+
+    activeEl = ed;
+    returnFocusCalls.length = 0;
+    const m4 = ctl.openAt(120, 120, {
+      spec: {
+        zone: 'conversation',
+        quickActions: [],
+        items: [{ id: 'openInSidebar', label: 'Open', run: () => {} }],
+      },
+    });
+    m4.querySelector('[data-ctx-action="openInSidebar"]').click();
+    assert.equal(returnFocusCalls.length, 0, 'jump/navigation action must NOT pair allowReturnFocus');
+  } finally {
+    ctl.destroy();
+  }
 });

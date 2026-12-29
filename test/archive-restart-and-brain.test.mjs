@@ -404,6 +404,7 @@ test('Exit auto-archive Win32 Watcher handoff + Watcher Claim ACK & WATCHER_HAND
     const pendingExit = arch.readPendingArchiveTask(archiveDir);
     assert.equal(pendingExit?.action, 'auto-exit-archive');
     arch.clearPendingArchiveTask(archiveDir);
+    arch.clearActiveArchiveTask(archiveDir);
 
     // 2) archive-and-restart Claim ACK succeeds when Watcher moves pending -> .archive-task-claimed-* (not mere unlink)
     const claimedRes = await daemon.executeRepoAction({
@@ -3269,5 +3270,311 @@ test('#453 a malformed or blocked probe cannot grant a cached clear interval', (
     });
     assert.equal(result.running, true);
     assert.equal(state.lastCheckedAt, 0);
+  }
+});
+
+test('Campaign C: exit auto-archive immediate wake, detached dispatch, watcher-oneshot, #534 antigravity-app, Win Junction, macOS LSP', async () => {
+  const tmpRoot = mkTmp('prism-campaign-c-');
+  try {
+    const convDir = path.join(tmpRoot, 'conversations');
+    const archiveDir = path.join(tmpRoot, 'conversations_archive');
+    fs.mkdirSync(convDir, { recursive: true });
+    fs.mkdirSync(archiveDir, { recursive: true });
+
+    // 1) SessionRegistry.onClose immediately wakes daemon tick instead of idling in 25s backoff
+    const { SessionRegistry } = await import('../src/daemon/session-registry.mjs');
+    let woke = 0;
+    const reg = new SessionRegistry({
+      isRunning: () => true,
+      isBusy: () => false,
+      markPendingTick: () => {},
+      triggerTick: () => { woke += 1; },
+      onDisposeEntryMetrics: () => {},
+      getCdp: () => ({ CHANNEL_REGISTRY: [] }),
+    });
+    const fakeSession = { onClose: null, closed: false, on() {}, send: async () => ({}), close() { this.closed = true; } };
+    const wsUrl = 'ws://127.0.0.1:9999/page/1';
+    reg.sessions.set(wsUrl, { session: fakeSession, _isoPauseTimers: new Set(), _healTimer: null });
+    reg._prevAttachedCount = 1;
+    // Wire exact same onClose logic by attaching a minimal session
+    const reg2 = new SessionRegistry({
+      isRunning: () => true,
+      isBusy: () => false,
+      markPendingTick: () => {},
+      triggerTick: () => { woke += 1; },
+      onDisposeEntryMetrics: () => {},
+      getCdp: () => ({
+        PLUGIN_VERSION: '1.1.3',
+        SETTING_BINDING: '__s',
+        LEGACY_SETTING_BINDING: '__ls',
+        CHANNEL_REGISTRY: [],
+      }),
+      isOmniEnabled: () => false,
+      isSidebarStudioEnabled: () => false,
+      isInlineDiffEnabled: () => false,
+      onApplyEntry: async () => ({ status: 'ok' }),
+      onTeardownEntry: async () => {},
+      log: () => {},
+      redact: (x) => String(x || ''),
+    });
+    const srcReg = fs.readFileSync(path.join(ROOT, 'src/daemon/session-registry.mjs'), 'utf8');
+    assert.ok(srcReg.includes('scheduleImmediateTick(this, 45)'), 'SessionRegistry must immediately wake tick when sessions drop to zero');
+    // Execute onClose via SessionRegistry internals by calling connect stub
+    const regProto = Object.getOwnPropertyNames(Object.getPrototypeOf(reg2));
+    assert.ok(regProto.includes('attachTarget'));
+    // Actually invoke attachTarget with a mocked CdpSession class
+    let capturedSession = null;
+    class MockCdpSession {
+      static async connect() {
+        capturedSession = new MockCdpSession();
+        return capturedSession;
+      }
+      constructor() { this.closed = false; this.onClose = null; }
+      on() {}
+      async send(m) { return m === 'Page.getFrameTree' ? { frameTree: { frame: { id: 'f1' } } } : {}; }
+      close() { this.closed = true; }
+    }
+    reg2._deps.getCdp = () => ({
+      PLUGIN_VERSION: '1.1.3',
+      SETTING_BINDING: '__s',
+      LEGACY_SETTING_BINDING: '__ls',
+      CHANNEL_REGISTRY: [],
+      CdpSession: MockCdpSession,
+    });
+    reg2._prevAttachedCount = 1;
+    await reg2.attachTarget({ id: 't1', webSocketDebuggerUrl: 'ws://127.0.0.1:9999/t1', url: 'http://127.0.0.1/', title: 'Main' });
+    capturedSession.onClose();
+    await new Promise((r) => setTimeout(r, 110));
+    assert.equal(reg2._disconnectedAllSessions, true);
+    assert.ok(woke >= 1, 'session.onClose dropping sessions to 0 must wake daemon tick within ~45ms');
+    reg2.clearAllTimers();
+
+    // 2) maybeRunAutoArchiveOnExit dispatches detached immediately (no 4000+1500ms sleep inside daemon)
+    const d = new PrismDaemon({ rootDir: ROOT, enableStorageGuardTimer: false, enableAutoUpdateTimer: false, silent: true });
+    let spawnedCall = null;
+    const t0 = Date.now();
+    const detRes = await d._maybeRunAutoArchiveOnExit({
+      forceSawHost: true,
+      autoArchiveOnExit: true,
+      convDir,
+      archiveDir,
+      platform: 'linux',
+      spawnHook: (args) => { spawnedCall = args; return { spawned: true, pid: 43210, method: 'detached-spawn' }; },
+    });
+    assert.ok(Date.now() - t0 < 500, 'maybeRunAutoArchiveOnExit must NOT sleep 4000+1500ms inside daemon');
+    assert.equal(detRes.ran, true);
+    assert.equal(detRes.detached, true);
+    assert.equal(spawnedCall.payload.action, 'auto-exit-archive');
+
+    // 3) Windows exit dispatch prefers deployed obsidian-prism-watcher.exe --once-archive when live watcher is absent
+    const fakeWatcherExe = path.join(tmpRoot, 'obsidian-prism-watcher.exe');
+    fs.writeFileSync(fakeWatcherExe, Buffer.from('MZ'));
+    const dWin = new PrismDaemon({ rootDir: ROOT, enableStorageGuardTimer: false, enableAutoUpdateTimer: false, silent: true });
+    let spawnedBin = null;
+    let spawnedArgs = null;
+    const winRes = await dWin._maybeRunAutoArchiveOnExit({
+      forceSawHost: true,
+      autoArchiveOnExit: true,
+      convDir,
+      archiveDir,
+      platform: 'win32',
+      watcherAlive: false,
+      watcherExePath: fakeWatcherExe,
+      watcherExeExists: true,
+      spawnFn: (bin, args) => { spawnedBin = bin; spawnedArgs = args; return { pid: 5555, on() {}, unref() {} }; },
+    });
+    assert.equal(winRes.ran, true);
+    assert.equal(winRes.method, 'watcher-oneshot-handoff');
+    assert.equal(spawnedBin, fakeWatcherExe);
+    assert.ok(spawnedArgs.includes('--once-archive'));
+    arch.clearPendingArchiveTask(archiveDir);
+    arch.clearActiveArchiveTask(archiveDir);
+
+    // 4) Failed dispatch persists error into .last-archive-result.json
+    const dFail = new PrismDaemon({ rootDir: ROOT, enableStorageGuardTimer: false, enableAutoUpdateTimer: false, silent: true });
+    const failRes = await dFail._maybeRunAutoArchiveOnExit({
+      forceSawHost: true,
+      autoArchiveOnExit: true,
+      convDir,
+      archiveDir,
+      platform: 'linux',
+      spawnHook: () => ({ spawned: false, code: 'SPAWN_FAILED', error: 'ENOENT node Bearer secret-token-123' }),
+    });
+    assert.equal(failRes.ran, false);
+    const savedErr = arch.readLastArchiveResult(archiveDir);
+    assert.equal(savedErr.ok, false);
+    assert.equal(savedErr.mode, 'auto-exit');
+    assert.equal(savedErr.code, 'SPAWN_FAILED');
+    assert.ok(!savedErr.error.includes('secret-token-123'), 'lastArchiveResult must redact secret tokens');
+
+    // 5) Issue #534: Linux antigravity-app recognized as Electron host binary (system node preferred, ELECTRON_RUN_AS_NODE fallback)
+    const { resolveArchiveNodeRuntime, parsePosixProcessList } = await import('../sidecars/daemon/archive-host-control.mjs').then(async (hc) => ({
+      resolveArchiveNodeRuntime: hc.resolveArchiveNodeRuntime,
+      parsePosixProcessList: (await import('../sidecars/daemon/archive-process-gate.mjs')).parsePosixProcessList,
+    }));
+    const withSysNode = resolveArchiveNodeRuntime('/opt/Antigravity/antigravity-app', {
+      platform: 'linux',
+      whichSync: () => '/usr/bin/node\n',
+      existsSync: (p) => path.resolve(p) === path.resolve('/usr/bin/node') || path.resolve(p) === path.resolve('/opt/Antigravity/antigravity-app'),
+    });
+    assert.deepEqual(withSysNode, { execPath: path.resolve('/usr/bin/node'), useElectronAsNode: false });
+    const noSysNode = resolveArchiveNodeRuntime('/opt/Antigravity/antigravity-app', {
+      platform: 'linux',
+      whichSync: () => { throw new Error('not found'); },
+      existsSync: (p) => path.resolve(p) === path.resolve('/opt/Antigravity/antigravity-app'),
+    });
+    assert.deepEqual(noSysNode, { execPath: path.resolve('/opt/Antigravity/antigravity-app'), useElectronAsNode: true });
+    assert.equal(
+      parsePosixProcessList('  321 /opt/Antigravity/antigravity-app --ozone-platform=wayland', { selfPid: 99999, selfPpid: 99998, platform: 'linux' }),
+      true,
+      'Linux antigravity-app host process must block archive while running'
+    );
+
+    // 6) Win Junction trusted slot & macOS Antigravity-scoped language_server check
+    const cdpCs = fs.readFileSync(path.join(ROOT, 'installer/common/CdpClient.cs'), 'utf8');
+    const progCs = fs.readFileSync(path.join(ROOT, 'installer/watcher/Program.cs'), 'utf8');
+    const swiftSrc = fs.readFileSync(path.join(ROOT, 'installer/macos/Watcher/main.swift'), 'utf8');
+    assert.ok(cdpCs.includes('"conversations_archive"'), 'CdpClient.cs trustedDirs must allow conversations_archive NTFS Junction');
+    assert.ok(cdpCs.includes('IsUnsafeDirectoryChain'), 'CdpClient.cs must expose IsUnsafeDirectoryChain');
+    assert.ok(progCs.includes('CdpHelper.IsUnsafeDirectoryChain('), 'Program.cs must validate archive dir via IsUnsafeDirectoryChain');
+    assert.ok(swiftSrc.includes('c.contains("language_server") && (c.contains("antigravity") || c.contains(".gemini/antigravity"))'), 'macOS Watcher must scope language_server detection to Antigravity');
+
+    // 7) tools/install-plugin.cjs syncStandaloneWatcherExe copies exe atomically
+    const installPluginMod = require(path.join(ROOT, 'tools/install-plugin.cjs'));
+    const fakeSrcDir = path.join(tmpRoot, 'fake-src');
+    const fakeSrcExeDir = path.join(fakeSrcDir, 'dist', 'unsigned');
+    fs.mkdirSync(fakeSrcExeDir, { recursive: true });
+    fs.writeFileSync(path.join(fakeSrcExeDir, 'obsidian-prism-watcher.exe'), Buffer.from('MZ'));
+    const watcherTmpDir = path.join(tmpRoot, 'watcher-sync');
+    const syncRes = installPluginMod.syncStandaloneWatcherExe({ sourceDir: fakeSrcDir, watcherDir: watcherTmpDir, platformOverride: 'win32' });
+    assert.equal(syncRes.synced, true);
+    assert.ok(fs.existsSync(path.join(watcherTmpDir, 'obsidian-prism-watcher.exe')));
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('Campaign C: cold-start NO_CATALOG_INDEX brain fallback, split-brain rollback with EBUSY retry, empty batch cleanup, CLI result persistence', async () => {
+  const tmpRoot = mkTmp('prism-campaign-c-fs-');
+  try {
+    const convDir = path.join(tmpRoot, 'conversations');
+    const brainDir = path.join(tmpRoot, 'brain');
+    const archiveDir = path.join(tmpRoot, 'conversations_archive');
+    fs.mkdirSync(convDir, { recursive: true });
+    fs.mkdirSync(brainDir, { recursive: true });
+    fs.mkdirSync(archiveDir, { recursive: true });
+
+    const subAgedId = '11111111-1111-4111-8111-111111111111';
+    const subFreshId = '22222222-2222-4222-8222-222222222222';
+    const mainChatId = '33333333-3333-4333-8333-333333333333';
+    const ambiguousId = '44444444-4444-4444-8444-444444444444';
+    const oldDate = new Date(Date.now() - 6 * 3600000);
+    const freshDate = new Date(Date.now() - 10 * 60000);
+
+    for (const [id, dt] of [[subAgedId, oldDate], [subFreshId, freshDate], [mainChatId, oldDate], [ambiguousId, oldDate]]) {
+      const dbPath = path.join(convDir, `${id}.db`);
+      fs.writeFileSync(dbPath, `db-${id}`);
+      fs.utimesSync(dbPath, dt, dt);
+    }
+
+    // Aged subagent: only .system_generated with swarm_worker marker
+    const agedLogDir = path.join(brainDir, subAgedId, '.system_generated', 'logs');
+    fs.mkdirSync(agedLogDir, { recursive: true });
+    const agedTx = path.join(agedLogDir, 'transcript.jsonl');
+    fs.writeFileSync(agedTx, '<swarm_worker>job</swarm_worker>\n');
+    for (const p of [agedTx, path.join(brainDir, subAgedId, '.system_generated'), path.join(brainDir, subAgedId)]) fs.utimesSync(p, oldDate, oldDate);
+
+    // Fresh subagent: marker exists but too recent
+    const freshLogDir = path.join(brainDir, subFreshId, '.system_generated', 'logs');
+    fs.mkdirSync(freshLogDir, { recursive: true });
+    fs.writeFileSync(path.join(freshLogDir, 'transcript.jsonl'), '<swarm_worker>fresh</swarm_worker>\n');
+
+    // Main chat: has user artifact task.md and <USER_REQUEST>
+    const mainLogDir = path.join(brainDir, mainChatId, '.system_generated', 'logs');
+    fs.mkdirSync(mainLogDir, { recursive: true });
+    fs.writeFileSync(path.join(brainDir, mainChatId, 'task.md'), '# User task');
+    fs.writeFileSync(path.join(mainLogDir, 'transcript.jsonl'), '<USER_REQUEST>hi</USER_REQUEST>\n');
+    for (const p of [path.join(brainDir, mainChatId, 'task.md'), path.join(mainLogDir, 'transcript.jsonl'), path.join(brainDir, mainChatId, '.system_generated'), path.join(brainDir, mainChatId)]) fs.utimesSync(p, oldDate, oldDate);
+
+    // Ambiguous dir: .system_generated exists but no subagent marker
+    const ambDir = path.join(brainDir, ambiguousId, '.system_generated');
+    fs.mkdirSync(ambDir, { recursive: true });
+    fs.utimesSync(ambDir, oldDate, oldDate);
+    fs.utimesSync(path.join(brainDir, ambiguousId), oldDate, oldDate);
+
+    // 1) Cold-start archive WITHOUT .last-catalog-index.json only archives subAgedId
+    const fbRes = arch.archiveConversations({ convDir, archiveDir, brainDir, subagentMaxAgeHours: 2, checkRunning: () => false });
+    assert.equal(fbRes.ok, true);
+    assert.equal(fbRes.catalogFallbackUsed, true);
+    assert.equal(fbRes.movedCount, 1);
+    assert.equal(fs.existsSync(path.join(convDir, `${subAgedId}.db`)), false);
+    assert.equal(fs.existsSync(path.join(convDir, `${subFreshId}.db`)), true);
+    assert.equal(fs.existsSync(path.join(convDir, `${mainChatId}.db`)), true);
+    assert.equal(fs.existsSync(path.join(convDir, `${ambiguousId}.db`)), true);
+
+    // 2) Restore empties the batch directory completely -> batch dir removed & listArchiveBatches empty
+    const restRes = arch.restoreArchiveBatch({ convDir, archiveDir, brainDir, batchName: 'latest', checkRunning: () => false });
+    assert.equal(restRes.ok, true);
+    assert.equal(restRes.restoredCount, 1);
+    assert.equal(restRes.batchCleaned, true);
+    assert.equal(arch.listArchiveBatches(archiveDir).length, 0);
+    assert.equal(fs.existsSync(fbRes.batchDir), false);
+
+    // 3) Split-brain rollback: if brain move fails, .db is rolled back immediately & empty batch cleaned up
+    const rbRes = arch.archiveConversations({
+      convDir,
+      archiveDir,
+      brainDir,
+      subagentMaxAgeHours: 2,
+      checkRunning: () => false,
+      retryOpts: { retries: 2, baseDelayMs: 1, sleepFn: () => {} },
+      moveBrainDirFn: () => {
+        const err = new Error('busy brain handle');
+        err.code = 'EBUSY';
+        throw err;
+      },
+    });
+    assert.equal(rbRes.ok, false);
+    assert.equal(rbRes.movedCount, 0);
+    assert.equal(rbRes.partialSplits.length, 0);
+    assert.equal(fs.existsSync(path.join(convDir, `${subAgedId}.db`)), true, '.db must roll back when brain move fails');
+    assert.equal(fs.existsSync(path.join(brainDir, subAgedId)), true);
+    assert.equal(arch.listArchiveBatches(archiveDir).length, 0, 'rolled-back empty batch must not linger');
+
+    // 4) EBUSY retry helper retries transient Windows handle locks and succeeds
+    const { runWithWinLockRetrySync } = await import('../sidecars/daemon/brain-archive.mjs');
+    let tries = 0;
+    const retryVal = runWithWinLockRetrySync(() => {
+      tries += 1;
+      if (tries < 3) { const e = new Error('locked'); e.code = 'EBUSY'; throw e; }
+      return 'ok';
+    }, { retries: 3, baseDelayMs: 1, sleepFn: () => {} });
+    assert.equal(retryVal, 'ok');
+    assert.equal(tries, 3);
+
+    // 5) listArchiveBatches filters out manifests marked status='restored' with restoredAt
+    const staleBatchDir = path.join(archiveDir, 'batch-2026-01-01T00-00-00-deadbeef');
+    fs.mkdirSync(staleBatchDir, { recursive: true });
+    fs.writeFileSync(path.join(staleBatchDir, 'manifest.json'), JSON.stringify({ schema: 1, status: 'restored', restoredAt: new Date().toISOString(), movedCount: 1, items: [] }));
+    assert.equal(arch.listArchiveBatches(archiveDir).length, 0);
+
+    // 6) executeCli --archive --auto-exit writes .last-archive-result.json even when movedCount === 0
+    const emptyConv = path.join(tmpRoot, 'empty-conv');
+    fs.mkdirSync(emptyConv, { recursive: true });
+    await arch.executeCli(['--archive', '--subagent-hours=2', '--auto-exit', '--json'], {
+      convDir: emptyConv,
+      archiveDir,
+      isRunning: () => false,
+      log: () => {},
+      error: () => {},
+      setExitCode: () => {},
+    });
+    const cliLast = arch.readLastArchiveResult(archiveDir);
+    assert.equal(cliLast.ok, false);
+    assert.equal(cliLast.mode, 'auto-exit');
+    assert.equal(cliLast.code, 'NO_CATALOG_INDEX');
+    assert.ok(cliLast.timestamp);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });

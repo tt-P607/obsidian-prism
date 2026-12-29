@@ -5,7 +5,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
-import { probeWindowsStorageBusySync, probeWindowsStorageBusyAsync, probeStorageBaselineDriftSync } from './archive-storage-probe.mjs';
+import { probeWindowsStorageBusySync, probeWindowsStorageBusyAsync, probeBaseStorageBaselineDriftSync, probeStorageBaselineDriftSync } from './archive-storage-probe.mjs';
 import {
   WIN_ANTIGRAVITY_EXE_RE,
   WIN_TASKLIST_NO_MATCH_RE,
@@ -24,7 +24,7 @@ export const WIN_AGY_ONLY_PROCESS_RE = /^agy\.exe$/i;
 export const POSIX_LS_RE = /(?:^|[/"'])language_server(?:[^\s/]*)?(?:\s|$)/i;
 export const POSIX_ANTIGRAVITY_APP_RE = /(?:^|[/"'])Antigravity(?:\s+Helper(?:\s+\([^)]+\))?)?\.app\/Contents\/MacOS\//i;
 export const POSIX_DESKTOP_MAIN_APP_RE = /(?:^|[/"'])Antigravity\.app\/Contents\/MacOS\/Antigravity["']?(?:\s|$)/i;
-export const POSIX_HOST_ARGV0_RE = /^(?:["']?)(?:\S*\/)?(?:antigravity(?:\.appimage)?|agy)(?:["']?)(?:\s|$)/i;
+export const POSIX_HOST_ARGV0_RE = /^(?:["']?)(?:\S*\/)?(?:antigravity(?:-app|\.appimage)?|agy)(?:["']?)(?:\s|$)/i;
 export const POSIX_ELECTRON_APP_RE = /(?:^|\/)antigravity\/resources\/app/i;
 export const POSIX_SELF_SCRIPT_RE = /(?:^|[\/\s"'])(?:conversation-archive\.mjs|archive-(?:subagents|old-main)\.(?:sh|command)|restore-(?:latest-archive|batch-[0-9T-]+(?:-[a-f0-9]{8})?)\.(?:sh|command))(?:["'\s]|$)/i;
 
@@ -618,27 +618,38 @@ export function evaluateWindowsFastLoopGuardSync(opts = {}) {
   const {
     convDir = '', lockfilePath = resolveWindowsAntigravityLockfilePath(),
     ignoreConvDirSelfMtime = true, ignoreFileNames = null, skipHubScan = false,
-    settleBaseline = null, lsCheckState = null, lsCheckIntervalMs = 0, nowFn = Date.now,
-    exec = execFileSync, killFn = process.kill, probeLockfileFn = probeWindowsLockfileReleasedSync,
+    settleBaseline = null, lsCheckState = null, lsCheckIntervalMs = 0,
+    driftCheckState = null, driftCheckIntervalMs = undefined, forceFullCheck = false, forceFullDriftCheck = false,
+    nowFn = Date.now, exec = execFileSync, killFn = process.kill, probeLockfileFn = probeWindowsLockfileReleasedSync,
     probeStorageBusyFn = null, tasklistCsv = null,
   } = opts;
+  const block = (imageName, pid, reason) => ({ running: true, blockers: [reason ? { imageName, pid, reason } : { imageName, pid }], ignoredAcp: [], ignoredSidecars: [] });
   try {
     const lockRes = probeLockfileFn(lockfilePath);
-    if (!lockRes?.released) {
-      return { running: true, blockers: [{ imageName: 'lockfile', pid: 0, reason: lockRes?.status || 'locked' }], ignoredAcp: [], ignoredSidecars: [] };
-    }
+    if (!lockRes?.released) return block('lockfile', 0, lockRes?.status || 'locked');
+    const forceFull = Boolean(forceFullCheck || forceFullDriftCheck);
     if (convDir && String(convDir).trim()) {
-      const probeOpts = { ignoreConvDirSelfMtime, ignoreFileNames, skipHubScan };
-      const storageRes = typeof probeStorageBusyFn === 'function'
-        ? probeStorageBusyFn(convDir, probeOpts)
-        : settleBaseline
-          ? probeStorageBaselineDriftSync(convDir, settleBaseline, { ignoreFileNames })
-          : probeWindowsStorageBusySync(convDir, { killFn, ...probeOpts });
-      if (storageRes?.busy) {
-        return { running: true, blockers: [{ imageName: 'storage', pid: 0, reason: storageRes?.reason || 'storage-busy' }], ignoredAcp: [], ignoredSidecars: [] };
+      if (typeof probeStorageBusyFn === 'function') {
+        const storageRes = probeStorageBusyFn(convDir, { ignoreConvDirSelfMtime, ignoreFileNames, skipHubScan });
+        if (storageRes?.busy) return block('storage', 0, storageRes?.reason || 'storage-busy');
+      } else if (settleBaseline) {
+        const baseRes = probeBaseStorageBaselineDriftSync(convDir, settleBaseline);
+        if (baseRes?.busy) return block('storage', 0, baseRes?.reason || 'storage-busy');
+        const driftMs = driftCheckIntervalMs !== undefined ? Number(driftCheckIntervalMs) : lsCheckIntervalMs;
+        const driftSt = driftCheckState && typeof driftCheckState === 'object' ? driftCheckState : (lsCheckState && typeof lsCheckState === 'object' ? lsCheckState : null);
+        const nowDrift = driftSt && driftMs > 0 ? nowFn() : 0;
+        if (driftSt && driftMs > 0 && driftSt.lastDriftCheckedAt && nowDrift < driftSt.lastDriftCheckedAt) driftSt.lastDriftCheckedAt = 0;
+        if (forceFull || !(driftSt && driftMs > 0 && driftSt.lastDriftCheckedAt && nowDrift - driftSt.lastDriftCheckedAt < driftMs)) {
+          const storageRes = probeStorageBaselineDriftSync(convDir, settleBaseline, { ignoreFileNames, skipBaseCheck: true });
+          if (storageRes?.busy) return block('storage', 0, storageRes?.reason || 'storage-busy');
+          if (driftSt && driftMs > 0) driftSt.lastDriftCheckedAt = nowFn();
+        }
+      } else {
+        const storageRes = probeWindowsStorageBusySync(convDir, { killFn, ignoreConvDirSelfMtime, ignoreFileNames, skipHubScan });
+        if (storageRes?.busy) return block('storage', 0, storageRes?.reason || 'storage-busy');
       }
     }
-    if (lsCheckState && typeof lsCheckState === 'object' && lsCheckIntervalMs > 0 && (tasklistCsv === null || tasklistCsv === undefined)) {
+    if (!forceFull && lsCheckState && typeof lsCheckState === 'object' && lsCheckIntervalMs > 0 && (tasklistCsv === null || tasklistCsv === undefined)) {
       const now = nowFn();
       if (lsCheckState.lastCheckedAt && now >= lsCheckState.lastCheckedAt && now - lsCheckState.lastCheckedAt < lsCheckIntervalMs) {
         return { running: false, blockers: [], ignoredAcp: [], ignoredSidecars: [] };
@@ -651,18 +662,13 @@ export function evaluateWindowsFastLoopGuardSync(opts = {}) {
     for (const rawLine of csvText.split(/\r?\n/)) {
       if (WIN_TASKLIST_NO_MATCH_RE.test(rawLine.trim())) continue;
       const fields = parseCsvFields(rawLine);
-      if (tasklistCsv == null && (!WIN_LS_ONLY_PROCESS_RE.test(fields[0]) || !/^[1-9]\d*$/.test(fields[1]))) {
-        return { running: true, blockers: [{ imageName: '<invalid-tasklist-csv>', pid: 0 }], ignoredAcp: [], ignoredSidecars: [] };
-      }
-      if (fields.length >= 2 && WIN_LS_ONLY_PROCESS_RE.test(fields[0])) {
-        return { running: true, blockers: [{ imageName: fields[0], pid: Number(fields[1]) || 0 }], ignoredAcp: [], ignoredSidecars: [] };
-      }
+      if (tasklistCsv == null && (!WIN_LS_ONLY_PROCESS_RE.test(fields[0]) || !/^[1-9]\d*$/.test(fields[1]))) return block('<invalid-tasklist-csv>', 0);
+      if (fields.length >= 2 && WIN_LS_ONLY_PROCESS_RE.test(fields[0])) return block(fields[0], Number(fields[1]) || 0);
     }
-    // Cache only a completed, clear probe. Slow queries and blockers must not consume the next interval.
     if (lsCheckState && lsCheckIntervalMs > 0 && tasklistCsv == null) lsCheckState.lastCheckedAt = nowFn();
     return { running: false, blockers: [], ignoredAcp: [], ignoredSidecars: [] };
   } catch (err) {
-    return { running: true, blockers: [{ imageName: `<probe-error:${formatProbeErrorCode(err)}>`, pid: 0 }], ignoredAcp: [], ignoredSidecars: [] };
+    return block(`<probe-error:${formatProbeErrorCode(err)}>`, 0);
   }
 }
 

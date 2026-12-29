@@ -32,7 +32,7 @@ function escapeXml(str) {
 function generateInfoPlist(version = cdp.PLUGIN_VERSION) {
   const safeShortVersion = escapeXml(version);
   const numericMatch = String(version).match(/^\d+(?:\.\d+){0,2}/);
-  const safeBundleVersion = escapeXml(numericMatch ? numericMatch[0] : '1.1.3.0');
+  const safeBundleVersion = escapeXml(numericMatch ? numericMatch[0] : '1.1.7.2');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -178,6 +178,7 @@ function buildMacosApp({
   const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-prism-macos-build-'));
 
   try {
+    const commonGeneratedSsot = path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'GeneratedSsot.g.swift');
     const commonMiniJson = path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'MiniJson.swift');
     const commonConfigMapValidators = path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'ConfigMapValidators.swift');
     const commonCdpClient = path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'CdpClient.swift');
@@ -185,6 +186,7 @@ function buildMacosApp({
     const commonRuntimeChannels = path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'RuntimeChannels.swift');
     const commonInstallManifest = path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'InstallManifest.swift');
     const watcherMain = path.join(ROOT_DIR, 'installer', 'macos', 'Watcher', 'main.swift');
+    const setupLauncher = path.join(ROOT_DIR, 'installer', 'macos', 'Setup', 'LosslessLauncher.swift');
     const setupMain = path.join(ROOT_DIR, 'installer', 'macos', 'Setup', 'main.swift');
 
     const watcherOut = path.join(stageDir, 'obsidian-prism-watcher');
@@ -192,7 +194,7 @@ function buildMacosApp({
       swiftc,
       lipo,
       sdkPath,
-      sources: [commonMiniJson, commonConfigMapValidators, commonCdpClient, commonLaunchGuard, commonRuntimeChannels, watcherMain],
+      sources: [commonGeneratedSsot, commonMiniJson, commonConfigMapValidators, commonCdpClient, commonLaunchGuard, commonRuntimeChannels, watcherMain],
       frameworks: ['AppKit'],
       outputPath: watcherOut,
       stageDir,
@@ -204,7 +206,7 @@ function buildMacosApp({
       swiftc,
       lipo,
       sdkPath,
-      sources: [commonMiniJson, commonConfigMapValidators, commonCdpClient, commonLaunchGuard, commonRuntimeChannels, commonInstallManifest, setupMain],
+      sources: [commonGeneratedSsot, commonMiniJson, commonConfigMapValidators, commonCdpClient, commonLaunchGuard, commonRuntimeChannels, commonInstallManifest, setupLauncher, setupMain],
       frameworks: ['Cocoa'],
       outputPath: setupOut,
       stageDir,

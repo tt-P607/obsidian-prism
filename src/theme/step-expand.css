@@ -1,0 +1,21 @@
+html[data-ag-cs-style] :is([data-testid="conversation-view"],[data-side-panel-body])
+:is([data-step-rows],[data-step-list],[data-testid="progress-updates-timeline"])
+div.group[role="button"][aria-expanded="true"]:not([aria-haspopup]) {
+  align-items: flex-start!important;
+  & > div:first-child { align-items: flex-start!important }
+  & > div.shrink-0 { min-height: 1.45em; align-items: center }
+
+  & > div:first-child > span.truncate:not(.animate-shimmer-text),
+  & .shimmer-text-content :is(.truncate,.whitespace-nowrap) {
+    white-space: normal!important;
+    overflow: visible!important;
+    text-overflow: clip!important;
+    overflow-wrap: anywhere!important;
+  }
+  & .shimmer-text-content { white-space: normal!important; overflow-wrap: anywhere!important }
+  & .shimmer-text-content .whitespace-nowrap { align-items: flex-start!important }
+  & .shimmer-text-content .whitespace-nowrap > span:first-child:not(:last-child):not(.truncate) { flex-shrink: 0 }
+  & .shimmer-text-content .whitespace-nowrap > .inline-flex { display: block!important; min-width: 0!important }
+
+  & + div .hidden-if-empty > div:only-child:empty { display: none!important }
+}

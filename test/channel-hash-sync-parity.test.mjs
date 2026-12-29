@@ -240,13 +240,13 @@ function makeHostVmSandbox(extra = {}) {
   return { doc, sandbox, ctx, cleanup };
 }
 
-test('1. All 31 CHANNEL_REGISTRY channels (+ periodicStub & mascotBondCore) extract exact codeHash without sha256 fallback and match runtime probe', () => {
-  assert.equal(cdp.CHANNEL_REGISTRY.length, 31, 'Expected all 31 registered channels');
+test('1. All 32 CHANNEL_REGISTRY channels (+ periodicStub & mascotBondCore) extract exact codeHash without sha256 fallback and match runtime probe', () => {
+  assert.equal(cdp.CHANNEL_REGISTRY.length, 32, 'Expected all 32 registered channels');
 
   const extractedById = new Map();
   const exprById = new Map();
   for (const ch of cdp.CHANNEL_REGISTRY) {
-    const chCfg = ch.id === 'mascot' || ch.id === 'mascotBond' || ch.id === 'homeStudio' ? { ...ALL_ENABLED_CFG, themeId: 'classic' } : ALL_ENABLED_CFG;
+    const chCfg = ch.id === 'mascot' || ch.id === 'mascotBond' || ch.id === 'homeStudio' || ch.id === 'holidaySnow' ? { ...ALL_ENABLED_CFG, themeId: 'classic' } : ALL_ENABLED_CFG;
     assert.equal(ch.shouldEnable(chCfg), true, `Channel ${ch.id} should be enabled under ALL_ENABLED_CFG`);
     let expr = String(ch._buildForReport(chCfg, { noDiskCache: true }) || '');
     if (ch.id === 'themePack' && !expr) {
@@ -381,7 +381,7 @@ test('2. Healthy window with all 6+ formerly mismatched channels reports 0 hashM
   daemon.injectExpr = '/* ch1 */';
 
   const orch = daemon.channelOrchestrator;
-  const targetIds = ['inlineDiff', 'hostPerf', 'codexFlow', 'sideStage', 'nativeSkin', 'convReorder', ...FORMERLY_MISMATCHED_IDS];
+  const targetIds = ['inlineDiff', 'hostPerf', 'codexFlow', 'sideStage', 'nativeSkin', 'convReorder', 'holidaySnow', ...FORMERLY_MISMATCHED_IDS];
   const probe = {
     ready: true,
     isHostDom: true,
@@ -408,6 +408,7 @@ test('2. Healthy window with all 6+ formerly mismatched channels reports 0 hashM
     hasVisualAccents: true,
     hasProjectPartitions: true,
     hasCustomAssets: true,
+    hasHolidaySnow: true,
   };
 
   const entryEvalCalls = [];

@@ -1,12 +1,12 @@
-// Obsidian Prism -- Ch28 Side Stage Fullscreen & Visual Annotation 11-Locale Dict (vendor/side-stage/side-stage-i18n.js)
-// Canonical 11 locales, 0 standalone yue, 0 CJK in all 8 non-CJK locales.
+// Obsidian Prism -- Ch28 Side Stage Fullscreen & Visual Annotation 12-Locale Dict (vendor/side-stage/side-stage-i18n.js)
+// Canonical 12 locales, 0 standalone yue, 0 CJK in all 9 non-CJK locales.
 (function (root) {
   'use strict';
   const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
   if (!G) return;
 
   const SUPPORTED_LOCALES = Object.freeze([
-    'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR',
+    'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru',
   ]);
 
   const DICT = Object.freeze({
@@ -241,6 +241,27 @@
       capCount: '{n} marcadas',
       noComposer: 'Campo de entrada principal nao encontrado',
     },
+    ru: {
+      mainChatFallback: 'Основной чат',
+      backToMain: 'К основному чату',
+      annotateBtn: 'Запросить правки',
+      miniPodToggle: 'Мини-чат',
+      exitFullscreen: 'Выйти из полноэкранного',
+      podPlaceholder: 'Быстрый вопрос или правка…',
+      podSend: 'Отправить',
+      podRunning: 'Агент работает',
+      podStop: 'Стоп',
+      podCollapse: 'Свернуть док',
+      podExpand: 'Развернуть мини-чат',
+      capHint: 'Выделите область',
+      capDone: 'Готово',
+      capCancel: 'Отмена',
+      capNotePlaceholder: 'Опишите нужную правку для этой области…',
+      capSave: 'В список',
+      capRegionLabel: 'Область экрана #{n}',
+      capCount: 'Отмечено: {n}',
+      noComposer: 'Основное поле ввода не найдено',
+    },
   });
 
   function normalizeLang(raw, win) {
@@ -256,6 +277,7 @@
     if (s.startsWith('tr')) return 'tr';
     if (s.startsWith('vi')) return 'vi';
     if (s.startsWith('pt')) return 'pt-BR';
+    if (s.startsWith('ru') || /^(?:russian|русский)$/.test(s)) return 'ru';
     return 'en';
   }
 

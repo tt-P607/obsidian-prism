@@ -233,6 +233,8 @@ test('un-enrolled static html[lang="en"] with i18nProvider.enabled=false does NO
     root: env.win,
     doc: env.doc,
     mode: 'auto',
+    nowFn: () => 100,
+    perfNowFn: () => 100,
     dict: { exact: { Settings: '设置' }, patterns: [] },
   });
   try {

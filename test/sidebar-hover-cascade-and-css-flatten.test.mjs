@@ -237,7 +237,7 @@ test('ui-runtime isolates sidebar hover mutations (0 sync/icon cascade), detects
 test('style.css excludes hover-card-popup from backdrop-filter and enforces Light Mode contrast & mascot clearance', () => {
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
   assert.ok(
-    css.includes('.agy-overlay:not([data-hover-card-popup]):not([data-testid="model-selector-panel"]),.surface-glass:not([data-hover-card-popup]),'),
+    css.includes('.agy-overlay:not([data-hover-card-popup]):not([data-testid="model-selector-panel"]),.surface-glass:not([data-hover-card-popup]):not([data-testid="model-selector-panel"]),'),
     'style.css must exclude [data-hover-card-popup] from backdrop-filter on both .agy-overlay and .surface-glass'
   );
   assert.match(css, /padding-bottom:76px\s*!important;?/, 'conversation viewport must reserve 76px bottom clearance for dual mascots');

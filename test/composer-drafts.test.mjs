@@ -77,7 +77,7 @@ test('1. Off-state is strictly three-zero and Ch25 registers in CHANNEL_REGISTRY
   const offCfg = { ...cdp.DEFAULT_CONFIG, composerDrafts: 'off' };
   assert.equal(cdp.shouldEnableComposerDrafts(offCfg), false);
   assert.equal(cdp.buildComposerDraftsChannel(offCfg), '');
-  assert.equal(cdp.CHANNEL_REGISTRY.length, 31);
+  assert.equal(cdp.CHANNEL_REGISTRY.length, 32);
   const offRow = cdp.getChannelBudgetReport(offCfg, { noDiskCache: true }).channels.find((c) => c.id === 'composerDrafts');
   assert.ok(offRow);
   assert.equal(offRow.enabled, false);

@@ -147,6 +147,12 @@ test('usageCore.quotaForecast & quotaPaceMeta compute linear expectedRemaining a
   assert.equal(normMeta.trend, 'on_track');
   assert.match(normMeta.full, /Exp 50%/);
   assert.match(normMeta.full, /On pace/);
+  // Weekly window uses +-10% tolerance aligned with QuotaPaceTracker & pulse-vial-bridge
+  const wkOnTrack = usageCore.quotaForecast({ remaining: 0.8197, resetAt: now + 146.3 * 3600000 }, 'weekly', now);
+  assert.equal(wkOnTrack.paceTrend, 'on_track');
+  assert.equal(wkOnTrack.status, 'ok');
+  assert.equal(usageCore.quotaForecast({ remaining: 0.75, resetAt: now + 146.3 * 3600000 }, 'weekly', now).paceTrend, 'fast');
+  assert.equal(usageCore.quotaForecast({ remaining: 0.98, resetAt: now + 146.3 * 3600000 }, 'weekly', now).paceTrend, 'slow');
 });
 
 test('Ch12 builders-studio preserves L8_T pace rows (i >= 9) & gates Home Studio on classic themeId', () => {
@@ -157,9 +163,13 @@ test('Ch12 builders-studio preserves L8_T pace rows (i >= 9) & gates Home Studio
 
   const ch12Expr = cdp.buildHomeStudioChannelExpression({ homeLayout: 'studio', themeId: 'classic' }, { noDiskCache: true });
   assert.ok(ch12Expr.length > 0, 'Ch12 expression must compile for classic themeId');
-  // Verify Ch12 compiled runtime actually retains quotaPaceMeta strings (not stripped at i === 9)
   const buildersSrc = fs.readFileSync(path.join(ROOT, 'src', 'channels', 'builders-studio.cjs'), 'utf8');
-  assert.ok(buildersSrc.includes('i >= 9 ? line :'), 'stripTelemetryOnlyUsageCoreForCh12 must keep L8_T rows i >= 9');
+  assert.ok(/i\s*>=\s*9\s*\?/.test(buildersSrc), 'stripTelemetryOnlyUsageCoreForCh12 must keep L8_T rows i >= 9');
+  // Verify Ch12 compiled output actually retains L8_T pace labels for active locale (even under LZ string packing)
+  const ch12ZhExpr = cdp.buildHomeStudioChannelExpression({ homeLayout: 'studio', themeId: 'classic', language: 'zh-CN' }, { noDiskCache: true });
+  assert.ok(ch12ZhExpr.includes('应余 {p}%') && ch12ZhExpr.includes('偏快') && ch12ZhExpr.includes('正常'), 'compiled Ch12 zh-CN bundle must retain L8_T pace rows (i >= 9)');
+  const ch12EnExpr = cdp.buildHomeStudioChannelExpression({ homeLayout: 'studio', themeId: 'classic', language: 'en' }, { noDiskCache: true });
+  assert.ok(ch12EnExpr.includes('Exp {p}%') && ch12EnExpr.includes('Fast') && ch12EnExpr.includes('Slow'), 'compiled Ch12 en bundle must retain L8_T pace rows (i >= 9)');
 });
 
 test('home-studio-expand.js renders .ag-cs-hs-mark[data-pace-trend] & light-polarity overflow:visible CSS', () => {
@@ -280,4 +290,8 @@ test('pulse-vial-bridge.js emits .pv-qmark[data-pace-trend] and strictly avoids 
   assert.equal(qPc(0.10, 9e6, '5h').tr, 'fast');
   assert.equal(qPc(0.50, 9e6, '5h').tr, 'on_track');
   assert.equal(qPc(0.85, 9e6, '5h').tr, 'slow');
+  // Weekly window uses +-10% tolerance matching QuotaPaceTracker
+  assert.equal(qPc(0.8197, 146.3 * 3600000, 'weekly').tr, 'on_track');
+  assert.equal(qPc(0.75, 146.3 * 3600000, 'weekly').tr, 'fast');
+  assert.equal(qPc(0.98, 146.3 * 3600000, 'weekly').tr, 'slow');
 });

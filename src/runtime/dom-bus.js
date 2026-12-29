@@ -30,7 +30,8 @@
   const CD_SKIP_TAG_RE = /^(?:CODE|PRE|TEXTAREA|INPUT|SCRIPT|STYLE)$/;
   const CD_SKIP_CLS_RE = /(?:^|\s)(?:monaco-editor|prose|markdown-body|rendered-markdown)(?:\s|$)/;
   const CD_CTL_TID_RE = /^(?:worked-for-collapsible|step-plan-chip|tool-group-collapsible|(?:thinking-collapsible|permissions-selector)-trigger|plan-command-fyi-alert|changed-files-card-header)$/;
-  const CD_SKIP_ATTRS = ['data-prism-i18n', 'data-ag-owned', 'data-ag-no-i18n', 'data-agi18n-ignore', 'data-markdown-root'];
+  const CD_SKIP_ATTRS = ['data-prism-i18n', 'data-ag-owned', 'data-ag-prism-theme-pack-owned', 'data-ag-no-i18n', 'data-agi18n-ignore', 'data-markdown-root'];
+  const RESIZE_ATTR = 'data-ag-cs-resizing', DRAG_SORT_ATTR = 'data-ag-cs-drag-sorting';
   const ED_CTL_RE = /^(?:BUTTON|STYLE|IFRAME|IMG)$/;
   const SCROLL_CLS_RE = /(?:^|\s)overflow-y-(?:auto|scroll)(?:\s|$)/;
   const isF = (v) => typeof v === 'function', isS = (v) => typeof v === 'string', isN = (v) => typeof v === 'number';
@@ -105,7 +106,9 @@
     const _wSc = mkWin(true), bumpSc = _wSc[0], clrSc = _wSc[1], _wB = mkWin(false), bumpB = _wB[0], clrMb = _wB[1], isMb = _wB[2];
     const beginRt = (ms) => { const d = isN(ms) && ms > 0 ? M.min(ms, 2000) : 240, nu = nowMs() + d; if (nu > trUntil) trUntil = nu; };
     const isRt = () => trUntil > nowMs();
-    const setDrag = (on) => { dragOn = !!on; dragTmr = clrT(dragTmr); if (dragOn) dragTmr = setTimeout(() => { dragTmr = 0; dragOn = false; }, 5000); };
+    const isDualOwned = (n) => Boolean(n && n.nodeType === 1 && (gA(n, 'data-ag-owned') === '1' || gA(n, 'data-ag-prism-theme-pack-owned') === '1'));
+    const syncDragAttrs = (on) => { const h = getHtml(); if (h) { setA(h, RESIZE_ATTR, on ? '1' : null); setA(h, DRAG_SORT_ATTR, on ? '1' : null); } };
+    const setDrag = (on) => { dragOn = !!on; dragTmr = clrT(dragTmr); syncDragAttrs(dragOn); if (dragOn) dragTmr = setTimeout(() => { dragTmr = 0; dragOn = false; syncDragAttrs(false); }, 5000); };
     const isDrag = () => dragOn;
     const isGuard = () => dragOn || trUntil > nowMs();
     const onScroll = () => bumpSc(200);
@@ -235,16 +238,19 @@
     function dispatchMo(muts, isRa, fromReplay = false) {
       if (!muts?.length || !subs.size) return;
       if (fromReplay) muts = dedupeReplayRecs(muts);
+      const nonOwned = muts.some((m) => m && isDualOwned(m.target)) ? muts.filter((m) => m && !isDualOwned(m.target)) : muts;
       let hm = 0, nCd = null, wCd = null, cdMemo = null, noEd = null, noEdNCd = null, noEdWCd = null, edMemo = null;
       for (const m of muts) { const t = m?.type; hm |= t === 'childList' ? 1 : t === 'attributes' ? 2 : t === 'characterData' ? 4 : 0; }
       const hi = isStr() || scBusy, caps = gCaps(), now = nowMs();
-      const fCd = (k) => muts.filter((m) => m && (m.type !== 'characterData' || (k && !isCdSkip(m, cdMemo || (cdMemo = new Map())))));
+      const fCd = (arr, k) => arr.filter((m) => m && (m.type !== 'characterData' || (k && !isCdSkip(m, cdMemo || (cdMemo = new Map())))));
       const fEd = (arr) => arr.filter((m) => m && !isEdMutSkip(m, edMemo || (edMemo = new Map())));
       for (const s of subs.values()) {
         if ((isRa !== undefined && s.ra !== isRa) || (hm && !(hm & s.wM))) continue;
-        let src = !(hm & 4) ? muts : s.wD ? (wCd || (wCd = fCd(1))) : (nCd || (nCd = fCd(0)));
+        const base = s.incOwn ? muts : nonOwned;
+        if (!base.length) continue;
+        let src = !(hm & 4) ? base : s.wD ? (s.incOwn ? fCd(base, 1) : (wCd || (wCd = fCd(base, 1)))) : (s.incOwn ? fCd(base, 0) : (nCd || (nCd = fCd(base, 0))));
         if (s.iE && (hm & 1) && src.length) {
-          src = !(hm & 4) ? (noEd || (noEd = fEd(src))) : s.wD ? (noEdWCd || (noEdWCd = fEd(src))) : (noEdNCd || (noEdNCd = fEd(src)));
+          src = s.incOwn ? fEd(src) : (!(hm & 4) ? (noEd || (noEd = fEd(src))) : s.wD ? (noEdWCd || (noEdWCd = fEd(src))) : (noEdNCd || (noEdNCd = fEd(src))));
         }
         if (!src.length) continue;
         let hit = null;
@@ -310,7 +316,7 @@
       const t = o.target || (!ra && o.observeBody && bd ? bd : null), wB = !!(o.observeBody || (t && t === bd)), f = isF(o.filter) ? o.filter : null;
       const p = o.priority === 'high' || o.priority === 'low' ? o.priority : 'normal';
       const iE = o.ignoreEditor !== undefined ? !!o.ignoreEditor : o.includeEditorChildList !== undefined ? !o.includeEditorChildList : p !== 'high';
-      const en = { id, h, p, f, th: isN(o.throttleMs) && o.throttleMs > 0 ? o.throttleMs : 0, o: mo, wC, wD, wA, wM, aS, rO, ra, wB, t, iE, pa: !f && !rO && !iE && wC && wD && wA && !aS, q: [], tm: 0, rf: 0, at: 0 };
+      const en = { id, h, p, f, th: isN(o.throttleMs) && o.throttleMs > 0 ? o.throttleMs : 0, o: mo, wC, wD, wA, wM, aS, rO, ra, wB, t, iE, incOwn: o.includeOwned === true, pa: !f && !rO && !iE && wC && wD && wA && !aS, q: [], tm: 0, rf: 0, at: 0 };
       subs.set(id, en);
       att(); reconcileMo();
       return () => { const c = subs.get(id); if (c !== en) return; clrSubSched(c); c.q.length = 0; subs.delete(id); reconcileMo(); };
@@ -643,7 +649,7 @@
       while (mcQ.length) T(mcQ.shift());
       if (mc) { T(() => { mc.port1.onmessage = null; mc.port1.close?.(); mc.port2.close?.(); }); mc = null; }
       const h = getHtml(dO);
-      if (h) { for (const a of [BUSY_ATTR, PERF_MODE_ATTR]) setA(h, a, null); T(() => { if (h.dataset) delete h.dataset.agCsPerfMode; }); }
+      if (h) { for (const a of [BUSY_ATTR, PERF_MODE_ATTR, RESIZE_ATTR, DRAG_SORT_ATTR]) setA(h, a, null); T(() => { if (h.dataset) delete h.dataset.agCsPerfMode; }); }
     }
 
     return {
@@ -652,7 +658,7 @@
       measure: (k, f) => enq(mQ, '__m_', k, f), mutate: (k, f) => enq(wQ, '__w_', k, f), flushNow: () => { cancelBRaf(); bTmr = clrT(bTmr); flushBatch(); },
       scheduleTask: schTask, cancelTask: cTask, cancelGroup: cGrp, reprioritizeTask: repriTask, yieldSlice: ySlice, runChunked: runChk,
       observeSize: obsSz, getSize: (el) => (el ? szCache.get(el) || null : null), readBoxSize: rdBox, observeVisibility: obsVis, observeViewportVisibility: obsVpVis, isSkipped: isSk, pruneOffUnsubs,
-      setStreaming: (a) => { stBusy = !!a; }, bumpBusy: bumpB, bumpScrollBusy: bumpSc, isBusy: isBsy, isPerfBusy: isBsy, isStreaming: isStr,
+      setStreaming: (a) => { stBusy = !!a; }, bumpBusy: bumpB, bumpScrollBusy: bumpSc, isBusy: isBsy, isPerfBusy: isBsy, isStreaming: isStr, isOwnedNode: isDualOwned,
       beginRouteTransition: beginRt, isRouteTransitioning: isRt, setDragResizing: setDrag, isDragResizing: isDrag, isTransitionGuarded: isGuard,
       detectLowEndHardware: isLowEnd, resolveEffectivePerformanceMode: resEffPm, resolveAutoBootPerfMode: resAutoPm, getAdaptiveDprCap: gDprCap,
       normalizePerformanceMode: normPm, applyPerformanceMode: applyPm, getPerfCaps: gCaps,

@@ -119,14 +119,18 @@
     return sanitizeFontFamilyInput(codeFontCustom, 'code');
   }
 
-  const VALID_UI_FONT_SIZES = new Set(['12px', '14px', '16px']);
+  const VALID_UI_FONT_SIZES = new Set(['12px', '14px', '16px', '18px']);
 
   function buildCustomFontsCss(cfg) {
     const conf = cfg && typeof cfg === 'object' ? cfg : {};
     const chatStack = resolveChatFontStack(conf.chatFont, conf.chatFontCustom);
     const codeStack = resolveCodeFontStack(conf.codeFont, conf.codeFontCustom);
     const uiSize = typeof conf.uiFontSize === 'string' && VALID_UI_FONT_SIZES.has(conf.uiFontSize.trim()) ? conf.uiFontSize.trim() : '';
-    if (!chatStack && !codeStack && !uiSize) return '';
+    const uiFontMode = typeof conf.uiFont === 'string' ? conf.uiFont.trim() : 'default';
+    const uiFontActive = Boolean(uiFontMode && uiFontMode !== 'default' && (uiFontMode !== 'custom' || sanitizeFontFamilyInput(conf.uiFontCustom, 'chat')));
+    const chatWeight = conf.chatFontWeight === 'medium' ? 'medium' : 'standard';
+    const needsWeightFix = Boolean(chatStack || uiFontActive || chatWeight === 'medium');
+    if (!chatStack && !codeStack && !uiSize && !needsWeightFix) return '';
 
     const H = 'html[data-ag-cs-style]';
     const RESP = '[data-testid="planner-response-text"],[data-testid="agent-response"],[data-testid="user-message"],[data-testid="message-content"],[data-testid="artifact-view"],.ag-prism-thought-body';
@@ -148,6 +152,25 @@
         `${H} ${MONO}{font-family:var(--ag-cs-mono-stack) !important;}`,
         `${H} ${CODE} :is(span,div){font-family:inherit !important;}`
       );
+    }
+    if (needsWeightFix) {
+      const bodyW = chatWeight === 'medium' ? '450' : '400';
+      if (uiFontActive) {
+        rules.push(`${H} body[data-agy-font]{font-variation-settings:normal !important;font-weight:${bodyW};--font-weight-normal:${bodyW};}`);
+        if (chatWeight === 'medium') {
+          rules.push(`${H} :is(code,pre,kbd,samp,.font-mono,.code-block,.xterm,.monaco-editor,.katex){font-weight:400;}`);
+        }
+      }
+      rules.push(
+        `${H} :is(${RESP},.ag-prism-thought-overlay,[data-testid="agent-input-box"] :is([data-lexical-editor="true"],[contenteditable="true"],textarea,input)){font-variation-settings:normal !important;font-weight:${bodyW};--font-weight-normal:${bodyW};}`,
+        `${H} :is(${RESP}) :is(p,li,blockquote,td,dd){font-variation-settings:normal !important;font-weight:${bodyW};}`
+      );
+      if (chatWeight === 'medium') {
+        rules.push(
+          `${H} :is(${RESP}) :is(strong,b){font-weight:640;}`,
+          `${H} :is(${RESP}) :is(code,pre,kbd,samp,.font-mono,.code-block){font-weight:400;}`
+        );
+      }
     }
     if (codeStack) {
       rules.push(

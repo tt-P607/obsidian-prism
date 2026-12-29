@@ -233,7 +233,22 @@ function isValidChannelCacheEntry(channelName, entry) {
     const totalBytes = Buffer.byteLength(entry.minClient, 'utf8') + Buffer.byteLength(entry.minSettingsUi, 'utf8');
     if (totalBytes > CHANNEL_CACHE_MAX_PAYLOAD_BYTES) return false;
     if (computeHash(`${entry.minClient}\n${entry.minSettingsUi}`) !== entry.codeHash) return false;
-    return sha256Text(`${entry.codeHash}\0${entry.minClient}\0${entry.minSettingsUi}`) === entry.payloadSha256;
+    if (sha256Text(`${entry.codeHash}\0${entry.minClient}\0${entry.minSettingsUi}`) !== entry.payloadSha256) return false;
+    if (hasOwn('l1RuntimeSig') || hasOwn('l1RuntimeHash') || hasOwn('l1RuntimeBindingSha256')) {
+      if (
+        typeof entry.l1RuntimeSig !== 'string' ||
+        typeof entry.l1RuntimeHash !== 'string' ||
+        !CODE_HASH_RE.test(entry.l1RuntimeHash) ||
+        typeof entry.l1RuntimeBindingSha256 !== 'string' ||
+        !SHA256_HEX_RE.test(entry.l1RuntimeBindingSha256)
+      ) {
+        return false;
+      }
+      if (sha256Text(`wp-l1\0${entry.l1RuntimeSig}\0${entry.l1RuntimeHash}`) !== entry.l1RuntimeBindingSha256) {
+        return false;
+      }
+    }
+    return true;
   }
   if (format === 'minRuntime') {
     if (!hasOwn('minRuntime') || typeof entry.minRuntime !== 'string' || entry.minRuntime.length === 0) return false;

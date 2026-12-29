@@ -5,12 +5,21 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { readUsageSnapshot, mergeRecoveredUsage } from './telemetry-cache-reader.mjs';
 import {
-  GUID_RE, RPC_ROUTE_STORAGE, USAGE_CACHE_MAX_BYTES, USAGE_CACHE_MAX_PER_SCOPE,
-  USAGE_CACHE_MAX_SCOPES, USAGE_CACHE_MAX_TOTAL_RECORDS, resolveUsageCachePath, discoverActivePort,
+  resolveUsageWalPath, computePayloadDigestHex, isUsageCacheEntryEqual,
+  buildUsageDiskCachePayload, buildUsageDiskCacheSerialized,
+  markUsageCacheDirtyKey, resetUsageDirtyTracking, restoreUsageDirtyKeys, takeUsageDirtyBatch,
+  initUsageWalStats, ensureUsageWalStatsSync, buildUsageWalBatchBuffer, shouldUseWalAppend,
+  recordUsageWalAppend, recordUsageSnapshotCompact,
+  appendWalSync, appendWalAsync, clearWalAsync, writeSnapshotCompactSync, recoverLatestCompactAsync,
+} from './telemetry-cache-wal.mjs';
+import {
+  GUID_RE, RPC_ROUTE_STORAGE, USAGE_CACHE_MAX_SCOPES, resolveUsageCachePath, discoverActivePort,
 } from './constants.mjs';
+export { buildUsageDiskCacheSerialized };
 import { assertNotSymlinkSync, assertNotSymlinkAsync, writeFileAtomicSync, writeFileAtomicAsync } from './fs-atomic.mjs';
 import { normalizeUsageScopeKey, resolveUsageScopeKey, sanitizeUsageRecord, hasRealUsageRecord } from './telemetry-scope.mjs';
-import { hasAnyLocalConversationFile, resolveParentRefWorkspace } from './telemetry-rollup-helpers.mjs';
+import { hasAnyLocalConversationFile, resolveParentRefWorkspace, resolveLocalTranscriptPath, analyzeLocalTranscriptForUsage } from './telemetry-rollup-helpers.mjs';
+import { clearTranscriptCursorCache } from './transcript-incremental-cursor.mjs';
 
 const require = createRequire(import.meta.url);
 const { resolveTrustedWindowsGeminiRootJunction } = require('../utils/fs-safe.cjs');
@@ -84,7 +93,10 @@ function buildLiveUsageSummary(raw, summary) {
   }
   const sumModSec = toLiveEpochSec(summary?.lastModifiedSec || summary?.lastModifiedTime || summary?.modifiedAt || summary?.updatedAt);
   const sumCreSec = toLiveEpochSec(summary?.createdSec || summary?.createdTime || summary?.createdAt);
-  const stepCount = Math.max(0, Number(summary?.stepCount || 0), Number(raw?.numTotalSteps || 0), steps.length);
+  const isForkSliced = Boolean(raw?.trajectory?._forkSliced === true);
+  const stepCount = isForkSliced
+    ? Math.max(0, Number(raw?.numTotalSteps || 0), steps.length)
+    : Math.max(0, Number(summary?.stepCount || 0), Number(raw?.numTotalSteps || 0), steps.length);
   const lastModifiedSec = Math.max(sumModSec, lastStepSec, lastGmSec) || Math.floor(Date.now() / 1000);
   const createdSec = firstStepSec || sumCreSec || toLiveEpochSec(raw?.trajectory?.metadata?.createdAt) || lastModifiedSec;
   const enrichedSummary = {
@@ -106,11 +118,79 @@ function resolveLiveSnapshotScope(tel, snap) {
   return normalizeUsageScopeKey(snap?.scopeKey || '') || 'local';
 }
 
+const HEAVY_TX_SIG_CAP = 128;
+
+export async function refreshHeavyLocalTranscriptUsage(tel, id, safeScope, snap, isForkSliced = false) {
+  if (!tel || safeScope !== 'local' || !GUID_RE.test(id) || tel.isDisabled?.()) return false;
+  const lowId = id.toLowerCase(), epoch = (tel._heavyTxEpoch || 0);
+  const alive = () => epoch === (tel._heavyTxEpoch || 0) && !tel.isDisabled?.();
+  if (!(tel._heavyTxInFlight instanceof Set)) tel._heavyTxInFlight = new Set();
+  if (!(tel._heavyTxSigMap instanceof Map)) tel._heavyTxSigMap = new Map();
+  if (tel._heavyTxInFlight.has(lowId)) return false;
+  tel._heavyTxInFlight.add(lowId);
+  try {
+    const homeDir = tel?._localConversationHomeDir || undefined;
+    const tInfo = await resolveLocalTranscriptPath(id, homeDir);
+    if (!alive() || !tInfo?.path) return false;
+    const sig = `${tInfo.size}:${tInfo.mtimeMs}`;
+    const scopeCache = getUsageDiskCacheScope(tel, 'local', false);
+    const existing = scopeCache.get(lowId) || null;
+    if (tel._heavyTxSigMap.get(lowId) === sig && existing?.record) return false;
+    const isForkInit = Boolean(isForkSliced || snap?.raw?.isFork || snap?.summary?.isFork || existing?.forkSliced);
+    const { stepCount, lastModifiedSec } = buildLiveUsageSummary(snap?.raw, snap?.summary);
+    const txRec = sanitizeUsageRecord(id, await analyzeLocalTranscriptForUsage(id, {
+      transcriptInfo: tInfo, stepCount, lastModifiedSec,
+      subagent: isForkInit ? false : Boolean(existing?.record?.subagent || snap?.summary?.subagent),
+      workspace: existing?.record?.workspace || resolveParentRefWorkspace(snap?.raw, lowId, null, scopeCache) || '',
+      parentId: isForkInit ? '' : String(existing?.record?.parentId || ''),
+      homeDir,
+    }));
+    if (!alive()) return false;
+    tel._heavyTxSigMap.delete(lowId);
+    tel._heavyTxSigMap.set(lowId, sig);
+    while (tel._heavyTxSigMap.size > HEAVY_TX_SIG_CAP) tel._heavyTxSigMap.delete(tel._heavyTxSigMap.keys().next().value);
+    if (!hasRealUsageRecord(txRec)) return false;
+    const next = summarizeUsageDays(txRec);
+    if (!(next.total > 0)) return false;
+    const latest = getUsageDiskCacheScope(tel, 'local', false).get(lowId) || null;
+    const isForkConv = Boolean(isForkInit || latest?.forkSliced);
+    const prev = latest?.record ? summarizeUsageDays(latest.record) : null;
+    if (prev && prev.total > 0 && !(isForkConv && !latest?.forkSliced)) {
+      if (next.total < prev.total) return false;
+      let hasDayDelta = false;
+      for (const [dk, dt] of next.dayTotals) if (dt > (prev.dayTotals.get(dk) || 0)) { hasDayDelta = true; break; }
+      if (!(next.total > prev.total || hasDayDelta || next.calls > prev.calls)) return false;
+    }
+    if (!txRec.workspace && latest?.record?.workspace) txRec.workspace = latest.record.workspace;
+    if (isForkConv) txRec.forkSliced = 1;
+    const finalSc = Math.max(stepCount, Number(txRec.stepCount || 0), isForkConv && !latest?.forkSliced ? 0 : Number(latest?.stepCount || 0));
+    const finalLm = Math.max(lastModifiedSec, Number(txRec.lastModifiedSec || 0), Number(latest?.lastModifiedSec || 0));
+    txRec.stepCount = finalSc;
+    txRec.lastModifiedSec = finalLm;
+    putUsageDiskCache(tel, id, finalSc, finalLm, txRec, 'local', {
+      ...(txRec.workspace || latest?.wsResolved ? { wsResolved: 1 } : {}),
+      ...(isForkConv ? { forkSliced: 1 } : {}),
+    });
+    return true;
+  } catch { return false; } finally {
+    if (epoch === (tel._heavyTxEpoch || 0)) tel._heavyTxInFlight?.delete?.(lowId);
+  }
+}
+
+function scheduleHeavyTxFallback(tel, id, safeScope, snap, isForkSliced) {
+  if (safeScope !== 'local') return;
+  const gms = snap?.raw?.trajectory?.generatorMetadata;
+  const isHeavy = snap?.raw?.heavyCircuitOpen === true || (snap?.raw?.trajectory?._metadataOnly === true && (!Array.isArray(gms) || gms.length === 0));
+  if (isHeavy) void refreshHeavyLocalTranscriptUsage(tel, id, safeScope, snap, isForkSliced).catch(() => {});
+}
+
 function applyLiveUsageSnapshot(tel, snap) {
   const id = String(snap?.conversationId || '').trim();
   if (!tel || !GUID_RE.test(id) || !snap?.raw || typeof snap.raw !== 'object' || snap.raw.unchanged === true) return false;
   const safeScope = resolveLiveSnapshotScope(tel, snap);
   if (!safeScope) return false;
+  const isForkSliced = Boolean(snap.raw?.trajectory?._forkSliced === true);
+  scheduleHeavyTxFallback(tel, id, safeScope, snap, isForkSliced);
   const usageCore = loadUsageCore(tel);
   if (typeof usageCore?.analyzeTrajectoryForUsage !== 'function') return false;
   const { enrichedSummary, stepCount, lastModifiedSec } = buildLiveUsageSummary(snap.raw, snap.summary);
@@ -121,7 +201,6 @@ function applyLiveUsageSnapshot(tel, snap) {
   const lowId = id.toLowerCase();
   const scopeCache = getUsageDiskCacheScope(tel, safeScope, false);
   const existing = scopeCache.get(lowId) || null;
-  const isForkSliced = Boolean(snap.raw?.trajectory?._forkSliced === true);
   if (!rec.workspace) {
     const refWs = existing?.record?.workspace || resolveParentRefWorkspace(snap.raw, lowId, null, scopeCache) || (rec.parentId ? scopeCache.get(rec.parentId.toLowerCase())?.record?.workspace : '');
     if (refWs) rec.workspace = refWs;
@@ -141,7 +220,7 @@ function applyLiveUsageSnapshot(tel, snap) {
       if (!(next.total > prev.total || hasDayDelta || next.calls > prev.calls)) return false;
     }
   }
-  const finalSc = Math.max(stepCount, Number(rec.stepCount || 0), Number(existing?.stepCount || 0));
+  const finalSc = Math.max(stepCount, Number(rec.stepCount || 0), isForkSliced && !existing?.forkSliced ? 0 : Number(existing?.stepCount || 0));
   const finalLm = Math.max(lastModifiedSec, Number(rec.lastModifiedSec || 0), Number(existing?.lastModifiedSec || 0));
   rec.stepCount = finalSc;
   rec.lastModifiedSec = finalLm;
@@ -241,12 +320,20 @@ export function releaseIdleTelemetry(tel, force = false) {
   tel._backendSummariesAt = 0;
   tel._scopedTrajCache?.clear?.();
   tel._scopedTrajInFlight?.clear?.();
+  tel._heavyTxEpoch = (tel._heavyTxEpoch || 0) + 1;
+  tel._heavyTxSigMap?.clear?.();
+  tel._heavyTxInFlight?.clear?.();
   // 无论内存缓存是否已为空，均再次确保飞行中异步刷盘代数失效并解除引用，杜绝释后晚到覆盖
   if (tel._usageCacheFlushPromise || tel._usageCacheTimer) {
     if (tel._usageCacheTimer) { clearTimeout(tel._usageCacheTimer); tel._usageCacheTimer = null; }
     invalidateInFlightUsageFlush(tel);
   }
   tel._usageDiskCache = null;
+  tel._usageDirtyKeys = null;
+  tel._usageForceFullSnapshot = false;
+  tel._usageWalStats = null;
+  tel._usageLastFlushedHash = '';
+  clearTranscriptCursorCache();
   for (const svc of targets) {
     if (!svc) continue;
     try {
@@ -473,9 +560,16 @@ export function loadUsageDiskCache(tel, beforeWrite = false) {
     return tel._usageDiskCache ??= new Map();
   }
   tel._usageReadRetryAt = 0;
-  if (pending instanceof Map) mergeRecoveredUsage(pending, snapshot.scopesMap);
-  else tel._usageDiskCache = snapshot.scopesMap;
-  if (!beforeWrite && (snapshot.healedAny || tel._usageCacheDirty)) scheduleUsageFlush(tel);
+  initUsageWalStats(tel, resolveSafeUsageCacheFile(tel), snapshot);
+  if (pending instanceof Map) {
+    mergeRecoveredUsage(pending, snapshot.scopesMap);
+    // 保留合并后的内存脏状态（待写入时若已存在增量未落盘走全量，避免漏写）
+    if (pending.size > 0 && tel._usageCacheDirty) tel._usageForceFullSnapshot = true;
+  } else tel._usageDiskCache = snapshot.scopesMap;
+  if (!beforeWrite && (snapshot.healedAny || tel._usageCacheDirty)) {
+    if (snapshot.healedAny) tel._usageForceFullSnapshot = true;
+    scheduleUsageFlush(tel);
+  }
   return tel._usageDiskCache;
 }
 
@@ -490,58 +584,10 @@ export function getUsageDiskCacheScope(tel, scopeKey = 'local', create = false) 
       const oldestKey = scopesMap.keys().next().value;
       if (oldestKey === safeScope) break;
       scopesMap.delete(oldestKey);
+      tel._usageForceFullSnapshot = true;
     }
   }
   return bucket || new Map();
-}
-
-function computeUsageRecordDigest(rec) {
-  if (!rec || typeof rec !== 'object') return '';
-  let dayCount = 0, totalTok = 0, totalCalls = 0;
-  const days = rec.days;
-  if (days && typeof days === 'object' && !Array.isArray(days)) {
-    for (const k in days) {
-      if (!Object.prototype.hasOwnProperty.call(days, k)) continue;
-      const d = days[k];
-      dayCount += 1;
-      if (d && typeof d === 'object') {
-        totalTok += Number(d.total || d.tokens || 0) || 0;
-        totalCalls += Number(d.calls || 0) || 0;
-      }
-    }
-  }
-  return `${rec.cascadeId || ''}|${rec.stepCount || 0}|${rec.lastModifiedSec || 0}|${rec.dbMtimeSec || 0}|${rec.dbSize || 0}|${rec.calls || 0}|${rec.subagent ? 1 : 0}|${rec.parentId || ''}|${rec.title || ''}|${rec.workspace || ''}|${dayCount}:${totalTok}:${totalCalls}`;
-}
-
-function isPlainValueEqual(a, b, depth = 0) {
-  if (a === b) return true;
-  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return Number.isNaN(a) && Number.isNaN(b);
-  if (depth > 12) return false;
-  const isArrA = Array.isArray(a);
-  if (isArrA !== Array.isArray(b)) return false;
-  if (isArrA) {
-    if (a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i += 1) if (!isPlainValueEqual(a[i], b[i], depth + 1)) return false;
-    return true;
-  }
-  let countA = 0, countB = 0;
-  for (const k in a) {
-    if (!Object.prototype.hasOwnProperty.call(a, k) || a[k] === undefined) continue;
-    countA += 1;
-    if (!Object.prototype.hasOwnProperty.call(b, k) || b[k] === undefined || !isPlainValueEqual(a[k], b[k], depth + 1)) return false;
-  }
-  for (const k in b) if (Object.prototype.hasOwnProperty.call(b, k) && b[k] !== undefined) countB += 1;
-  return countA === countB;
-}
-
-function isUsageCacheEntryEqual(a, b) {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  if ((a.stepCount || 0) !== (b.stepCount || 0) || (a.lastModifiedSec || 0) !== (b.lastModifiedSec || 0) || (a.dbMtimeSec || 0) !== (b.dbMtimeSec || 0) || (a.dbSize || 0) !== (b.dbSize || 0) || Boolean(a.wsResolved) !== Boolean(b.wsResolved) || Boolean(a.forkSliced) !== Boolean(b.forkSliced)) return false;
-  if (a.record === b.record) return true;
-  if (!a.record || !b.record || typeof a.record !== 'object' || typeof b.record !== 'object') return false;
-  if (computeUsageRecordDigest(a.record) !== computeUsageRecordDigest(b.record)) return false;
-  return isPlainValueEqual(a.record, b.record, 0);
 }
 
 export function putUsageDiskCache(tel, id, stepCount, lastModifiedSec, record, scopeKey = 'local', diskMeta = null) {
@@ -566,7 +612,11 @@ export function putUsageDiskCache(tel, id, stepCount, lastModifiedSec, record, s
       ...(wsResolved ? { wsResolved: 1 } : {}), ...(forkSliced ? { forkSliced: 1 } : {}),
       record: sanitizeUsageRecord(id, existing.record),
     };
-    if (!isUsageCacheEntryEqual(existing, nextReal)) { bucket.set(key, nextReal); scheduleUsageFlush(tel); }
+    if (!isUsageCacheEntryEqual(existing, nextReal)) {
+      bucket.set(key, nextReal);
+      markUsageCacheDirtyKey(tel, safeScope, key);
+      scheduleUsageFlush(tel);
+    }
     return;
   }
   const nextRecord = dbMtimeSec > 0 || dbSize > 0
@@ -581,6 +631,7 @@ export function putUsageDiskCache(tel, id, stepCount, lastModifiedSec, record, s
   // 字段等值 dirty diff 守卫：无变化严禁设 _usageCacheDirty 与触发 fsync 写盘
   if (existing && isUsageCacheEntryEqual(existing, nextEntry)) return;
   bucket.set(key, nextEntry);
+  markUsageCacheDirtyKey(tel, safeScope, key);
   scheduleUsageFlush(tel);
 }
 
@@ -593,86 +644,6 @@ function scheduleUsageFlush(tel, failures = 0) {
     void flushUsageDiskCacheAsync(tel);
   }, 1500 * 2 ** failures);
   tel._usageCacheTimer.unref?.();
-}
-
-function isUsageCacheSubagentEntry(key, val) {
-  const rec = val?.record;
-  if (!rec || typeof rec !== 'object') return 0;
-  const self = String(key || rec.cascadeId || '').trim().toLowerCase();
-  const pid = String(rec.parentId || '').trim().toLowerCase();
-  const rid = String(rec.rootId || rec.rootConversationId || '').trim().toLowerCase();
-  if ((pid && pid === self) || (!pid && rid && rid === self)) return 0;
-  if ((pid && pid !== self) || (rid && rid !== self)) return 1;
-  return rec.subagent ? 1 : 0;
-}
-
-function compareUsageCacheEntryPriority(aKey, aVal, bKey, bVal) {
-  const aSub = isUsageCacheSubagentEntry(aKey, aVal), bSub = isUsageCacheSubagentEntry(bKey, bVal);
-  return aSub !== bSub ? aSub - bSub : (bVal?.lastModifiedSec || 0) - (aVal?.lastModifiedSec || 0);
-}
-
-function maxLastModifiedSec(entries) {
-  let newest = 0;
-  for (const [, v] of entries) { const lm = v?.lastModifiedSec || 0; if (lm > newest) newest = lm; }
-  return newest;
-}
-
-export function buildUsageDiskCacheSerialized(tel) {
-  const normalizedScopes = [];
-  let totalCount = 0;
-  for (const [rawScope, bucket] of tel._usageDiskCache.entries()) {
-    const sc = normalizeUsageScopeKey(rawScope);
-    if (!sc || !(bucket instanceof Map) || bucket.size === 0) continue;
-    let entries = Array.from(bucket.entries());
-    entries.sort((a, b) => compareUsageCacheEntryPriority(a[0], a[1], b[0], b[1]));
-    if (entries.length > USAGE_CACHE_MAX_PER_SCOPE) {
-      entries = entries.slice(0, USAGE_CACHE_MAX_PER_SCOPE);
-      tel._usageDiskCache.set(sc, new Map(entries));
-    }
-    normalizedScopes.push({ scope: sc, entries, newestSec: maxLastModifiedSec(entries) });
-    totalCount += entries.length;
-  }
-  normalizedScopes.sort((a, b) => b.newestSec - a.newestSec);
-  if (normalizedScopes.length > USAGE_CACHE_MAX_SCOPES) normalizedScopes.length = USAGE_CACHE_MAX_SCOPES;
-  if (totalCount > USAGE_CACHE_MAX_TOTAL_RECORDS) {
-    const allItems = [];
-    for (const s of normalizedScopes) for (const [k, v] of s.entries) allItems.push({ scope: s.scope, key: k, val: v });
-    allItems.sort((a, b) => compareUsageCacheEntryPriority(a.key, a.val, b.key, b.val));
-    const byScope = new Map();
-    for (const it of allItems.slice(0, USAGE_CACHE_MAX_TOTAL_RECORDS)) {
-      let arr = byScope.get(it.scope);
-      if (!arr) byScope.set(it.scope, (arr = []));
-      arr.push([it.key, it.val]);
-    }
-    normalizedScopes.length = 0;
-    for (const [sc, entries] of byScope.entries()) normalizedScopes.push({ scope: sc, entries, newestSec: maxLastModifiedSec(entries) });
-  }
-  normalizedScopes.sort((a, b) => (b.newestSec || 0) - (a.newestSec || 0));
-  const buildPayload = () => {
-    const scopesObj = Object.create(null);
-    for (const s of normalizedScopes) {
-      if (!s.entries.length) continue;
-      const bucketObj = Object.create(null);
-      for (const [k, v] of s.entries) bucketObj[k] = v;
-      scopesObj[s.scope] = bucketObj;
-    }
-    return JSON.stringify({ version: 2, scopes: scopesObj });
-  };
-  let serialized = buildPayload();
-  while (Buffer.byteLength(serialized, 'utf8') > USAGE_CACHE_MAX_BYTES) {
-    let trimmed = false;
-    for (const s of normalizedScopes) {
-      if (s.entries.length > 1) { s.entries = s.entries.slice(0, Math.max(1, Math.floor(s.entries.length * 0.8))); trimmed = true; }
-    }
-    if (!trimmed) {
-      for (let i = normalizedScopes.length - 1; i >= 0; i--) {
-        if (normalizedScopes[i].entries.length > 0) { normalizedScopes[i].entries.pop(); trimmed = true; break; }
-      }
-    }
-    if (!trimmed) break;
-    serialized = buildPayload();
-  }
-  return Buffer.byteLength(serialized, 'utf8') <= USAGE_CACHE_MAX_BYTES ? serialized : null;
 }
 
 function bumpUsageFlushGen(tel) {
@@ -699,28 +670,39 @@ export function flushUsageDiskCache(tel) {
   if (tel._usageCacheTimer) { clearTimeout(tel._usageCacheTimer); tel._usageCacheTimer = null; }
   const hadInFlight = Boolean(tel._usageCacheFlushPromise);
   if (!tel._usageCacheDirty && !hadInFlight) return;
-  // 先行递增 flushGen/epoch 并解绑飞行中异步刷盘，确保旧异步写在 rename/copyFile 前中止
-  invalidateInFlightUsageFlush(tel);
+  // 先行递增 flushGen/epoch 并解绑飞行中异步刷盘，确保旧异步写在 rename/append 前中止
+  const flushGen = invalidateInFlightUsageFlush(tel);
   tel._usageCacheFailures = 0;
-  if (!(tel._usageDiskCache instanceof Map)) { tel._usageCacheDirty = false; return; }
+  if (!(tel._usageDiskCache instanceof Map)) {
+    tel._usageCacheDirty = false;
+    resetUsageDirtyTracking(tel);
+    return;
+  }
   if (tel._usageReadRetryAt) {
     loadUsageDiskCache(tel, true);
     if (tel._usageReadRetryAt) return;
   }
+  const batch = takeUsageDirtyBatch(tel);
   tel._usageCacheDirty = false;
   try {
     const cacheFile = resolveSafeUsageCacheFile(tel), dir = path.dirname(cacheFile);
     assertNotSymlinkSync(cacheFile, 'usage cache file');
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     assertNotSymlinkSync(dir, 'usage cache directory');
-    const serialized = buildUsageDiskCacheSerialized(tel);
-    if (serialized === null) tel._usageCacheDirty = true;
-    else {
-      if (tel._lastFlushedUsageJson === serialized && fs.existsSync(cacheFile)) return;
-      writeFileAtomicSync(cacheFile, serialized, { mode: 0o600 });
-      tel._lastFlushedUsageJson = serialized;
+    // 若抢占了飞行中异步刷盘，强制走原子主快照 Compact 杜绝并发写同一个 WAL 文件
+    if (!hadInFlight && !batch.forceFull && batch.keys) {
+      const walBatch = buildUsageWalBatchBuffer(tel, batch.keys);
+      if (walBatch && shouldUseWalAppend(tel, cacheFile, batch.keys, walBatch.buf.length)) {
+        appendWalSync(resolveUsageWalPath(cacheFile), dir, walBatch.buf);
+        recordUsageWalAppend(tel, cacheFile, walBatch.buf.length, walBatch.ops);
+        return;
+      }
     }
-  } catch { tel._usageCacheDirty = true; }
+    writeSnapshotCompactSync(tel, cacheFile, writeFileAtomicSync, flushGen);
+  } catch {
+    tel._usageCacheDirty = true;
+    restoreUsageDirtyKeys(tel, batch.keys);
+  }
 }
 
 export function flushUsageDiskCacheAsync(tel, readRetries = 0) {
@@ -731,7 +713,6 @@ export function flushUsageDiskCacheAsync(tel, readRetries = 0) {
   if (tel._usageReadRetryAt) {
     loadUsageDiskCache(tel, true);
     if (tel._usageReadRetryAt) {
-      // Keep dirty edits in memory. Never spin the normal post-write drain on a locked file.
       if (readRetries < 3) {
         tel._usageCacheTimer = setTimeout(() => {
           tel._usageCacheTimer = null;
@@ -742,35 +723,56 @@ export function flushUsageDiskCacheAsync(tel, readRetries = 0) {
       return Promise.resolve();
     }
   }
+  const batch = takeUsageDirtyBatch(tel);
   tel._usageCacheDirty = false;
   const flushGen = bumpUsageFlushGen(tel);
   const isStale = () => flushGen !== tel._usageCacheFlushGen || flushGen !== tel._usageCacheFlushEpoch;
-  const cacheFile = resolveSafeUsageCacheFile(tel), dir = path.dirname(cacheFile);
+  const cacheFile = resolveSafeUsageCacheFile(tel), dir = path.dirname(cacheFile), walFile = resolveUsageWalPath(cacheFile);
   const task = (async () => {
     let failed = false;
     try {
       await assertNotSymlinkAsync(cacheFile, 'usage cache file');
       if (isStale()) return;
-      const serialized = buildUsageDiskCacheSerialized(tel);
-      if (serialized === null) throw new Error('usage cache serialization failed');
       await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
       await assertNotSymlinkAsync(dir, 'usage cache directory');
       if (isStale()) return;
-      if (tel._lastFlushedUsageJson === serialized) {
+
+      if (!batch.forceFull && batch.keys) {
+        const walBatch = buildUsageWalBatchBuffer(tel, batch.keys);
+        if (walBatch && shouldUseWalAppend(tel, cacheFile, batch.keys, walBatch.buf.length)) {
+          const appended = await appendWalAsync(walFile, dir, walBatch.buf, { shouldAbort: isStale });
+          if (!appended) return;
+          if (!isStale()) {
+            recordUsageWalAppend(tel, cacheFile, walBatch.buf.length, walBatch.ops);
+            return;
+          }
+          // 极端 libuv 竞态兜底：旧 WAL 追加在同步抢占后完成，补齐最新快照或清理孤立 WAL
+          if (tel._usageDiskCache instanceof Map) {
+            await recoverLatestCompactAsync(tel, cacheFile, walFile, writeFileAtomicAsync);
+          } else if ((tel._usageWalStats?.compactGen || 0) > flushGen && (tel._usageWalStats?.ops || 0) === 0) {
+            await clearWalAsync(walFile);
+          }
+          return;
+        }
+      }
+
+      const payload = buildUsageDiskCachePayload(tel);
+      if (!payload) throw new Error('usage cache serialization failed');
+      const digest = computePayloadDigestHex(payload.serialized);
+      const stats = ensureUsageWalStatsSync(tel, cacheFile);
+      if (isStale()) return;
+      if (tel._usageLastFlushedHash === digest && !(stats.bytes > 0)) {
         try { await fs.promises.access(cacheFile); return; } catch {}
       }
       if (isStale()) return;
-      const wrote = await writeFileAtomicAsync(cacheFile, serialized, { mode: 0o600, shouldAbort: isStale });
+      const wrote = await writeFileAtomicAsync(cacheFile, payload.serialized, { mode: 0o600, shouldAbort: isStale });
       if (wrote) {
         if (!isStale()) {
-          tel._lastFlushedUsageJson = serialized;
-        } else if (typeof tel._lastFlushedUsageJson === 'string' && tel._lastFlushedUsageJson && tel._lastFlushedUsageJson !== serialized) {
-          // 极端 libuv 线程池竞态兜底：若旧 rename 已派发并在同步写之后完成，立即写回最新已确认快照
-          const latestGen = tel._usageCacheFlushGen, latestJson = tel._lastFlushedUsageJson;
-          await writeFileAtomicAsync(cacheFile, latestJson, {
-            mode: 0o600,
-            shouldAbort: () => latestGen !== tel._usageCacheFlushGen || latestGen !== tel._usageCacheFlushEpoch,
-          });
+          await clearWalAsync(walFile);
+          tel._usageLastFlushedHash = digest;
+          recordUsageSnapshotCompact(tel, cacheFile, payload.bytes, payload.records, flushGen);
+        } else if (tel._usageDiskCache instanceof Map && tel._usageLastFlushedHash && tel._usageLastFlushedHash !== digest) {
+          await recoverLatestCompactAsync(tel, cacheFile, walFile, writeFileAtomicAsync);
         }
       }
     } catch {
@@ -778,8 +780,10 @@ export function flushUsageDiskCacheAsync(tel, readRetries = 0) {
     } finally {
       if (tel._usageCacheFlushPromise === task) {
         tel._usageCacheFlushPromise = null;
-        if (failed) scheduleUsageFlush(tel, (tel._usageCacheFailures || 0) + 1);
-        else {
+        if (failed) {
+          restoreUsageDirtyKeys(tel, batch.keys);
+          scheduleUsageFlush(tel, (tel._usageCacheFailures || 0) + 1);
+        } else {
           tel._usageCacheFailures = 0;
           if (tel._usageCacheDirty && tel._usageDiskCache instanceof Map) void flushUsageDiskCacheAsync(tel);
         }

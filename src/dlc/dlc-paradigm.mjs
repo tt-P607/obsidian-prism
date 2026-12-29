@@ -37,29 +37,59 @@ const callLifecycle = (name) => async ({ opts = {}, ...context } = {}) => {
   return { ok: true };
 };
 
+const SHA256_LOWER_RE = /^[0-9a-f]{64}$/;
+const INTERNAL_FILE_SHA256_MAP = Symbol('internalFileSha256Map');
+export const INTERNAL_ZIP_SHA256 = Symbol('internalZipSha256');
+
 function stripJsComments(source) {
-  let output = '', quote = '', escaped = false;
-  for (let i = 0; i < source.length; i += 1) {
-    const char = source[i], next = source[i + 1];
-    if (quote) {
-      output += char;
-      if (escaped) escaped = false;
-      else if (char === '\\') escaped = true;
-      else if (char === quote) quote = '';
-    } else if (char === '"' || char === "'" || char === '`') {
-      quote = char;
-      output += char;
-    } else if (char === '/' && next === '/') {
-      output += ' ';
-      while (i + 1 < source.length && source[i + 1] !== '\n' && source[i + 1] !== '\r') i += 1;
-    } else if (char === '/' && next === '*') {
-      output += ' ';
-      i += 2;
-      while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) i += 1;
+  const len = source.length;
+  let parts = null;
+  let sliceStart = 0;
+  let i = 0;
+  while (i < len) {
+    const ch = source.charCodeAt(i);
+    if (ch === 34 || ch === 39 || ch === 96) {
+      const quote = ch;
       i += 1;
-    } else output += char;
+      while (i < len) {
+        const c = source.charCodeAt(i);
+        if (c === 92) {
+          i = i + 1 < len ? i + 2 : len;
+          continue;
+        }
+        i += 1;
+        if (c === quote) break;
+      }
+    } else if (ch === 47 && i + 1 < len) {
+      const next = source.charCodeAt(i + 1);
+      if (next === 47) {
+        if (parts === null) parts = [];
+        if (sliceStart < i) parts.push(source.slice(sliceStart, i));
+        parts.push(' ');
+        i += 2;
+        while (i < len) {
+          const c = source.charCodeAt(i);
+          if (c === 10 || c === 13) break;
+          i += 1;
+        }
+        sliceStart = i;
+      } else if (next === 42) {
+        if (parts === null) parts = [];
+        if (sliceStart < i) parts.push(source.slice(sliceStart, i));
+        parts.push(' ');
+        const end = source.indexOf('*/', i + 2);
+        i = end === -1 ? len : end + 2;
+        sliceStart = i;
+      } else {
+        i += 1;
+      }
+    } else {
+      i += 1;
+    }
   }
-  return output;
+  if (parts === null) return source;
+  if (sliceStart < len) parts.push(source.slice(sliceStart));
+  return parts.join('');
 }
 
 function isAllowedExternalUrl(raw) {
@@ -302,6 +332,7 @@ function verifySignedManifestFiles(packId, fileMap, opts, { requiredFiles, error
   const hashFn = typeof opts.sha256Hex === 'function'
     ? opts.sha256Hex
     : (buf) => crypto.createHash('sha256').update(buf).digest('hex').toLowerCase();
+  const fileSha256Map = opts[INTERNAL_FILE_SHA256_MAP] instanceof Map ? opts[INTERNAL_FILE_SHA256_MAP] : null;
   for (const rel of new Set([...requiredFiles, ...Object.keys(declared), ...actual])) {
     if (!Object.hasOwn(declared, rel)) {
       return fail(errorCode, {
@@ -315,7 +346,9 @@ function verifySignedManifestFiles(packId, fileMap, opts, { requiredFiles, error
       return fail(errorCode, { id: packId, file: rel, locale: opts.locale, reason: 'missing_trusted_file' });
     }
     const value = fileMap.get(rel);
-    const digest = hashFn(Buffer.isBuffer(value) ? value : Buffer.from(value));
+    const digest = fileSha256Map?.has(rel)
+      ? fileSha256Map.get(rel)
+      : hashFn(Buffer.isBuffer(value) ? value : Buffer.from(value));
     if (digest !== String(declared[rel]).trim().toLowerCase()) {
       return fail(errorCode, { id: packId, file: rel, locale: opts.locale, reason: hashMismatchReason });
     }
@@ -340,6 +373,7 @@ export function validateDlcPackageFiles(manifest, files, opts = {}) {
     if (excluded(rel)) continue;
     if (!isDlcExtensionAllowed(manifest.kind, rel, { allowThemeJs })) return fail('dlc_disallowed_extension', { id: manifest.id, locale: opts.locale, file: rel });
   }
+  const fileSha256Map = new Map();
   for (const [rel, value] of fileMap) {
     if (excluded(rel)) continue;
     if (!expected.has(rel)) return fail('dlc_undeclared_file', { id: manifest.id, locale: opts.locale, file: rel });
@@ -350,16 +384,17 @@ export function validateDlcPackageFiles(manifest, files, opts = {}) {
     }
     const digest = opts.sha256Hex(content);
     if (digest !== declared[rel]) return fail('dlc_integrity_failed', { id: manifest.id, locale: opts.locale, file: rel, mismatchedFiles: [rel] });
+    fileSha256Map.set(rel, digest);
   }
   for (const rel of expected) {
     if (!actual.has(rel)) return fail('dlc_integrity_failed', { id: manifest.id, locale: opts.locale, missingFiles: [rel] });
   }
   if (manifest.kind === 'engine-dlc') {
-    const trust = verifyTrustedEngineFiles(manifest.id, fileMap, { ...opts, manifest });
+    const trust = verifyTrustedEngineFiles(manifest.id, fileMap, { ...opts, manifest, [INTERNAL_FILE_SHA256_MAP]: fileSha256Map });
     if (!trust.ok) return trust;
   }
   if (manifest.kind === 'ui-addon') {
-    const trust = verifyTrustedUiAddonFiles(manifest.id, fileMap, { ...opts, manifest, packVersion: manifest?.version });
+    const trust = verifyTrustedUiAddonFiles(manifest.id, fileMap, { ...opts, manifest, packVersion: manifest?.version, [INTERNAL_FILE_SHA256_MAP]: fileSha256Map });
     if (!trust.ok) return trust;
   }
   return { ok: true };
@@ -395,6 +430,7 @@ export function verifyTrustedUiAddonFiles(packId, files, opts = {}) {
   const actual = [...fileMap.keys()].filter((rel) => !excluded(rel));
   if (!required.length) return fail('dlc_untrusted_ui_addon', { id: packId, locale: opts.locale, reason: 'missing_trusted_files' });
   const hashFn = typeof opts.sha256Hex === 'function' ? opts.sha256Hex : (buf) => crypto.createHash('sha256').update(buf).digest('hex').toLowerCase();
+  const fileSha256Map = opts[INTERNAL_FILE_SHA256_MAP] instanceof Map ? opts[INTERNAL_FILE_SHA256_MAP] : null;
   for (const rel of new Set([...required, ...actual])) {
     if (!Object.hasOwn(trustedFiles, rel)) {
       return fail('dlc_untrusted_ui_addon', { id: packId, file: rel, locale: opts.locale, reason: 'untrusted_file_name' });
@@ -403,7 +439,9 @@ export function verifyTrustedUiAddonFiles(packId, files, opts = {}) {
       return fail('dlc_untrusted_ui_addon', { id: packId, file: rel, locale: opts.locale, reason: 'missing_trusted_file' });
     }
     const value = fileMap.get(rel);
-    const digest = hashFn(Buffer.isBuffer(value) ? value : Buffer.from(value));
+    const digest = fileSha256Map?.has(rel)
+      ? fileSha256Map.get(rel)
+      : hashFn(Buffer.isBuffer(value) ? value : Buffer.from(value));
     if (!isTrustedFileDigest(trustedFiles, rel, digest)) {
       return fail('dlc_untrusted_ui_addon', { id: packId, file: rel, locale: opts.locale, reason: 'untrusted_ui_addon_hash' });
     }
@@ -441,6 +479,7 @@ export function verifyTrustedEngineFiles(packId, files, opts = {}) {
     if (!required.length) return fail('dlc_untrusted_engine_binary', { id: packId, locale: opts.locale, reason: 'missing_trusted_files' });
     const excluded = (rel) => DLC_MANIFEST_FILES.includes(rel) || rel === '.dlc-meta.json';
     const actual = [...fileMap.keys()].filter((rel) => !excluded(rel));
+    const fileSha256Map = opts[INTERNAL_FILE_SHA256_MAP] instanceof Map ? opts[INTERNAL_FILE_SHA256_MAP] : null;
     for (const rel of new Set([...required, ...actual])) {
       if (!Object.hasOwn(trustedFiles, rel)) {
         return fail('dlc_untrusted_engine_binary', { id: packId, locale: opts.locale, file: rel, reason: 'untrusted_file_name' });
@@ -449,7 +488,9 @@ export function verifyTrustedEngineFiles(packId, files, opts = {}) {
         return fail('dlc_untrusted_engine_binary', { id: packId, locale: opts.locale, file: rel, reason: 'missing_trusted_file' });
       }
       const value = fileMap.get(rel), accepted = trustedFiles[rel];
-      const digest = typeof opts.sha256Hex === 'function' ? opts.sha256Hex(Buffer.isBuffer(value) ? value : Buffer.from(value)) : '';
+      const digest = fileSha256Map?.has(rel)
+        ? fileSha256Map.get(rel)
+        : (typeof opts.sha256Hex === 'function' ? opts.sha256Hex(Buffer.isBuffer(value) ? value : Buffer.from(value)) : '');
       if (!Array.isArray(accepted) || !accepted.includes(digest)) {
         return fail('dlc_untrusted_engine_binary', { id: packId, locale: opts.locale, file: rel, reason: 'untrusted_binary_hash' });
       }
@@ -464,7 +505,11 @@ export function verifyTrustedEngineFiles(packId, files, opts = {}) {
 }
 
 export function prepareDlcZipInstall(zipBuf, opts, deps) {
-  const actualSha = Buffer.isBuffer(zipBuf) ? deps.sha256Hex(zipBuf) : '';
+  const internalZipSha = opts?.[INTERNAL_ZIP_SHA256];
+  const precomputedZipSha = typeof internalZipSha === 'string' && SHA256_LOWER_RE.test(internalZipSha)
+    ? internalZipSha
+    : '';
+  const actualSha = Buffer.isBuffer(zipBuf) ? (precomputedZipSha || deps.sha256Hex(zipBuf)) : '';
   const parsed = deps.parseSafeZipBuffer(zipBuf, {
     maxBytes: Math.min(MAX_DLC_UNCOMPRESSED_BYTES, Math.max(1, Number(opts.maxBytes) || MAX_DLC_UNCOMPRESSED_BYTES)),
     maxFiles: Math.min(MAX_DLC_FILE_COUNT, Math.max(1, Number(opts.maxFiles) || MAX_DLC_FILE_COUNT)),

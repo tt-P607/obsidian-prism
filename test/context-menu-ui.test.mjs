@@ -263,16 +263,32 @@ test('2. Unified Ch16 binds capture contextmenu on window, silent Shift passthro
   assert.ok(mainItems.length >= 1 && mainItems.length <= 5, `main items=${mainItems.length}`);
   assert.ok((railBtns.length ? 1 : 0) + mainItems.length <= 7, 'Total rows must stay <= 7');
 
-  // forkSubmenu retired; shareCard submenu mounts .ag-cs-ctx-submenu with prism-reflect="bottom"
+  // A2: forkSubmenu retired & shareCard flattened (0 nested submenu on shareCard; exportMarkdown is direct top-level item)
   assert.equal(menu.querySelector('[data-ctx-action="forkSubmenu"]'), null, 'Conversation menu must retire forkSubmenu');
   const shareBtn = menu.querySelector('[data-ctx-action="shareCard"]');
-  assert.ok(shareBtn, 'Conversation menu must include shareCard');
-  shareBtn.click();
+  const exportMdBtn = menu.querySelector('[data-ctx-action="exportMarkdown"]');
+  assert.ok(shareBtn, 'Conversation menu without selection must include flat shareCard');
+  assert.ok(exportMdBtn, 'Conversation menu without selection must include flat exportMarkdown');
+  assert.equal(shareBtn.getAttribute('aria-haspopup'), null, 'Flattened shareCard must not be a submenu trigger');
+  assert.equal(doc.querySelector('.ag-cs-ctx-submenu'), null, 'Flattened shareCard must not open nested submenu');
+
+  // Verify submenu machinery still mounts .ag-cs-ctx-submenu with prism-reflect="bottom" for explicit submenu specs
+  ctl.openAt(240, 200, {
+    target: msg,
+    spec: {
+      zone: 'conversation', kind: 'message-bubble', lang: 'zh-CN',
+      quickActions: [],
+      items: [{ id: 'moreSub', label: 'More', submenu: [{ id: 'subA', label: 'A', run() {} }, { id: 'subB', label: 'B', run() {} }] }],
+    },
+  });
+  const subTrig = doc.querySelector('[data-ctx-action="moreSub"]');
+  assert.ok(subTrig);
+  subTrig.click();
   const sub = doc.querySelector('.ag-cs-ctx-submenu');
-  assert.ok(sub, 'Clicking shareCard must open submenu');
+  assert.ok(sub, 'Clicking explicit submenu row must open .ag-cs-ctx-submenu');
   assert.equal(sub.getAttribute('data-ag-cs-prism-box'), '1');
   assert.equal(sub.getAttribute('data-ag-cs-prism-reflect'), 'bottom');
-  assert.equal(sub.querySelectorAll('[role="menuitem"]').length, 2, 'Share submenu must expose 2 actions');
+  assert.equal(sub.querySelectorAll('[role="menuitem"]').length, 2, 'Submenu must expose 2 actions');
 
   // sync({ enabled: false }) deactivates cleanly and detaches window listener
   ctl.sync({ enabled: false });
@@ -613,5 +629,184 @@ test('diff-chip openInSidebar uses mode:"workbench" for omni.openFile and bypass
     assert.equal(chip.hasAttribute('data-ag-bypass-inline-diff'), false, 'temporary bypass attribute must be cleaned after click');
   } finally {
     idc.destroy();
+  }
+});
+
+test('foldStaticCssConstTokens preserves descendant space before :is/:where/:not/:: in static and interpolated CSS arrays', () => {
+  const { tokenizeJs } = require(path.join(ROOT, 'src', 'compiler', 'js-tokenizer.cjs'));
+  const { serializeTokens } = require(path.join(ROOT, 'src', 'compiler', 'js-serializer.cjs'));
+  const { foldStaticCssConstTokens } = require(path.join(ROOT, 'src', 'compiler', 'part-preprocess.cjs'));
+
+  const staticSrc = [
+    'const TEST_CSS = [',
+    "  'html[data-ag-cs-style]{',",
+    "  '& :is(.ag-cs-ctx-menu,.ag-cs-ctx-submenu){position:fixed;min-width:176px;}',",
+    "  '& [data-row] :not(.hidden) ::before{content:\"a : b\";color: red;}',",
+    "  '}',",
+    "].join('');",
+  ].join('\n');
+  const foldedStatic = serializeTokens(foldStaticCssConstTokens(tokenizeJs(staticSrc)));
+  assert.match(foldedStatic, /& :is\(\.ag-cs-ctx-menu,\.ag-cs-ctx-submenu\)\{position:fixed;min-width:176px\}/);
+  assert.doesNotMatch(foldedStatic, /&:is\(\.ag-cs-ctx-menu/);
+  assert.match(foldedStatic, /\[data-row\] :not\(\.hidden\) ::before\{content:\\"a : b\\";color:red\}/);
+
+  const interpSrc = [
+    'const X = ".extra";',
+    'const MIX_CSS = [',
+    "  'html[data-a] :is(.b,.c){color: #ffffff;}',",
+    "  '& .row ' + X + ' :where(.k){border: 1px solid ',",
+    '  X,',
+    "  ' !important;}',",
+    "].join('');",
+  ].join('\n');
+  const foldedInterp = serializeTokens(foldStaticCssConstTokens(tokenizeJs(interpSrc)));
+  assert.match(foldedInterp, /html\[data-a\] :is\(\.b,\.c\)\{color:#fff\}/);
+  assert.doesNotMatch(foldedInterp, /html\[data-a\]:is\(/);
+  const evalInterp = vm.runInNewContext(`${foldedInterp}; MIX_CSS;`, {});
+  assert.equal(evalInterp, 'html[data-a] :is(.b,.c){color:#fff}& .row .extra :where(.k){border: 1px solid .extra !important}');
+});
+
+test('compiled Ch16 contextMenu & Ch27/Ch29 bundles mount intact descendant :is() CSS rules in VM', () => {
+  const cdp = require(path.join(ROOT, 'cdp.js'));
+  const cfg = cdp.DEFAULT_CONFIG;
+  const runCompiled = (expr) => {
+    const styles = new Map();
+    const makeEl = (tag) => ({
+      tagName: String(tag).toUpperCase(),
+      id: '',
+      textContent: '',
+      style: { cssText: '' },
+      children: [],
+      classList: { contains: (c) => c === 'theme-standalone', add() {}, remove() {}, toggle() {} },
+      setAttribute(k, v) { if (k === 'id') this.id = String(v); },
+      getAttribute() { return ''; },
+      removeAttribute() {},
+      appendChild(c) { this.children.push(c); if (c.tagName === 'STYLE') styles.set(c.id || styles.size, c); return c; },
+      addEventListener() {},
+      removeEventListener() {},
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+    });
+    const head = makeEl('head'), body = makeEl('body'), de = makeEl('html');
+    const doc = {
+      head, body, documentElement: de, hidden: false,
+      createElement: makeEl,
+      getElementById(id) { return styles.get(id) || null; },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    const sb = {
+      window: null, globalThis: null, self: null, top: null, document: doc,
+      console, setTimeout: () => 0, clearTimeout: () => {},
+      requestAnimationFrame: () => 0, cancelAnimationFrame: () => {},
+      URL, Map, Set, WeakMap, WeakSet,
+      MutationObserver: class { observe() {} disconnect() {} },
+      navigator: { language: 'en' },
+      location: { href: 'http://localhost/', pathname: '/' },
+      addEventListener() {},
+      removeEventListener() {},
+      __agPrism: { getState: () => ({ cfg }) },
+    };
+    sb.window = sb; sb.globalThis = sb; sb.self = sb; sb.top = sb;
+    vm.runInNewContext(expr, sb);
+    return { sb, styles };
+  };
+
+  const ch16 = runCompiled(cdp.buildContextMenuChannelExpression(cfg));
+  const ctxCss = ch16.styles.get('ag-prism-ctx-menu-css')?.textContent || ch16.sb.__agPrismContextMenuCss || '';
+  assert.ok(ctxCss.includes('html[data-ag-cs-style]{& :is(.ag-cs-ctx-menu,.ag-cs-ctx-submenu){position:fixed'), 'Ch16 must keep descendant & :is(.ag-cs-ctx-menu) rule');
+  assert.ok(ctxCss.includes('& :is(.ag-cs-ctx-menu,.ag-cs-ctx-submenu)>.ag-cs-ctx-item'), 'Ch16 must keep descendant menuitem rule');
+  assert.equal(ctxCss.includes('&:is(.ag-cs-ctx-menu'), false, 'Ch16 must never collapse & :is( into &:is(');
+
+  const ch29 = runCompiled(cdp.buildNativeSkinChannel({ ...cfg, nativeSkin: { enabled: true } }));
+  const nsCss = [...ch29.styles.values()].map((s) => s.textContent).join('\n');
+  assert.ok(nsCss.includes('] :is('), 'Ch29 nativeSkin must preserve descendant ] :is( selectors');
+
+  const ch27 = runCompiled(cdp.buildCodexFlowChannel({ ...cfg, codexFlow: 'on' }));
+  const cfCss = [...ch27.styles.values()].map((s) => s.textContent).join('\n');
+  assert.ok(cfCss.includes('& :is('), 'Ch27 codexFlow must preserve descendant & :is( selectors');
+});
+
+test('A1/A2/A3 regression: selection-pill suppression, selection vs plain menu split, flattened shareCard & unified terminology', () => {
+  const cdp = require(path.join(ROOT, 'cdp.js'));
+  const zones = require(ZONES_PATH);
+  const i18nMod = require(I18N_PATH);
+  const cfI18n = require(path.join(ROOT, 'vendor', 'codex-flow', 'codex-flow-i18n.js'));
+  const env = createCtxUiEnv({ lang: 'zh-CN' });
+  const { doc, win, mk, ctl, setSelection } = env;
+
+  const conv = mk('div');
+  conv.setAttribute('data-testid', 'conversation-view');
+  const msg = mk('div');
+  msg.setAttribute('data-testid', 'planner-response-text');
+  msg.textContent = 'Selected assistant paragraph for A1/A2 verification.';
+  conv.appendChild(msg);
+
+  // Simulate Antigravity 2.43.1 native selection pill wrapped in .selection-quote-popup
+  const pillShell = mk('div');
+  pillShell.className = 'absolute select-none z-50 selection-popup selection-quote-popup';
+  const pill = mk('div');
+  pill.className = 'agy-selection-pill surface-glass';
+  const qBtn = mk('button');
+  qBtn.setAttribute('data-testid', 'selection-quote-button');
+  pill.appendChild(qBtn);
+  pillShell.appendChild(pill);
+  conv.appendChild(pillShell);
+  doc.body.appendChild(conv);
+
+  try {
+    // A1: Opening menu on selection sets data-ag-cs-ctx-open="1" & data-ag-cs-pill-suppressed="1" without removing pill or clearing selection
+    setSelection('Selected assistant');
+    const menuSel = ctl.openAt(260, 220, { target: msg, selectedText: 'Selected assistant' });
+    assert.ok(menuSel, 'Selection context menu must open');
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-ctx-open'), '1');
+    assert.equal(pillShell.getAttribute('data-ag-cs-pill-suppressed'), '1');
+    assert.equal(pill.isConnected, true, 'Native .agy-selection-pill DOM node must never be removed');
+    assert.equal(win.getSelection().toString(), 'Selected assistant', 'Current text selection must remain intact');
+
+    // A2 (with selection): rail=[copy], items ONLY [quote, askBtw] (0 openTurnDiff / shareCard / exportMarkdown)
+    const selItemIds = [...menuSel.querySelectorAll('.ag-cs-ctx-item')].map((b) => b.getAttribute('data-ctx-action'));
+    assert.deepEqual(selItemIds, ['quote', 'askBtw']);
+    assert.equal(menuSel.querySelector('.ag-cs-ctx-rail-btn')?.getAttribute('data-ctx-action'), 'copy');
+
+    // Closing restores attrs cleanly
+    ctl.close(true);
+    assert.equal(doc.documentElement.getAttribute('data-ag-cs-ctx-open'), null);
+    assert.equal(pillShell.getAttribute('data-ag-cs-pill-suppressed'), null);
+
+    // A2 (plain bubble, no selection): rail=[copy], flat items=[quote, askBtw, openTurnDiff, shareCard, exportMarkdown] (0 submenu)
+    const plainSpec = zones.buildMenuSpec(
+      { zone: 'conversation', kind: 'message-bubble', selectedText: '', messageText: msg.textContent, target: msg, turns: [{ role: 'assistant', text: msg.textContent }] },
+      { doc, win, cfg: { language: 'zh-CN' } }
+    );
+    assert.deepEqual(plainSpec.quickActions.map((q) => q.id), ['copy']);
+    assert.deepEqual(plainSpec.items.map((i) => i.id), ['quote', 'askBtw', 'openTurnDiff', 'shareCard', 'exportMarkdown']);
+    assert.equal(plainSpec.items.some((i) => Array.isArray(i.submenu)), false, 'Plain message-bubble menu must have 0 nested submenus');
+    assert.ok(stylesMod.ICONS.share && stylesMod.ICONS.markdown, 'share & markdown icons must exist in context-menu-styles');
+
+    // A1 CSS & teardown contract (0 :has() + symmetric cleanup)
+    assert.ok(stylesMod.CONTEXT_MENU_CSS.includes('&[data-ag-cs-ctx-open="1"] :is(.agy-selection-pill,.selection-quote-popup,[data-ag-cs-pill-suppressed="1"])'));
+    assert.equal(stylesMod.CONTEXT_MENU_CSS.includes(':has('), false);
+    assert.ok(cdp.REMOVE_EXPRESSION.includes('data-ag-cs-ctx-open'));
+    assert.ok(cdp.REMOVE_EXPRESSION.includes('data-ag-cs-pill-suppressed'));
+
+    // A3 terminology unification across zh-CN / zh-TW (0 legacy terms)
+    assert.equal(i18nMod.t('zh-CN', 'quoteReply'), '引用');
+    assert.equal(i18nMod.t('zh-CN', 'railAskBtw'), '侧边提问');
+    assert.equal(i18nMod.t('zh-CN', 'btwSel'), '侧边提问');
+    assert.equal(i18nMod.t('zh-CN', 'btwTurn'), '本轮侧边提问');
+    assert.equal(i18nMod.t('zh-CN', 'btwPlain'), '打开侧边提问');
+    assert.equal(i18nMod.t('zh-TW', 'quoteReply'), '引用');
+    assert.equal(i18nMod.t('zh-TW', 'railAskBtw'), '側邊提問');
+    assert.equal(cfI18n.t('zh-CN', 'quoteAsk'), '引用');
+    assert.equal(cfI18n.t('zh-TW', 'quoteAsk'), '引用');
+    const legacyRe = /引用追[问問]|侧边追问|側邊追問|旁路提[问問]/;
+    for (const rel of ['vendor/context-menu/context-menu-i18n.js', 'vendor/codex-flow/codex-flow-i18n.js', 'vendor/host-i18n/zh-CN.json', 'vendor/host-i18n/zh-TW.json']) {
+      assert.equal(legacyRe.test(fs.readFileSync(path.join(ROOT, rel), 'utf8')), false, `${rel} must contain 0 legacy terminology`);
+    }
+  } finally {
+    ctl.destroy();
   }
 });

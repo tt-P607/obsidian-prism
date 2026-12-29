@@ -15,8 +15,8 @@ const inlineMod = require(path.join(ROOT, 'vendor', 'codex-flow', 'codex-flow-in
 const clientMod = require(path.join(ROOT, 'vendor', 'codex-flow', 'codex-flow-client.js'));
 const basketMod = require(path.join(ROOT, 'src', 'runtime', 'annotation-basket.js'));
 
-const CANONICAL_11_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-const NON_CJK_8_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const CANONICAL_11_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
+const NON_CJK_8_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 
 const OWNED_SOURCE_FILES = [
@@ -772,4 +772,57 @@ test('Wave 4 Slice 4-A: codex-flow-client uses __agDomBus, filters Prism-owned m
   } finally {
     gal.destroy();
   }
+});
+
+test('Anti-flicker BackdropRoot & external-theme scrim parity across lightbox and all modal backdrops', () => {
+  const stylesSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'codex-flow', 'codex-flow-styles.js'), 'utf8');
+  const shareSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'context-menu', 'context-menu-share-card.js'), 'utf8');
+  const ctxStylesSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'context-menu', 'context-menu-styles.js'), 'utf8');
+  const sbSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'sidebar-studio', 'sidebar-client.js'), 'utf8');
+  const partSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'project-partitions', 'partitions-ui.js'), 'utf8');
+  const ssSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'side-stage', 'side-stage-styles.js'), 'utf8');
+
+  // 1) .ag-cf-lightbox must use opacity-only animation (no lingering transform BackdropRoot containing block)
+  const lbRule = stylesSrc.match(/& \.ag-cf-lightbox\{[^}]*\}/)?.[0] || '';
+  assert.ok(lbRule.includes('animation:ag-cf-fade-op'), 'Lightbox backdrop must use opacity-only ag-cf-fade-op animation');
+  assert.equal(lbRule.includes('ag-cf-lb-in'), false, 'Lightbox backdrop must not animate transform scale');
+  assert.equal(lbRule.includes('both'), false, 'Lightbox backdrop must not leave animation fill-mode:both');
+
+  // 2) .ag-cf-lb-hud must not stack a nested second backdrop-filter inside .ag-cf-lightbox
+  const hudRule = stylesSrc.match(/& \.ag-cf-lb-hud\{[^}]*\}/)?.[0] || '';
+  assert.equal(hudRule.includes('backdrop-filter'), false, '.ag-cf-lb-hud must not nest a second backdrop-filter inside .ag-cf-lightbox');
+
+  // 3) .ag-cf-lb-img only promotes will-change:transform while actively dragging
+  const imgRule = stylesSrc.match(/& \.ag-cf-lb-img\{[\s\S]*?\n/)?.[0] || '';
+  assert.ok(imgRule.includes('&[data-dragging="1"]{will-change:transform;'), '.ag-cf-lb-img must scope will-change:transform to [data-dragging="1"]');
+  assert.equal(imgRule.split('&[data-dragging="1"]')[0].includes('will-change:transform'), false, '.ag-cf-lb-img must not keep permanent idle will-change:transform');
+
+  // 4) Universal external-theme scrim/backdrop parity (0 hardcoded borealis, 0 :has()) across all 5 channels
+  for (const [name, src, needle] of [
+    ['codex-flow-styles', stylesSrc, '&[data-ag-theme-id]:not([data-ag-theme-id="classic"]) .ag-cf-lightbox{background:var(--ag-prism-bg-scrim,var(--scrim,rgba(8,9,12,.62)));backdrop-filter:var(--ag-prism-scrim-backdrop,none);}'],
+    ['context-menu-share-card', shareSrc, 'html[data-ag-theme-id]:not([data-ag-theme-id="classic"]) .ag-prism-share-backdrop{background:var(--ag-prism-bg-scrim,var(--scrim,rgba(8,9,12,.62)));backdrop-filter:var(--ag-prism-scrim-backdrop,none);}'],
+    ['context-menu-styles', ctxStylesSrc, '&[data-ag-theme-id]:not([data-ag-theme-id="classic"]) :is(.ag-cs-ctx-menu,.ag-cs-ctx-submenu){backdrop-filter:var(--ag-prism-scrim-backdrop,none)!important}'],
+    ['sidebar-client', sbSrc, 'html[data-ag-theme-id]:not([data-ag-theme-id="classic"]) .ag-prism-modal-backdrop{background:var(--ag-prism-bg-scrim,var(--scrim,rgba(8,9,12,.62)));backdrop-filter:var(--ag-prism-scrim-backdrop,none)}'],
+    ['partitions-ui', partSrc, '.ag-prism-part-dialog-backdrop{position:fixed;inset:0;z-index:2147483645;background:var(--scrim,rgba(0,0,0,.44));'],
+    ['side-stage-styles', ssSrc, '&[data-ag-theme-id]:not([data-ag-theme-id="classic"]) :is(.ag-ss-cap-hud,.ag-ss-cap-editor){backdrop-filter:var(--ag-prism-scrim-backdrop,none);}'],
+  ]) {
+    assert.ok(src.includes(needle), `${name} must declare external-theme scrim/backdrop parity rule`);
+    assert.equal(/\bborealis\b/i.test(needle), false, `${name} rule must stay theme-agnostic`);
+  }
+
+  // 5) Lightbox & share/part backdrops carry C2 dual-ownership markers and keep role="dialog" off fullscreen backdrops
+  const { doc, win } = createTestEnv();
+  const gal = galleryMod.createCodexFlowGallery({ win, doc });
+  try {
+    gal.openLightbox([{ displayName: 'shot.png', thumbUrl: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' }], 0);
+    const lb = doc.querySelector('.ag-cf-lightbox');
+    assert.ok(lb, 'openLightbox must mount .ag-cf-lightbox');
+    assert.equal(lb.getAttribute('data-ag-owned'), '1');
+    assert.equal(lb.getAttribute('data-ag-prism-theme-pack-owned'), '1');
+    assert.equal(lb.getAttribute('role'), null, 'Fullscreen backdrop must not carry role="dialog"');
+  } finally {
+    gal.destroy();
+  }
+  assert.equal(/bd\.setAttribute\('role',\s*'dialog'\)/.test(shareSrc), false, 'openImageLightboxFallback must set role="dialog" on inner dialog, not backdrop');
+  assert.equal(/ag-prism-part-dialog-backdrop',\s*null,\s*\{\s*role:\s*'dialog'/.test(partSrc), false, 'partitions dialog must set role="dialog" on inner dialog, not backdrop');
 });

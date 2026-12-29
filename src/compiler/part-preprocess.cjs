@@ -36,13 +36,21 @@ const DEFERRED_ROOT_MODULES = [
   'context-menu-btw.js',
 ];
 
+// Keep the CSS cascade and cache fingerprints on the same ordered inputs.
+function getCh1CssFiles(rootDir) {
+  return [
+    { rel: 'src/theme/prism-theme-tokens.css', optional: true },
+    { rel: 'style.css', optional: false },
+    { rel: 'src/theme/step-expand.css', optional: false },
+  ].map((file) => ({ ...file, fullPath: path.join(rootDir, file.rel) }));
+}
+
 const RUNTIME_PARTS = [
   'src/runtime/dom-bus.js',
   'src/runtime/reduced-motion-guard.js',
   'src/runtime/markdown-single-tilde-guard.js',
   'src/runtime/font-customizer.js',
   'src/runtime/titlebar-overlay.js',
-  'src/runtime/holiday-snow-enhancer.js',
   'src/runtime/ripple-worker.js',
   'src/runtime/strict-input-focus.js',
   'src/runtime/battery-power-guard.js',
@@ -107,7 +115,13 @@ function buildSyncRootFiles(rootDir = REPO_ROOT_DIR) {
   return out;
 }
 
-const SYNC_ROOT_FILES = buildSyncRootFiles(REPO_ROOT_DIR);
+let _syncRootFilesCache = null;
+function getSyncRootFiles() {
+  if (!_syncRootFilesCache) {
+    _syncRootFilesCache = buildSyncRootFiles(REPO_ROOT_DIR);
+  }
+  return _syncRootFilesCache;
+}
 
 function minifyEmbeddedGlslTemplates(src) {
   if (!src.includes('#version 300 es')) return src;
@@ -583,15 +597,21 @@ function foldStaticCssConstTokens(tokens) {
         }
         const afterJoin = closePos + 1 < sigIdx.length ? tokens[sigIdx[closePos + 1]] : null;
         if (ok && (!afterJoin || afterJoin.val === ';' || afterJoin.val === ',')) {
+          const minifyCssChunk = (rawChunk, hasPrevExpr, hasNextExpr) => {
+            const leadWs = hasPrevExpr && /^\s/.test(rawChunk);
+            const trailWs = hasNextExpr && /\s$/.test(rawChunk);
+            const body = minifyCss(rawChunk);
+            if (!body) return leadWs || trailWs ? ' ' : '';
+            const keepLead = leadWs && !/^[{};,>~)]/.test(body);
+            const keepTrail = trailWs && !/[{};,>~(:]$/.test(body);
+            return (keepLead ? ' ' : '') + body + (keepTrail ? ' ' : '');
+          };
           const segments = [];
           let strRun = [];
           const flushStrRun = (trailingSep) => {
             if (strRun.length === 0) return;
             const joined = strRun.join(sep) + (trailingSep ? sep : '');
-            const minChunk = isCssVar
-              ? joined.replace(/^\s+/, '').replace(/\s{2,}/g, ' ').replace(/\s*([{};:,])\s*/g, '$1')
-              : joined;
-            segments.push([{ type: 'lit', val: serializeJsValue(minChunk) }]);
+            segments.push({ kind: 'str', raw: joined });
             strRun = [];
           };
           for (let rIdx = 0; rIdx < elemRanges.length; rIdx++) {
@@ -620,23 +640,35 @@ function foldStaticCssConstTokens(tokens) {
               wrapped.push({ type: 'punc', val: '+' });
               wrapped.push({ type: 'lit', val: serializeJsValue(sep) });
             }
-            segments.push(wrapped);
+            segments.push({ kind: 'expr', tokens: wrapped });
           }
           flushStrRun(false);
-          if (segments.length === 1 && segments[0].length === 1 && segments[0][0].type === 'lit') {
-            const fullRaw = decodeSimpleJsString(segments[0][0].val);
-            const foldedText = fullRaw !== null ? (isCssVar ? minifyCss(fullRaw) : fullRaw) : null;
+          if (segments.length === 1 && segments[0].kind === 'str') {
+            const fullRaw = segments[0].raw;
+            const foldedText = isCssVar ? minifyCss(fullRaw) : fullRaw;
             edits.push({
               from: sigIdx[startSig],
               to: sigIdx[closePos],
-              repTokens: [{ type: 'lit', val: foldedText !== null ? serializeJsValue(foldedText) : segments[0][0].val }],
+              repTokens: [{ type: 'lit', val: serializeJsValue(foldedText) }],
             });
           } else if (isCssVar && segments.length > 0) {
             const repTokens = [];
+            let emitted = 0;
             for (let k = 0; k < segments.length; k++) {
-              if (k > 0) repTokens.push({ type: 'punc', val: '+' });
-              for (const tk of segments[k]) repTokens.push(tk);
+              const seg = segments[k];
+              if (seg.kind === 'str') {
+                const chunk = minifyCssChunk(seg.raw, k > 0, k + 1 < segments.length);
+                if (!chunk) continue;
+                if (emitted > 0) repTokens.push({ type: 'punc', val: '+' });
+                repTokens.push({ type: 'lit', val: serializeJsValue(chunk) });
+                emitted++;
+              } else {
+                if (emitted > 0) repTokens.push({ type: 'punc', val: '+' });
+                for (const tk of seg.tokens) repTokens.push(tk);
+                emitted++;
+              }
             }
+            if (repTokens.length === 0) repTokens.push({ type: 'lit', val: '""' });
             edits.push({ from: sigIdx[startSig], to: sigIdx[closePos], repTokens });
           }
           s = closePos;
@@ -695,11 +727,11 @@ function foldStaticCssConstTokens(tokens) {
   return out;
 }
 
-module.exports = {
+const partPreprocessExports = {
   DEFERRED_ROOT_MODULES,
+  getCh1CssFiles,
   RUNTIME_PARTS,
   SYNC_SUBDIRS,
-  SYNC_ROOT_FILES,
   buildSyncRootFiles,
   minifyEmbeddedGlslTemplates,
   stripJsFunctionsByName,
@@ -709,3 +741,11 @@ module.exports = {
   desugarInterpolatedTemplateTokens,
   foldStaticCssConstTokens,
 };
+
+Object.defineProperty(partPreprocessExports, 'SYNC_ROOT_FILES', {
+  enumerable: true,
+  configurable: true,
+  get: getSyncRootFiles,
+});
+
+module.exports = partPreprocessExports;

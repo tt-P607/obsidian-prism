@@ -1,4 +1,4 @@
-// Obsidian Prism — Phase 1 Theme Override & ViewTransition Controller (11 locales, 0 innerHTML)
+// Obsidian Prism — Phase 1 Theme Override & ViewTransition Controller (12 locales, 0 innerHTML)
 (function (root, factory) {
   const api = factory();
   if (root) root.__agPrismThemeToggle = api;
@@ -19,6 +19,7 @@
     tr: 'Açık|Koyu|Sağ tık: Oto|Duvar kağıdı modu (koyu optik) · Açık mod için tıklayın|Açık moda geçildi, duvar kağıdı duraklatıldı|Duvar kağıdına dön',
     vi: 'Sáng|Tối|Chuột phải: Tự động|Chế độ hình nền (quang học tối) · Nhấp để sang Sáng|Đã chuyển sang chế độ Sáng, tạm dừng hình nền|Về chế độ hình nền',
     'pt-BR': 'Claro|Escuro|Botão dir.: Auto|Modo papel de parede (ótica escura) · Clique para claro|Modo claro ativado, papel de parede pausado|Voltar ao papel de parede',
+    ru: 'Светлая|Тёмная|ПКМ: Авто|Режим обоев (тёмная оптика) · Нажмите для светлого|Включён светлый режим, обои на паузе|Вернуться к обоям',
   };
   const TC = 'theme-dark|theme-light|dark|light|dark-theme|light-theme'.split('|');
   const NT = 'ag-th-sw';

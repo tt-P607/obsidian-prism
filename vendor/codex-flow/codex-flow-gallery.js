@@ -10,7 +10,7 @@ const EXT='(?:png|jpe?g|webp|gif|bmp|avif|svg)',IMAGE_EXT_RE=new RegExp(`\\.${EX
 const qBr=(q)=>`(?<=${q})(?!https?:|data:|blob:)(?:[A-Za-z]:[\\\\/]|(?:\\.{1,2}|~)?\\/|[^\\s${q}<>|?*:\\r\\n\\\\/]+[\\\\/])[^${q}<>|?*:\\r\\n]+\\.${EXT}(?=${q})`;
 const BARE_IMG_RE=new RegExp(`(?:${qBr('"')}|${qBr("'")}|${qBr('`')}|(?<![A-Za-z0-9_])[A-Za-z]:[\\\\/][^\\s<>"'|?*:\\r\\n]+\\.${EXT}|(?<![${SL}):\\/.-])(?:\\.{1,2}\\/|~\\/|\\/(?![\\/\\s])|${SEG}\\/)(?:${SEG}\\/)*${SEG}\\.${EXT})(?=$|[\\s.,;:!?)\\]>"'\`])`,'gi');
 const SVG_EXT_RE=/\.svg(?:$|[?#])/i,STATIC_ART_RE=/^(?:https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?)?\/static\/artifacts\//i;
-const NO_TR='translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:,data-agi18n-ignore:true,data-ag-owned:1'.split(',').map((s)=>s.split(':'));
+const NO_TR='translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:,data-agi18n-ignore:true,data-ag-owned:1,data-ag-prism-theme-pack-owned:1'.split(',').map((s)=>s.split(':'));
 const makeIcon = G.__agPrismCodexFlowIcon || (typeof require === 'function' && require('./codex-flow-styles.js').makeIcon);
 
 const St=String,isA=Array.isArray,isFn=(v)=>typeof v==='function',isStr=(v)=>typeof v==='string',isObj=(v)=>Boolean(v&&typeof v==='object');
@@ -622,13 +622,16 @@ return null;
 function syncTurns(turns,opts){
 if(dead||!isA(turns))return;
 const cid=chkConv(),ex=opts?.excludeMap,preMap=opts?.preScannedMap,dirty=opts?.dirtyTurns,po=Boolean(opts?.processOnly),lK=St(getLang()||'en');
-const activeTurn=resolveActiveTurn(turns,opts),sameTurns=Boolean(dirty&&prevTurns.length===turns.length&&turns.every((el,idx)=>el===prevTurns[idx]));
+const activeTurn=resolveActiveTurn(turns,opts),forceFull=Boolean(opts?.forceFull),prevLen=prevTurns.length;
+let prefixSame=Boolean(dirty&&!forceFull&&prevLen>0&&turns.length>=prevLen);
+if(prefixSame){for(let i=0;i<prevLen;i++)if(turns[i]!==prevTurns[i]){prefixSame=false;break;}}
+const sameTurns=prefixSame&&turns.length===prevLen;
 prevTurns=turns.slice();
 for(let i=0;i<turns.length;i++){
 const te=turns[i],fe=turns.length-1-i,xs=ex?.get?.(te),p=ts.get(te),expF=fe<AUTO_EXPAND_RECENT_TURNS,xsN=xs?.size||0;
 const isStreaming=Boolean(te&&(te===activeTurn||ga(te,'data-ag-turn-running')==='1')),isDirty=Boolean(dirty&&dirty.has(te));
-const st=isStreaming?null:stM.get(te);
-if(st&&!isDirty&&(!p||!p.rootEl||live(p.rootEl))&&((sameTurns&&st.cid===cid&&st.po===po&&st.lK===lK&&st.exp===expF&&st.xs===xsN)||st.sK===turnSig(te,cid,po,lK,fe)))continue;
+const st=(isStreaming||forceFull)?null:stM.get(te),canReuse=sameTurns||(prefixSame&&i<prevLen-1);
+if(st&&!isDirty&&(!p||!p.rootEl||live(p.rootEl))&&((canReuse&&st.cid===cid&&st.po===po&&st.lK===lK&&st.exp===expF&&st.xs===xsN)||st.sK===turnSig(te,cid,po,lK,fe)))continue;
 if(isStreaming)stM.delete(te);
 const setSt=()=>{if(!isStreaming)stM.set(te,{sK:turnSig(te,cid,po,lK,fe),cid,po,lK,exp:expF,xs:xsN});};
 const pre=preMap?.get?.(te),raw=isA(pre)?pre:collectTurnImages(te),col=xs?.size?raw.filter((c)=>!xs.has(c.canonKey)):raw;

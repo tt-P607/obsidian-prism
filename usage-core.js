@@ -5,15 +5,15 @@
   const fin = Number.isFinite, isA = Array.isArray, M = Math, mx = M.max, mn = M.min, fl = M.floor, rd = M.round, S = String;
   const isS = (v) => typeof v === 'string', isN = (v) => typeof v === 'number', isB = (v) => typeof v === 'bigint';
   const numOr = (v) => (isB(v) ? Number(v) : v), isObj = (v) => !!(v && typeof v === 'object');
-  const toNum = (v) => { const n = isN(v) || isB(v) || isS(v) ? Number(v) : 0; return fin(n) ? n : 0; };
-  const L8 = 'zh-CN,zh-TW,en,ja,ko,es,fr,de,tr,vi,pt-BR'.split(',');
+  const toNum = (v) => (fin(v) ? v : isB(v) || isS(v) ? (fin((v = Number(v))) ? v : 0) : 0);
+  const L8 = 'zh-CN,zh-TW,en,ja,ko,es,fr,de,tr,vi,pt-BR,ru'.split(',');
   const resolveLang = (l) => {
     if (l === true) return 'zh-CN';
     const lo = S(l || '').trim().toLowerCase().replace(/_/g, '-');
-    return !lo ? 'en' : /^(?:yue|zh)(?:$|-)/.test(lo) ? (lo[0] === 'z' && /tw|hk|mo|hant/.test(lo) ? 'zh-TW' : 'zh-CN') : /^(?:pt(?:$|-)|portugu[eê]s|portuguese)/.test(lo) ? 'pt-BR' : /^(?:vi(?:$|-)|vietnamese|ti[eế]ng\s*vi[eệ]t)/.test(lo) ? 'vi' : lo.match(/^(en|ja|ko|es|fr|de|tr)(?:$|-)/)?.[1] || 'en';
+    return !lo ? 'en' : /^(?:yue|zh)(?:$|-)/.test(lo) ? (lo[0] === 'z' && /tw|hk|mo|hant/.test(lo) ? 'zh-TW' : 'zh-CN') : /^(?:pt(?:$|-)|portugu[eê]s|portuguese)/.test(lo) ? 'pt-BR' : /^(?:vi(?:$|-)|vietnamese|ti[eế]ng\s*vi[eệ]t)/.test(lo) ? 'vi' : /^(?:ru(?:$|-)|russian|русский)/.test(lo) ? 'ru' : lo.match(/^(en|ja|ko|es|fr|de|tr)(?:$|-)/)?.[1] || 'en';
   };
   const pick8 = (arr, l) => { const i = L8.indexOf(resolveLang(l)); return arr[i >= 0 ? i : 2] ?? arr[2]; };
-  const HOME_RANGES = 'all|0|全部,全部,All,全期間,전체,Todo,Tout,Alle,Tümü,Tất cả,Tudo;30d|30|30 天,30 天,30d,30日間,30일,30d,30j,30T,30 gün,30 ngày,30d;7d|7|7 天,7 天,7d,7日間,7일,7d,7j,7T,7 gün,7 ngày,7d'.split(';').map((s) => {
+  const HOME_RANGES = 'all|0|全部,全部,All,全期間,전체,Todo,Tout,Alle,Tümü,Tất cả,Tudo,Все;30d|30|30 天,30 天,30d,30日間,30일,30d,30j,30T,30 gün,30 ngày,30d,30д;7d|7|7 天,7 天,7d,7日間,7일,7d,7j,7T,7 gün,7 ngày,7d,7д'.split(';').map((s) => {
     const [id, d, ls] = s.split('|'), a = ls.split(',');
     return { id, days: +d, labelZh: a[0], labelEn: a[2], labels: Object.fromEntries(L8.map((k, i) => [k, a[i]])) };
   });
@@ -98,9 +98,9 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
     const h = ((fl(toNum(hour)) % 24) + 24) % 24, h12 = h % 12 || 12, pm = h >= 12 ? 1 : 0, l = resolveLang(langOrZh);
     if (l === 'fr') return h + 'h';
     if (l === 'de') return h + ' Uhr';
-    if (l === 'es' || l === 'tr' || l === 'vi' || l === 'pt-BR') return h + ':00';
+    if (l === 'es' || l === 'tr' || l === 'vi' || l === 'pt-BR' || l === 'ru') return h + ':00';
     if (l === 'en') return h12 + (pm ? ' PM' : ' AM');
-    const [a, b, s] = pick8(['上午 |下午 | 点', '上午 |下午 | 點', '', '午前 |午後 | 時', '오전 |오후 |시', '', '', '', '', '', ''], l).split('|');
+    const [a, b, s] = pick8(['上午 |下午 | 点', '上午 |下午 | 點', '', '午前 |午後 | 時', '오전 |오후 |시', '', '', '', '', '', '', ''], l).split('|');
     return (pm ? b : a) + h12 + s;
   };
   const tsToMs = (ts) => {
@@ -155,7 +155,7 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
   };
 
   const M_KEYS = 'input,output,cacheRead,cacheWrite,total,calls'.split(',');
-  const mkMod = () => Object.fromEntries(M_KEYS.map((k) => [k, 0]));
+  const mkMod = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0, calls: 0 });
   const mkDay = () => ({ ...mkMod(), hours: new Array(24).fill(0), models: {} });
   const addHrs = (t, s) => {
     if (isA(s)) for (let h = 0; h < 24; h++) t[h] += toNum(s[h]);
@@ -179,65 +179,66 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
     return { cells, peak };
   };
 
-  const L8_T = `你的 Token 用量相当于 {c} 本{t}。|您的 Token 用量相當於 {c} 本{t}。|You've used ~{c}× the tokens in {t}.|消費トークン数は{t} {c} 冊分に相当します。|사용한 토큰은 {t} 약 {c}권 분량입니다.|Has usado ~{c}× los tokens de {t}.|Vous avez utilisé ~{c}× les tokens de {t}.|Verbraucht: ~{c}× die Token von {t}.|Yaklaşık {c} adet {t} kadar token kullandınız.|Bạn đã dùng lượng token tương đương ~{c}× cuốn {t}.|Você usou ~{c}× os tokens de {t}.
-预计 {e}后耗尽|預計 {e}後耗盡|Est. empty in {e}|約{e}で枯渇予測|약 {e} 후 소진|Se agota en ~{e}|Vide dans ~{e}|Leer in ~{e}|Tahmini {e} içinde biter|Dự kiến cạn sau {e}|Esgota em ~{e}
-{e}后重置 · 预计结余 {p}%|{e}後重設 · 預計結餘 {p}%|Resets in {e} · Est. {p}% left|{e}後に更新 · 予測残 {p}%|{e} 후 초기화 · 예상 잔여 {p}%|Reinicio en {e} · Est. {p}%|Reset dans {e} · Est. {p}%|Reset in {e} · Ca. {p}%|{e} sonra yenilenir · Tahmini %{p} kalır|Làm mới sau {e} · Dự kiến còn {p}%|Renova em {e} · Est. {p}% restante
-模型配额|模型配額|Quota Pool|クォータ|할당량 풀|Cuota|Quota|Kontingent|Kota Havuzu|Quota|Grupo de Cota
-即将刷新|即將重設|Refreshing|間もなく更新|곧 초기화|Actualizando|Actualisation|Aktualisiert|Yenileniyor|Đang làm mới|Atualizando
-提前耗尽|提前耗盡|Depleting early|早期枯渇予測|조기 소진 예상|Se agota pronto|Épuisement rapide|Bald erschöpft|Erken tükeniyor|Sắp cạn sớm|Esgotando cedo
-配速偏紧|配速偏緊|Burning fast|消費やや速め|소모 빠름|Consumo rápido|Conso rapide|Hoher Verbrauch|Hızlı tüketim|Tiêu thụ nhanh|Consumo rápido
-配额充裕|配額充裕|On track|ペース良好|정상 페이스|En rango|Dans les temps|Im Plan|Normal tempo|Ổn định|No ritmo
-待命充裕|待命充裕|Standby|待機中|대기 중|En espera|En veille|Bereit|Beklemede|Sẵn sàng|Em espera
-你的计费 Token 用量相当于 {c} 本{t}。|您的計費 Token 用量相當於 {c} 本{t}。|Your billable token usage equals ~{c}× {t}.|課金トークン使用量は{t} {c} 冊分に相当します。|과금 토큰 사용량은 {t} 약 {c}권 분량입니다.|Tu uso de tokens facturables equivale a ~{c}× {t}.|Vos jetons facturés équivalent à ~{c}× {t}.|Dein berechneter Token-Verbrauch entspricht ~{c}× {t}.|Ücretli token kullanımınız yaklaşık {c} adet {t} değerindedir.|Lượng token tính phí tương đương ~{c}× cuốn {t}.|Seu uso de tokens cobráveis equivale a ~{c}× {t}.
-偏快|偏快|Fast|速め|빠름|Rápido|Rapide|Schnell|Hızlı|Nhanh|Rápido
-正常|正常|On pace|適正|적정|Normal|Normal|Im Takt|Dengeli|Ổn định|No ritmo
-偏慢|偏慢|Slow|緩やか|여유|Lento|Lent|Langsam|Yavaş|Chậm|Lento
-应余 {p}%|應餘 {p}%|Exp {p}%|目安 {p}%|예상 {p}%|Esp. {p}%|Att. {p}%|Soll {p}%|Bekl. %{p}|Dự kiến {p}%|Esp. {p}%`.split('\n').map((s) => s.split('|'));
+  const L8_T = `你的 Token 用量相当于 {c} 本{t}。|您的 Token 用量相當於 {c} 本{t}。|You've used ~{c}× the tokens in {t}.|消費トークン数は{t} {c} 冊分に相当します。|사용한 토큰은 {t} 약 {c}권 분량입니다.|Has usado ~{c}× los tokens de {t}.|Vous avez utilisé ~{c}× les tokens de {t}.|Verbraucht: ~{c}× die Token von {t}.|Yaklaşık {c} adet {t} kadar token kullandınız.|Bạn đã dùng lượng token tương đương ~{c}× cuốn {t}.|Você usou ~{c}× os tokens de {t}.|Использовано ~{c}× токенов книги «{t}».
+预计 {e}后耗尽|預計 {e}後耗盡|Est. empty in {e}|約{e}で枯渇予測|약 {e} 후 소진|Se agota en ~{e}|Vide dans ~{e}|Leer in ~{e}|Tahmini {e} içinde biter|Dự kiến cạn sau {e}|Esgota em ~{e}|Оценка исчерпания: ~{e}
+{e}后重置 · 预计结余 {p}%|{e}後重設 · 預計結餘 {p}%|Resets in {e} · Est. {p}% left|{e}後に更新 · 予測残 {p}%|{e} 후 초기화 · 예상 잔여 {p}%|Reinicio en {e} · Est. {p}%|Reset dans {e} · Est. {p}%|Reset in {e} · Ca. {p}%|{e} sonra yenilenir · Tahmini %{p} kalır|Làm mới sau {e} · Dự kiến còn {p}%|Renova em {e} · Est. {p}% restante|Сброс через {e} · Ост. ~{p}%
+模型配额|模型配額|Quota Pool|クォータ|할당량 풀|Cuota|Quota|Kontingent|Kota Havuzu|Quota|Grupo de Cota|Пул квот
+即将刷新|即將重設|Refreshing|間もなく更新|곧 초기화|Actualizando|Actualisation|Aktualisiert|Yenileniyor|Đang làm mới|Atualizando|Обновление
+提前耗尽|提前耗盡|Depleting early|早期枯渇予測|조기 소진 예상|Se agota pronto|Épuisement rapide|Bald erschöpft|Erken tükeniyor|Sắp cạn sớm|Esgotando cedo|Скоро иссякнет
+配速偏紧|配速偏緊|Burning fast|消費やや速め|소모 빠름|Consumo rápido|Conso rapide|Hoher Verbrauch|Hızlı tüketim|Tiêu thụ nhanh|Consumo rápido|Быстрый расход
+配额充裕|配額充裕|On track|ペース良好|정상 페이스|En rango|Dans les temps|Im Plan|Normal tempo|Ổn định|No ritmo|В графике
+待命充裕|待命充裕|Standby|待機中|대기 중|En espera|En veille|Bereit|Beklemede|Sẵn sàng|Em espera|Ожидание
+你的计费 Token 用量相当于 {c} 本{t}。|您的計費 Token 用量相當於 {c} 本{t}。|Your billable token usage equals ~{c}× {t}.|課金トークン使用量は{t} {c} 冊分に相当します。|과금 토큰 사용량은 {t} 약 {c}권 분량입니다.|Tu uso de tokens facturables equivale a ~{c}× {t}.|Vos jetons facturés équivalent à ~{c}× {t}.|Dein berechneter Token-Verbrauch entspricht ~{c}× {t}.|Ücretli token kullanımınız yaklaşık {c} adet {t} değerindedir.|Lượng token tính phí tương đương ~{c}× cuốn {t}.|Seu uso de tokens cobráveis equivale a ~{c}× {t}.|Расход оплач. токенов: ~{c}× «{t}».
+偏快|偏快|Fast|速め|빠름|Rápido|Rapide|Schnell|Hızlı|Nhanh|Rápido|Быстро
+正常|正常|On pace|適正|적정|Normal|Normal|Im Takt|Dengeli|Ổn định|No ritmo|Норма
+偏慢|偏慢|Slow|緩やか|여유|Lento|Lent|Langsam|Yavaş|Chậm|Lento|Медленно
+应余 {p}%|應餘 {p}%|Exp {p}%|目安 {p}%|예상 {p}%|Esp. {p}%|Att. {p}%|Soll {p}%|Bekl. %{p}|Dự kiến {p}%|Esp. {p}%|План {p}%`.split('\n').map((s) => s.split('|'));
   const t8 = (i, l) => pick8(L8_T[i], l);
 
-  // ── v0.9.1 Unified Quota Pools (Gemini + Claude / GPT) & Linear Depletion Forecast ──
-  const Q_CL = /claude|anthropic|gpt|openai/i, Q_GM = /gemini|google|neon|carbon|hydrogen|argon|helium|orchestrator|wtu/i;
-  const qKindOf = (s) => (Q_CL.test(s) ? 'claude' : Q_GM.test(s) ? 'gemini' : '');
-  const quotaGroupKind = (g) => (!isObj(g) ? 'other' : qKindOf([g.id, g.groupId, g.name, g.label, g.displayName, g.windows?.['5h']?.id || g.fiveHour?.id, g.windows?.weekly?.id || g.weekly?.id].join(' ')) || (g.description && qKindOf(g.description)) || 'other');
-  const Q_KIND_LBL = { claude: 'Claude / GPT', gemini: 'Gemini' };
-  const quotaRemaining = (b, nowMs = Date.now()) => {
-    if (!isObj(b) || b.available === false || b.disabled === true) return null;
-    const nowV = numOr(nowMs), now = fin(nowV) ? nowV : Date.now(), t = b.resetAt ?? b.resetTime, r0 = numOr(t);
-    const rMs = isN(r0) ? (r0 > 1e11 ? r0 : r0 * 1000) : isS(t) && t.trim() ? (/^\d+(?:\.\d+)?$/.test(t.trim()) ? (+t > 1e11 ? +t : +t * 1000) : Date.parse(t)) : isObj(t) && t.seconds != null ? Number(t.seconds) * 1000 : NaN;
-    if (b.expired === true || (fin(rMs) && rMs <= now)) return 1;
-    const r = numOr(b.remaining ?? b.remainingFraction), n = isN(r) ? r : isS(r) && r.trim() ? Number(r) : NaN;
-    return fin(n) ? mx(0, mn(1, n)) : null;
+  // ── v0.9.1 Unified Quota Pools & Sliding-Window Forecast ──
+  const E90='hydro3|hel1|lith1|b6yll1|bor4|carb4|nitro3|oxy3|fluor2|ne4|sod1|magnes1|al5in1|al5in5|silic4|phosphorus|sulfur|chlor2|arg4|potass1|calc1|scand1|titan1|vanad1|chrom1|manganese|ir4|cobalt|nickel|copp6|zinc|gall1|g6man1|arsenic|selen1|brom2|krypt4|rubid1|str4t1|yttr1|zirc41|niob1|molybden5|technet1|ruthen1|rhod1|pallad1|silv6|cadm1|ind1|tin|antim4y|tellur1|iod2|xen4|caes1|ces1|bar1|lanthan5|hafn1|tantal5|tungsten|rhen1|osm1|irid1|platin5|gold|m6cury|thall1|lead|bismuth|pol41|astat2|rad4|franc1|rad1|actin1|ruth6ford1|dubn1|seaborg1|bohr1|hass1|meitn61|darmstadt1|roent31|cop6nic1|nih41|fl6ov1|moscov1|liv6mor1|tenness2|oganess4'.replace(/6/g,'er').replace(/5/g,'um').replace(/4/g,'on').replace(/3/g,'gen').replace(/2/g,'ine').replace(/1/g,'ium'),E90S=new Set(E90.split('|')),Q_CL=/claude|anthropic|gpt|openai/i,Q_GM=new RegExp(`gemini|google|orchestrator|wtu|(?:^|[^a-z])(?:${E90})(?:$|[^a-z])`,'i');
+  const qKindOf=s=>Q_CL.test(s)?'claude':Q_GM.test(s)?'gemini':'';
+  const quotaGroupKind=g=>!isObj(g)?'other':qKindOf([g.id,g.groupId,g.name,g.label,g.displayName,g.windows?.['5h']?.id||g.fiveHour?.id,g.windows?.weekly?.id||g.weekly?.id].join(' '))||(g.description&&qKindOf(g.description))||'other';
+  const Q_KIND_LBL={claude:'Claude / GPT',gemini:'Gemini'};
+  const quotaRemaining=(b,nowMs=Date.now())=>{
+    if(!isObj(b)||b.available===false||b.disabled===true)return null;
+    const nowV=numOr(nowMs),now=fin(nowV)?nowV:Date.now(),t=b.resetAt??b.resetTime,r0=numOr(t);
+    const rMs=isN(r0)?(r0>1e11?r0:r0*1e3):isS(t)&&t.trim()?(/^\d+(?:\.\d+)?$/.test(t.trim())?(+t>1e11?+t:+t*1e3):Date.parse(t)):isObj(t)&&t.seconds!=null?Number(t.seconds)*1e3:NaN;
+    if(b.expired===true||(fin(rMs)&&rMs<=now))return 1;
+    const r=numOr(b.remaining??b.remainingFraction),n=isN(r)?r:isS(r)&&r.trim()?Number(r):NaN;
+    return fin(n)?mx(0,mn(1,n)):null;
   };
-  const quotaWindows = (g) => (isObj(g) ? [['5h', g.windows?.['5h'] || g.fiveHour], ['weekly', g.windows?.weekly || g.weekly]].filter(([, b]) => b && quotaRemaining(b) !== null) : []);
-  const ETA_U = '天|小时|分|分钟|,天|小時|分|分鐘|,d|h|m|m| ,日|時間|分|分|,일|시간|분|분| ,d|h|m|m| ,j|h|m|m| ,T|Std|m|m| ,g|sa|dk|dk| , ngày| giờ| phút| phút| ,d|h|m|min| '.split(',');
-  const fmtEtaSec = (s, l) => {
-    const d = fl(s / 86400), h = fl((s % 86400) / 3600), m = fl((s % 3600) / 60), u = pick8(ETA_U, l).split('|');
-    return d > 0 ? `${d}${u[0]}${u[4]}${h}${u[1]}` : h > 0 ? `${h}${u[1]}${u[4]}${m}${u[2]}` : `${mx(1, m)}${u[3]}`;
-  };
-  const shortEta = (ms, l) => { l = resolveLang(l); const v = numOr(ms); return v > 0 && fin(v) ? fmtEtaSec(mx(1, rd(v / 1000)), l) : t8(4, l); };
-  const quotaForecast = (bucket, windowKey, nowMs = Date.now()) => {
-    const rem = quotaRemaining(bucket, nowMs);
-    if (rem === null) return null;
-    const now = numOr(nowMs), spanMs = windowKey === 'weekly' ? 6048e5 : 18e6, r0 = numOr(bucket?.resetAt ?? bucket?.resetTime);
-    const resetMs = isN(r0) ? (r0 > 1e11 ? r0 : r0 * 1000) : (tsToMs(r0) || NaN);
-    const mk = (endRemaining, forecastDrop, willExhaust, exhaustInMs, paceRatio, status, resetAtMs, resetInMs, expectedRemaining = null, paceDelta = null, paceTrend = 'idle') => ({ window: windowKey, remaining: rem, endRemaining, forecastDrop, willExhaust, exhaustInMs, paceRatio, status, resetAtMs, resetInMs, expectedRemaining, paceDelta, paceTrend });
-    if (!fin(resetMs) || resetMs <= now) return mk(rem, 0, false, null, 0, rem < 1 ? 'ok' : 'idle', fin(resetMs) ? resetMs : null, 0);
-    const leftMs = mx(0, mn(spanMs, resetMs - now)), elapsedMs = mx(0, spanMs - leftMs), used = mx(0, 1 - rem);
-    const hasExp = leftMs > 0 && leftMs < spanMs && (rem < 0.995 || leftMs < spanMs * 0.98);
-    const expRem = hasExp ? +mx(0, mn(1, leftMs / spanMs)).toFixed(4) : null;
-    const paceDelta = expRem === null ? null : +(rem - expRem).toFixed(4);
-    const paceTrend = expRem === null ? 'idle' : ((rem <= 0.01 && expRem > 0.02) || paceDelta <= -0.05) ? 'fast' : paceDelta >= 0.05 ? 'slow' : 'on_track';
-    if (used < 0.005 || elapsedMs < 18e4) return mk(rem, 0, rem <= 0.005, rem <= 0.005 ? 0 : null, 0, rem <= 0.005 ? 'exhaust' : 'idle', resetMs, leftMs, expRem, paceDelta, paceTrend);
-    const burn = used / mx(elapsedMs, windowKey === 'weekly' ? 72e5 : 9e5), endRem = mx(0, mn(rem, rem - burn * leftMs));
-    const ideal = spanMs > 0 ? elapsedMs / spanMs : 0, pace = ideal > 0.02 ? used / ideal : used / 0.02, toZero = burn > 0 ? rem / burn : Infinity;
-    const exh = rem <= 0.01 || (toZero < leftMs * 0.95 && used >= 0.06);
-    return mk(endRem, mx(0, rem - endRem), exh, fin(toZero) && exh ? mx(0, rd(toZero)) : null, +pace.toFixed(2), exh ? 'exhaust' : pace > 1.18 && used >= 0.05 ? 'tight' : used < 0.01 ? 'idle' : 'ok', resetMs, leftMs, expRem, paceDelta, paceTrend);
+  const quotaWindows=g=>isObj(g)?[['5h',g.windows?.['5h']||g.fiveHour],['weekly',g.windows?.weekly||g.weekly]].filter(([,b])=>b&&quotaRemaining(b)!==null):[];
+  const ETA_U='天|小时|分|分钟|,天|小時|分|分鐘|,d|h|m|m| ,日|時間|分|分|,일|시간|분|분| ,d|h|m|m| ,j|h|m|m| ,T|Std|m|m| ,g|sa|dk|dk| , ngày| giờ| phút| phút| ,d|h|m|min| ,д|ч|м|мин| '.split(',');
+  const fmtEtaSec=(s,l)=>{const d=fl(s/86400),h=fl((s%86400)/3600),m=fl((s%3600)/60),u=pick8(ETA_U,l).split('|');return d>0?`${d}${u[0]}${u[4]}${h}${u[1]}`:h>0?`${h}${u[1]}${u[4]}${m}${u[2]}`:`${mx(1,m)}${u[3]}`;};
+  const shortEta=(ms,l)=>{l=resolveLang(l);const v=numOr(ms);return v>0&&fin(v)?fmtEtaSec(mx(1,rd(v/1e3)),l):t8(4,l);};
+  const quotaForecast=(b,wk,nowMs=Date.now())=>{
+    const rem=quotaRemaining(b,nowMs);if(rem===null)return null;
+    const now=numOr(nowMs),isW=wk==='weekly',sp=isW?6048e5:18e6,th=isW?.1:.05,r0=numOr(b?.resetAt??b?.resetTime),rMs=isN(r0)?(r0>1e11?r0:r0*1e3):(tsToMs(r0)||NaN);
+    const mk=(er,fd,we,ei,pr,st,ra,ri,ex=null,pd=null,pt='idle')=>({window:wk,remaining:rem,endRemaining:er,forecastDrop:fd,willExhaust:we,exhaustInMs:ei,paceRatio:pr,status:st,resetAtMs:ra,resetInMs:ri,expectedRemaining:ex,paceDelta:pd,paceTrend:pt});
+    if(!fin(rMs)||rMs<=now)return mk(rem,0,false,null,0,rem<1?'ok':'idle',fin(rMs)?rMs:null,0);
+    const lf=mx(0,mn(sp,rMs-now)),el=mx(0,sp-lf),used=mx(0,1-rem);
+    const bkP=b?.pace,bkT=b?.paceTrend,hasBk=isObj(b)&&(isN(b.expPct)||bkT==='fast'||bkT==='on_track'||bkT==='slow'||bkP==='low'||bkP==='tight'||bkP==='ok'||bkP==='idle');
+    if(hasBk){
+      const ex=isN(b.expPct)&&fin(b.expPct)?mx(0,mn(1,b.expPct/100)):null,pd=ex===null?null:+(rem-ex).toFixed(4);
+      const pt=(bkT==='fast'||bkT==='on_track'||bkT==='slow')?bkT:(bkT==='idle'||ex===null)?'idle':((rem<=.01&&ex>.02)||pd<=-th)?'fast':pd>=th?'slow':'on_track';
+      const em=isN(b.etaMs)&&fin(b.etaMs)&&b.etaMs>=0?rd(b.etaMs):null,we=rem<=.005||(em!==null&&lf>0&&em<lf*.95);
+      const er=em>0&&lf>0?mx(0,mn(rem,rem-(rem/em)*lf)):rem<=.005?0:rem,pr=ex!==null&&ex<.98?+((1-rem)/mx(.02,1-ex)).toFixed(2):0;
+      const st=(rem<=.005||(we&&(bkP==='low'||bkP==='tight')))?'exhaust':(bkP==='low'||bkP==='tight')?'tight':bkP==='idle'?'idle':'ok';
+      return mk(er,mx(0,rem-er),we,we?(em??(rem<=.005?0:null)):null,pr,st,rMs,lf,ex,pd,pt);
+    }
+    const ex=(lf>0&&lf<sp&&(rem<.995||lf<sp*.98))?+mx(0,mn(1,lf/sp)).toFixed(4):null,pd=ex===null?null:+(rem-ex).toFixed(4);
+    const pt=ex===null?'idle':((rem<=.01&&ex>.02)||pd<=-th)?'fast':pd>=th?'slow':'on_track';
+    if(used<.005||el<6e4)return mk(rem,0,rem<=.005,rem<=.005?0:null,0,rem<=.005?'exhaust':'idle',rMs,lf,ex,pd,pt);
+    const burn=used/mx(el,wk==='weekly'?72e5:9e5),er=mx(0,mn(rem,rem-burn*lf)),id=el/sp,pr=id>.02?used/id:used/.02,tz=burn>0?rem/burn:Infinity,we=rem<=.01||(tz<lf*.95&&(rem<=.35||pt==='fast'||tz<=72e5));
+    return mk(er,mx(0,rem-er),we,fin(tz)&&we?mx(0,rd(tz)):null,+pr.toFixed(2),we?'exhaust':pr>1.18&&used>=.05&&(rem<=.35||pt==='fast')?'tight':'ok',rMs,lf,ex,pd,pt);
   };
   const quotaPaceMeta = (fc, langOrZh) => {
     if (!isObj(fc) || !isN(fc.expectedRemaining) || !fin(fc.expectedRemaining)) return null;
     const l = resolveLang(langOrZh), rem = isN(fc.remaining) ? mx(0, mn(1, fc.remaining)) : 0, exp = mx(0, mn(1, fc.expectedRemaining));
     const delta = isN(fc.paceDelta) ? fc.paceDelta : +(rem - exp).toFixed(4);
-    const trend = fc.paceTrend === 'fast' || fc.paceTrend === 'slow' || fc.paceTrend === 'on_track' ? fc.paceTrend : fc.paceTrend === 'steady' ? 'on_track' : ((rem <= 0.01 && exp > 0.02) || delta <= -0.05 ? 'fast' : delta >= 0.05 ? 'slow' : 'on_track');
+    const th = fc.window === 'weekly' ? 0.1 : 0.05;
+    const trend = fc.paceTrend === 'fast' || fc.paceTrend === 'slow' || fc.paceTrend === 'on_track' ? fc.paceTrend : fc.paceTrend === 'steady' ? 'on_track' : ((rem <= 0.01 && exp > 0.02) || delta <= -th ? 'fast' : delta >= th ? 'slow' : 'on_track');
     const sev = trend === 'fast' ? (rem <= 0.15 || delta <= -0.2 ? 2 : 1) : 0;
     const label = t8(trend === 'fast' ? 10 : trend === 'slow' ? 12 : 11, l);
     const remPct = rd(rem * 100), expPct = rd(exp * 100), signedDiff = remPct - expPct, diffPct = M.abs(signedDiff);
@@ -251,27 +252,27 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
   const tsSec = (ts) => (!ts ? 0 : isS(ts) ? (fin(Date.parse(ts)) ? Date.parse(ts) / 1000 : toNum(ts)) : durSec(ts));
   const Q_IDX = { exhaust: 5, tight: 6, ok: 7, idle: 8 };
   const capW = (w) => (w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : '');
-  const fmtEff = (e) => (!e || e === 'n' || e === 'tiered' || e === 'default' ? '' : e === 'xhigh' ? 'XHigh' : e === 'extra-high' ? 'Extra High' : capW(e));
-  const normRollupModel = (raw) => {
-    if (!isS(raw) || !raw) return S(raw || 'Unknown');
-    const t = raw.trim();
-    if (!t) return 'Unknown';
-    const al = ROLLUP_ALIAS[t.toLowerCase()];
-    if (al) return al;
-    const cl = t.replace(/\s*\[\s*\d+(?:\.\d+)?\s*[km](?:-context)?\s*\]/ig, '').trim();
-    const n = cl.toLowerCase().replace(/^model[-_]+(?!placeholder)/, '').replace(/(\d)[._-](\d)/g, '$1.$2').replace(/[\s()_]+/g, '-').replace(/(?:^|-)tiered(?=-|$)/g, '').replace(/-+/g, '-').replace(/^-|-$/g, '');
-    let m = n.match(/^gemini-(3(?:\.\d+)?|2\.5)-(flash-lite|flash|pro|ultra|lite)(?:-(n|xhigh|extra-high|extra|high|medium|low|thinking|default))?(?:-[a-z])?$/);
-    if (m) { const f = m[2].split('-').map(capW).join(' '), e = fmtEff(m[3]); return `Gemini ${m[1]} ${f}${e ? ` (${e})` : ''}`; }
-    m = n.match(/^gemini-(?:4-)?(neon|carbon|argon|hydrogen|helium|pro|flash(?:-next)?|ultra|lite)(?:-(?:[a-z]-)?(xhigh|extra-high|extra|high|medium|low|thinking|default|n)(?:-[a-z])?|-[a-z])?$/);
-    if (m) { const e = fmtEff(m[2]); return `Gemini ${m[1].split('-').map(capW).join(' ')}${e ? ` (${e})` : ''}`; }
-    m = n.match(/^gemini-4(?:\.\d+)?(?:-(n|xhigh|extra-high|extra|high|medium|low|thinking|default))?$/);
-    if (m) { const e = fmtEff(m[1]); return `Gemini 4${e ? ` (${e})` : ''}`; }
-    m = n.match(/^(?:gemini-pro-)?orchestrator(?:-(neon|carbon|argon|hydrogen|helium))?$/);
-    if (m) return `Orchestrator${m[1] ? ` (${capW(m[1])})` : ''}`;
-    m = n.match(/^claude-(sonnet|opus|haiku)-(\d+(?:\.\d+)?)(?:-(thinking|extra-high|xhigh|high|medium|low|max))?(?:-\d{8})?$/);
-    if (m) { const e = fmtEff(m[3]); return `Claude ${capW(m[1])} ${m[2]}${e ? ` (${e})` : ''}`; }
+  const fmtEff=e=>(!e||e==='n'||e==='tiered'||e==='default'?'':e==='xhigh'?'XHigh':e==='extra-high'||e==='extra'?'Extra High':e==='med'?'Medium':capW(e));
+  const EFF_S=new Set('off|minimal|low|medium|med|high|xhigh|extra|ultra|max|thinking|default'.split('|'));
+  const fmtSfx=w=>!w?'':(w.length<=2||/^v\d+[a-z0-9]*$/i.test(w))?w.toUpperCase():capW(w);
+  const peelT=(a,lg)=>{const sf=[];let ef='';for(let i=0;i<a.length;i++){const x=a[i];if(x==='extra'&&a[i+1]==='high'){ef='extra-high';i++;continue;}if(lg&&x==='n')continue;if(EFF_S.has(x)){ef=x;continue;}sf.push(x);}return[sf.length?'-'+sf.map(fmtSfx).join('-'):'',fmtEff(ef)];};
+  const _nmC=new Map(),normRM=raw=>{
+    const t=raw.trim();if(!t)return'Unknown';const al=ROLLUP_ALIAS[t.toLowerCase()];if(al)return al;
+    const n=t.replace(/\s*\[\s*\d+(?:\.\d+)?\s*[km](?:-context)?\s*\]/ig,'').trim().toLowerCase().replace(/^model[-_]+(?!placeholder)/,'').replace(/(\d)[._-](\d)/g,'$1.$2').replace(/[\s()_]+/g,'-').replace(/(?:^|-)tiered(?=-|$)/g,'').replace(/-+/g,'-').replace(/^-|-$/g,'');
+    let m=n.match(/^(?:gemini-pro-)?orchestrator(?:-([a-z]+))?$/);
+    if(m){const s=m[1]&&E90S.has(m[1])?m[1]:'';if(!m[1]||s)return`Orchestrator${s?` (${capW(s)})`:''}`;}
+    m=n.match(/^gemini-(3(?:\.\d+)?|2\.5)-(flash-lite|flash|pro|ultra|lite)(?:-(.+))?$/);
+    if(m){const[sx,ef]=peelT(m[3]?m[3].split('-'):[],1);return`Gemini ${m[1]} ${m[2].split('-').map(capW).join(' ')}${sx}${ef?` (${ef})`:''}`;}
+    if(n.startsWith('gemini-')){
+      const p=n.split('-').slice(1),g=p[0]&&/^\d+(?:\.\d+)?$/.test(p[0])?p.shift():'';
+      if(p.length){const two=p[0]==='flash'&&(p[1]==='next'||p[1]==='lite'),b=two?`${p[0]}-${p[1]}`:(E90S.has(p[0])||/^(?:pro|flash|ultra|lite)$/.test(p[0]))?p[0]:'';if(b){const[sx,ef]=peelT(p.slice(two?2:1),0),kg=g&&g!=='4'?g+' ':'';return`Gemini ${kg}${b.split('-').map(capW).join(' ')}${sx}${ef?` (${ef})`:''}`;}}
+      if(g)return`Gemini ${g}`;
+    }
+    m=n.match(/^claude-(sonnet|opus|haiku)-(\d+(?:\.\d+)?)(?:-(thinking|extra-high|xhigh|high|medium|low|ultra|minimal|off|max))?(?:-\d{8})?$/);
+    if(m){const ef=fmtEff(m[3]);return`Claude ${capW(m[1])} ${m[2]}${ef?` (${ef})`:''}`;}
     return t;
   };
+  const normRollupModel=raw=>{if(!isS(raw)||!raw)return S(raw||'Unknown');let r=_nmC.get(raw);if(r!==undefined)return r;r=normRM(raw);if(_nmC.size>=2048)_nmC.clear();_nmC.set(raw,r);return r;};
 
   return {
     HOME_CHART_DAYS: 30, HOME_MODEL_ROWS: 6, HOME_RANGES, HOME_BOOKS,
@@ -334,100 +335,63 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
       };
     },
     aggregateUsageRollup: (recs, rId, bPk, zh, nowD, opts = {}) => {
-      const list = isA(recs) ? recs : [], rObj = HOME_RANGES.find((r) => r.id === rId) || HOME_RANGES[0], st0 = hRngS(rObj.days, nowD);
-      const inR = (d) => st0 === null || d >= st0, wsF = isS(opts?.workspace) && opts.workspace && opts.workspace !== 'all' ? opts.workspace : '', incA = opts?.includeArchived !== false;
-      const metricMode = opts?.metricMode === 'billable' ? 'billable' : 'all';
-      const pickTok = (o) => {
-        if (!o) return 0;
-        const tot = toNum(o.total);
-        if (metricMode !== 'billable') return tot;
-        return o.input != null || o.output != null || o.cacheWrite != null
-          ? mx(0, toNum(o.input) + toNum(o.cacheWrite) + toNum(o.output))
-          : mx(0, tot - toNum(o.cacheRead));
-      };
-      const byId = new Map();
-      for (const r of list) if (r?.cascadeId) byId.set(r.cascadeId, r);
-      const walk = (rec, fn) => { for (let c = rec, h = 0; c && h < 5; h++) { const v = fn(c); if (v) return v; if (!c.parentId || eqId(c.parentId, c.cascadeId)) break; c = byId.get(c.parentId); } return ''; };
-
-      let totT = 0, mT = 0, subT = 0, totC = 0, totIn = 0, totCR = 0, hasA = false;
-      const cc = [0, 0, 0, 0], sets = [new Set(), new Set(), new Set(), new Set()], actD = new Set();
-      const hrs = new Array(24).fill(0), mTot = {}, dTot = {}, dMod = {}, wsM = {};
-
-      for (let i = 0; i < list.length; i++) {
-        const rec = list[i];
-        if (!rec?.days) continue;
-        const rid = rec.cascadeId || S(i), isC = !!rec._cold, cN = isC ? mx(1, toNum(rec._sc || 1)) : 1;
-        const bump = (idx) => (isC ? (cc[idx] += cN) : sets[idx].add(rid));
-        const isS0 = !!(rec.subagent && !eqId(rec.parentId, rec.cascadeId) && (rec.parentId || !eqId(rec.rootId || rec.rootConversationId, rec.cascadeId)));
-        const isA0 = !!walk(rec, (c) => c.archived);
-        if (!isS0 && isA0) hasA = true;
-        const wsId = S(walk(rec, (c) => c.workspace) || ''), dKs = Object.keys(rec.days), okW = !wsF || wsId === wsF;
-        if (!isS0 && isA0 && okW && dKs.some((dk) => inR(dk) && (toNum(rec.days[dk]?.total) > 0 || toNum(rec.days[dk]?.calls) > 0))) bump(2);
-        if (!incA && isA0) continue;
-
-        const wsE = wsId ? (wsM[wsId] ||= { id: wsId, tokens: 0, s: new Set(), c: 0 }) : null;
-        let hitS = false, hitW = false;
-        const cMod = isC && !isS0 ? new Set() : null;
-        for (const dk of dKs) {
-          const day = rec.days[dk];
-          if (!day) continue;
-          const rawDT = toNum(day.total), dT = pickTok(day), dC = toNum(day.calls), okR = inR(dk);
-          if (wsE && okR) { wsE.tokens += dT; if (!isS0 && (rawDT > 0 || dC > 0)) isC ? (!hitW && (wsE.c += cN, hitW = true)) : wsE.s.add(rid); }
-          if (!okW) continue;
-          dTot[dk] = (dTot[dk] || 0) + dT;
-          if (day.models) {
-            for (const mId in day.models) {
-              const mt = pickTok(day.models[mId]);
-              if (metricMode !== 'billable' || mt > 0) { const dm = dMod[dk] ||= {}, nm = normRollupModel(mId); dm[nm] = (dm[nm] || 0) + mt; }
-            }
+      const list=isA(recs)?recs:[],rObj=HOME_RANGES.find(r=>r.id===rId)||HOME_RANGES[0],st0=hRngS(rObj.days,nowD),cSt=hRngS(rObj.days&&rObj.days<30?rObj.days:30,nowD);
+      const inR=d=>st0===null||d>=st0,wsF=isS(opts?.workspace)&&opts.workspace&&opts.workspace!=='all'?opts.workspace:'',incA=opts?.includeArchived!==false;
+      const bil=opts?.metricMode==='billable',metricMode=bil?'billable':'all';
+      const pickTok=o=>{if(!o)return 0;const t=toNum(o.total);return !bil?t:o.input!=null||o.output!=null||o.cacheWrite!=null?mx(0,toNum(o.input)+toNum(o.cacheWrite)+toNum(o.output)):mx(0,t-toNum(o.cacheRead));};
+      const byId=new Map();for(const r of list)if(r?.cascadeId)byId.set(r.cascadeId,r);
+      const walk=(rec,fn)=>{for(let c=rec,h=0;c&&h<5;h++){const v=fn(c);if(v)return v;if(!c.parentId||eqId(c.parentId,c.cascadeId))break;c=byId.get(c.parentId);}return'';};
+      let totT=0,mT=0,subT=0,totC=0,totIn=0,totCR=0,totUnc=0,totOut=0,hasA=false;
+      const cc=[0,0,0,0],sets=[new Set(),new Set(),new Set(),new Set()],actD=new Set(),hrs=new Array(24).fill(0),mTot={},dTot={},dMod={},wsM={};
+      for(let i=0;i<list.length;i++){
+        const rec=list[i],ds=rec?.days;if(!ds)continue;
+        const rid=rec.cascadeId||S(i),isC=!!rec._cold,cN=isC?mx(1,toNum(rec._sc||1)):1,bump=x=>isC?(cc[x]+=cN):sets[x].add(rid);
+        const isS0=!!(rec.subagent&&!eqId(rec.parentId,rec.cascadeId)&&(rec.parentId||!eqId(rec.rootId||rec.rootConversationId,rec.cascadeId)));
+        const isA0=!!walk(rec,c=>c.archived);if(!isS0&&isA0)hasA=true;
+        const wsId=S(walk(rec,c=>c.workspace)||''),okW=!wsF||wsId===wsF;
+        if(!isS0&&isA0&&okW)for(const dk in ds){const dd=ds[dk];if(dd&&inR(dk)&&(toNum(dd.total)>0||toNum(dd.calls)>0)){bump(2);break;}}
+        if(!incA&&isA0)continue;
+        const wsE=wsId?(wsM[wsId]||={id:wsId,tokens:0,s:new Set(),c:0}):null,cMod=isC&&!isS0?new Set():null;let hitS=false,hitW=false;
+        for(const dk in ds){
+          const day=ds[dk];if(!day)continue;
+          const rawDT=toNum(day.total),dT=pickTok(day),dC=toNum(day.calls),okR=inR(dk);
+          if(wsE&&okR){wsE.tokens+=dT;if(!isS0&&(rawDT>0||dC>0))isC?(!hitW&&(wsE.c+=cN,hitW=true)):wsE.s.add(rid);}
+          if(!okW)continue;
+          dTot[dk]=(dTot[dk]||0)+dT;
+          if(okR){
+            if(rawDT>0||dC>0){if(dk!=='1970-01-01')actD.add(dk);if(!hitS){hitS=true;isS0?bump(3):(bump(0),!isA0&&bump(1));}}
+            totT+=dT;isS0?(subT+=dT):(mT+=dT);totC+=dC;
+            const dCR=toNum(day.cacheRead),dIn0=toNum(day.input),dOut0=toNum(day.output);totUnc+=dIn0;totOut+=dOut0;totIn+=dIn0+dCR+toNum(day.cacheWrite);totCR+=dCR;addHrs(hrs,day.hours);
           }
-          if (!okR) continue;
-          if (rawDT > 0 || dC > 0) { if (dk !== '1970-01-01') actD.add(dk); if (!hitS) { hitS = true; if (isS0) bump(3); else { bump(0); if (!isA0) bump(1); } } }
-          totT += dT;
-          if (isS0) subT += dT; else mT += dT;
-          totC += dC;
-          const dCR = toNum(day.cacheRead);
-          totIn += toNum(day.input) + dCR + toNum(day.cacheWrite);
-          totCR += dCR;
-          addHrs(hrs, day.hours);
-          for (const mId in day.models || {}) {
-            const md = day.models[mId], nm = normRollupModel(mId), en = mTot[nm] ||= { id: nm, ...mkMod(), tokens: 0, subagentTokens: 0, s: new Set(), c: 0 }, mt = pickTok(md);
-            for (const k of M_KEYS) if (k !== 'total') en[k] += toNum(md[k]);
-            en.tokens += mt;
-            if (isS0) en.subagentTokens += mt;
-            else if (cMod) { if (!cMod.has(nm)) { cMod.add(nm); en.c += cN; } }
-            else en.s.add(rid);
+          const mods=day.models,okC=dk>=cSt;
+          if(mods&&(okC||okR)){
+            let dm=okC?dMod[dk]:0;
+            for(const mId in mods){
+              const md=mods[mId],mt=pickTok(md),nm=normRollupModel(mId);
+              if(okC&&(!bil||mt>0)){dm||=dMod[dk]={};dm[nm]=(dm[nm]||0)+mt;}
+              if(okR){
+                const en=mTot[nm]||={id:nm,...mkMod(),tokens:0,subagentTokens:0,s:new Set(),c:0};
+                for(const k of M_KEYS)if(k!=='total')en[k]+=toNum(md[k]);en.tokens+=mt;
+                if(isS0)en.subagentTokens+=mt;else if(cMod){if(!cMod.has(nm)){cMod.add(nm);en.c+=cN;}}else en.s.add(rid);
+              }
+            }
           }
         }
       }
-
-      let bH = 0, hS = 0;
-      for (let h = 0; h < 24; h++) { hS += hrs[h]; if (hrs[h] > hrs[bH]) bH = h; }
-      const models = Object.values(mTot).map(({ s, c, ...m }) => { const inp = m.input + m.cacheRead + m.cacheWrite; return { ...m, cacheHitRate: inp > 0 ? m.cacheRead / inp : null, sessions: s.size + c }; }).sort((a, b) => b.tokens - a.tokens || b.calls - a.calls || a.id.localeCompare(b.id));
-      const workspaces = Object.values(wsM).map((w) => ({ id: w.id, tokens: w.tokens, sessions: w.s.size + w.c })).filter((w) => w.tokens > 0 || w.sessions > 0).sort((a, b) => b.tokens - a.tokens || a.id.localeCompare(b.id));
-
-      let funBook = null;
-      if (totT > 0) {
-        const pk = isN(bPk) && fin(bPk) ? mx(0, mn(0.999999, bPk)) : 0.07;
-        let idx = mn(HOME_BOOKS.length - 1, fl(pk * HOME_BOOKS.length));
-        while (idx >= 0 && totT < HOME_BOOKS[idx].tokens) idx -= 1;
-        if (idx >= 0) { const b = HOME_BOOKS[idx], l = resolveLang(zh); funBook = t8(metricMode === 'billable' ? 9 : 0, l).replace('{c}', fmtHC(mx(1, rd(totT / b.tokens)))).replace('{t}', hBkT(b, l)); }
+      let bH=0,hS=0;for(let h=0;h<24;h++){hS+=hrs[h];if(hrs[h]>hrs[bH])bH=h;}
+      const models=Object.values(mTot).map(({s,c,...m})=>{const inp=m.input+m.cacheRead+m.cacheWrite;return{...m,cacheHitRate:inp>0?m.cacheRead/inp:null,sessions:s.size+c};}).sort((a,b)=>b.tokens-a.tokens||b.calls-a.calls||a.id.localeCompare(b.id));
+      const workspaces=Object.values(wsM).map(w=>({id:w.id,tokens:w.tokens,sessions:w.s.size+w.c})).filter(w=>w.tokens>0||w.sessions>0).sort((a,b)=>b.tokens-a.tokens||a.id.localeCompare(b.id));
+      let funBook=null;
+      if(totT>0){
+        const pk=isN(bPk)&&fin(bPk)?mx(0,mn(0.999999,bPk)):0.07;let idx=mn(HOME_BOOKS.length-1,fl(pk*HOME_BOOKS.length));
+        while(idx>=0&&totT<HOME_BOOKS[idx].tokens)idx-=1;
+        if(idx>=0){const b=HOME_BOOKS[idx],l=resolveLang(zh);funBook=t8(bil?9:0,l).replace('{c}',fmtHC(mx(1,rd(totT/b.tokens)))).replace('{t}',hBkT(b,l));}
       }
-      const cSt = hRngS(rObj.days > 0 && rObj.days < 30 ? rObj.days : 30, nowD);
-      return {
-        metricMode,
-        sessions: sets[0].size + cc[0], activeSessions: sets[1].size + cc[1], archivedSessions: sets[2].size + cc[2], hasArchived: hasA, subagentSessions: sets[3].size + cc[3],
-        calls: totC, tokens: totT, mainTokens: mT, subagentTokens: subT, totalInput: totIn, cacheReadTokens: totCR,
-        cacheHitRate: totIn > 0 ? totCR / totIn : null, activeDays: actD.size,
-        peakHour: hS > 0 ? fmtHH(bH, zh) : null, model: models[0]?.id || null,
-        grid: hGrid(dTot, nowD), funBook, models,
-        modelDays: Object.keys(dMod).filter((dk) => dk >= cSt).sort().map((dk) => ({ date: dk, models: dMod[dk] })),
-        workspaces,
-      };
+      return{metricMode,sessions:sets[0].size+cc[0],activeSessions:sets[1].size+cc[1],archivedSessions:sets[2].size+cc[2],hasArchived:hasA,subagentSessions:sets[3].size+cc[3],calls:totC,tokens:totT,mainTokens:mT,subagentTokens:subT,totalInput:totIn,uncachedInput:totUnc,outputTokens:totOut,cacheReadTokens:totCR,cacheHitRate:totIn>0?totCR/totIn:null,activeDays:actD.size,peakHour:hS>0?fmtHH(bH,zh):null,model:models[0]?.id||null,grid:hGrid(dTot,nowD),funBook,models,modelDays:Object.keys(dMod).sort().map(dk=>({date:dk,models:dMod[dk]})),workspaces};
     },
     homeRangeLabel: (r, l) => ((r = isS(r) ? HOME_RANGES.find((x) => x.id === r) || HOME_RANGES[0] : r) ? (r.labels && (r.labels[resolveLang(l)] ?? r.labels.en)) || r.labelEn || '' : ''),
     formatCompactTokens: (c) => { const v = toNum(c); for (const [b, u] of [[1e9, 'B'], [1e6, 'M'], [1e3, 'k']]) { const s = rd((v / b) * 10) / 10; if (s >= 1) return s + u; } return S(rd(v)); },
-    homeShortDateFormat: (l) => new Intl.DateTimeFormat(pick8('zh-CN,zh-TW,en-US,ja-JP,ko-KR,es-ES,fr-FR,de-DE,tr-TR,vi-VN,pt-BR'.split(','), l), { month: 'short', day: 'numeric' }),
+    homeShortDateFormat: (l) => new Intl.DateTimeFormat(pick8('zh-CN,zh-TW,en-US,ja-JP,ko-KR,es-ES,fr-FR,de-DE,tr-TR,vi-VN,pt-BR,ru-RU'.split(','), l), { month: 'short', day: 'numeric' }),
     homeShortDate: (f, d) => { const p = S(d || '').split('-'); return p.length === 3 ? f.format(new Date(+p[0], +p[1] - 1, +p[2])) : S(d || ''); },
     quotaGroupLabel: (g, l) => Q_KIND_LBL[quotaGroupKind(g)] || S(g?.name || g?.id || '').trim() || t8(3, l),
     chooseQuotaGroup: (groups, models, sid) => {
@@ -435,7 +399,7 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
       if (!list.length) return null;
       if (sid) { const hit = list.find((g) => g.id === sid || g.name === sid); if (hit) return hit; }
       const byK = (k) => list.find((g) => quotaGroupKind(g) === k), ms = (isA(models) ? models.join(' ') : S(models || '')).toLowerCase();
-      return (/claude|anthropic|sonnet|opus|haiku|gpt|openai|o1|o3|o4/.test(ms) ? byK('claude') : /gemini|carbon|hydrogen|neon|argon|helium|orchestrator|pro|flash/.test(ms) ? byK('gemini') : null) || list.find((g) => quotaWindows(g).length > 0) || list[0];
+      return (/claude|anthropic|sonnet|opus|haiku|gpt|openai|o1|o3|o4/.test(ms) ? byK('claude') : /gemini|orchestrator|pro|flash/.test(ms) || Q_GM.test(ms) ? byK('gemini') : null) || list.find((g) => quotaWindows(g).length > 0) || list[0];
     },
     groupQuotaPace: (group, langOrZh, nowMs = Date.now()) => {
       const l = resolveLang(langOrZh), forecasts = quotaWindows(group).map(([wk, b]) => quotaForecast(b, wk, nowMs)).filter(Boolean), rank = { exhaust: 3, tight: 2, ok: 1, idle: 0 };

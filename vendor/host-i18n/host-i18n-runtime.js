@@ -22,12 +22,8 @@ var EN_ALPHA_RE = /[a-zA-Z]/;
 var _engMod = (root && root.__agPrismHostI18nEngine) || (typeof globalThis !== 'undefined' && globalThis.__agPrismHostI18nEngine) || (typeof module === 'object' && typeof require === 'function' ? require('./host-i18n-engine.js') : null);
 var _engRes = _engMod.createHostI18nEngineMod(root, EN_ALPHA_RE, ZH_CHAR_RE, hasOwn, isFn);
 var resolveDefaultReverseModule = _engRes[0], splitOuterWhitespace = _engRes[1], createHostI18nEngine = _engRes[2];
-function toLookupMap(input) {
-var arr = typeof input === 'string' ? input.split('|') : input;
-var map = Object.create(null);
-for (var i = 0; i < arr.length; i++) map[arr[i]] = 1;
-return map;
-}
+function o0() { return Object.create(null); }
+function toLookupMap(input) { var arr = typeof input === 'string' ? input.split('|') : input, map = o0(); for (var i = 0; i < arr.length; i++) map[arr[i]] = 1; return map; }
 var _t2OwnIg = typeof WeakSet === 'function' ? new WeakSet() : null;
 function hasExtIgAttr(el) { return hasAttr(el, 'data-agi18n-ignore') && getAttr(el, 'data-agi18n-ignore') !== 'false' && !(_t2OwnIg && _t2OwnIg.has(el)); }
 function hasSkipI18nAttr(el) { return hasAttr(el, 'data-ag-owned') || hasAttr(el, 'data-ag-no-i18n') || hasExtIgAttr(el); }
@@ -604,14 +600,43 @@ var p = el.parentElement;
 if (p && p.nodeType === 1 && getAttr(p, 'role') !== 'dialog' && isSmallHoverControlSelf(p)) return true;
 return false;
 }
+function normMode(m) { return m === 'on' || m === 'off' ? m : 'auto'; }
+function setRootAttr(doc, val) { try { var el = doc && doc.documentElement; if (el) { if (val === null) { if (isFn(el.removeAttribute)) el.removeAttribute('data-ag-prism-host-i18n'); } else if (isFn(el.setAttribute)) el.setAttribute('data-ag-prism-host-i18n', val); } } catch (e) {} }
+function probeFastYield(win, doc, m, locale, owned) {
+var n = detectLayer1External(win, doc, owned);
+if (n && n.hit && n.provider === 'native-host-i18n') return ['external-ui-zh', 'native-host-i18n', n];
+var x = m === 'auto' && detectExternalLocalization(win, doc, { locale: locale, ownedLang: owned });
+return x && x.detected ? [x.reason || 'external-ui-zh', x.provider || 'generic-external', n] : [null, null, n];
+}
+function createYieldedHandle(win, doc, mode, locale, saved, fy) {
+var ys = { active: false, mode: mode, status: 'yielded', reason: fy[0], detectedProvider: fy[1], translatedCount: 0, restoredCount: 0, blockedCount: 0, yielded: true }, inner = null;
+setRootAttr(doc, 'yielded');
+var h = {
+getStatus: function () { return inner ? inner.getStatus() : Object.assign({}, ys); },
+destroy: function () { if (inner) { inner.destroy(); inner = null; } setRootAttr(doc, null); saved = win = doc = null; ys.active = ys.yielded = false; ys.status = 'off'; ys.reason = 'destroyed'; ys.detectedProvider = null; },
+setMode: function (nm, fr) {
+if (inner) return inner.setMode(nm, fr);
+if (!saved) return h.getStatus();
+var m = normMode(nm), re = probeFastYield(win, doc, m, locale, null);
+if (re[0]) { ys.mode = m; ys.status = 'yielded'; ys.reason = re[0]; ys.detectedProvider = re[1]; ys.yielded = true; setRootAttr(doc, 'yielded'); return h.getStatus(); }
+var no = Object.assign({}, saved, { mode: m }); saved = null;
+if (win && win.__agPrismHostI18n === h) win.__agPrismHostI18n = null;
+inner = mountHostI18n(no); if (win) win.__agPrismHostI18n = h; return inner.getStatus();
+},
+scan: function () { return inner ? inner.scan() : h.getStatus(); },
+};
+if (win) win.__agPrismHostI18n = h;
+return h;
+}
 function mountHostI18n(options) {
-var opts = options || {};
-var win = opts.root || (typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : null);
-var doc = opts.doc || (win && win.document) || (typeof document !== 'undefined' ? document : null);
+var o = options || {}, win = o.root || (typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : null), doc = o.doc || (win && win.document) || (typeof document !== 'undefined' ? document : null);
 try { if (win && win.__agPrismHostI18n && isFn(win.__agPrismHostI18n.destroy)) win.__agPrismHostI18n.destroy(); } catch (e) {}
-var mode = opts.mode === 'on' || opts.mode === 'off' ? opts.mode : 'auto';
-var locale = opts.locale === 'tr' || opts.locale === 'vi' || opts.locale === 'pt-BR' || opts.locale === 'zh-TW' ? opts.locale : 'zh-CN';
+var m = normMode(o.mode), loc = o.locale === 'tr' || o.locale === 'vi' || o.locale === 'pt-BR' || o.locale === 'zh-TW' ? o.locale : 'zh-CN', fy = probeFastYield(win, doc, m, loc, null);
+return fy[0] ? createYieldedHandle(win, doc, m, loc, o, fy) : mountFullHostI18n(o, win, doc, m, loc, fy);
+}
+function mountFullHostI18n(opts, win, doc, mode, locale, preProbe) {
 var initialHtmlLang, ownedLang = null;
+function isDead() { return !state.active || state.destroyed; }
 var nowFn = isFn(opts.nowFn) ? opts.nowFn : function () { return Date.now(); };
 var perfNowFn = isFn(opts.perfNowFn) ? opts.perfNowFn : isFn(opts.nowFn) ? nowFn : (typeof performance !== 'undefined' && isFn(performance.now) ? function () { return performance.now(); } : nowFn);
 var setTimeoutFn = isFn(opts.setTimeoutFn) ? opts.setTimeoutFn : function (fn, ms) { return setTimeout(fn, ms); };
@@ -620,20 +645,20 @@ var hasCustomRaf = isFn(opts.rafFn);
 var hasRafSupport = hasCustomRaf || Boolean(win && isFn(win.requestAnimationFrame));
 var rafFn = hasCustomRaf ? opts.rafFn : (win && isFn(win.requestAnimationFrame) ? function (cb) { return win.requestAnimationFrame(cb); } : function (cb) { return setTimeoutFn(cb, 16); });
 var cancelRafFn = isFn(opts.cancelRafFn) ? opts.cancelRafFn : (win && isFn(win.cancelAnimationFrame) ? function (id) { win.cancelAnimationFrame(id); } : function (id) { clearTimeoutFn(id); });
-var customMutationObserver = opts.MutationObserver || null, inputDict = opts.dict || { exact: {}, patterns: [] };
+var customMutationObserver = opts.MutationObserver || null, rawDict = opts.dict && typeof opts.dict === 'object' ? opts.dict : null;
 var customReversePatterns = opts.reversePatterns || null, customReverseOverrides = opts.reverseExactOverrides || null, customReverseCrossRules = opts.reverseCrossNodeRules || null;
-var seedExact = Object.create(null);
-if (inputDict.exact && typeof inputDict.exact === 'object') for (var sk in inputDict.exact) if (hasOwn.call(inputDict.exact, sk)) seedExact[sk] = inputDict.exact[sk];
-var internalDictSeed = { exact: seedExact, patterns: Array.isArray(inputDict.patterns) ? inputDict.patterns.slice() : [], rules: Array.isArray(inputDict.rules) ? inputDict.rules.slice() : [] };
-inputDict = options = opts = null;
-var forwardEngine = null, reverseEngine = null, activeEngine = null, translateSingleUnit = null, translatedValues = Object.create(null), _acnr = [];
+opts = null;
+var forwardEngine = null, reverseEngine = null, activeEngine = null, translateSingleUnit = null, translatedValues = o0(), _acnr = [];
+function normDict(d) { var ex = d && d.exact && typeof d.exact === 'object' && !Array.isArray(d.exact) ? d.exact : {}, pt = d && Array.isArray(d.patterns) ? d.patterns : [], rl = d && Array.isArray(d.rules) ? d.rules : []; return d && ex === d.exact && pt === d.patterns && rl === d.rules ? d : { exact: ex, patterns: pt, rules: rl }; }
+function dropEngines(all) { activeEngine = translateSingleUnit = null; translatedValues = o0(); _acnr = []; if (all) forwardEngine = reverseEngine = null; }
 function selectEngineForMode(targetMode) {
 if (targetMode === 'off') {
-if (!reverseEngine) reverseEngine = createHostI18nEngine(internalDictSeed, { direction: 'reverse', reversePatterns: customReversePatterns, reverseExactOverrides: customReverseOverrides, reverseCrossNodeRules: customReverseCrossRules, root: win });
-activeEngine = reverseEngine; translateSingleUnit = reverseEngine.translateUnit; translatedValues = Object.create(null); _acnr = reverseEngine.crossNodeRules || [];
+if (!reverseEngine) reverseEngine = createHostI18nEngine(rawDict ? normDict(rawDict) : { exact: (forwardEngine && forwardEngine.exactDict) || {} }, { direction: 'reverse', reversePatterns: customReversePatterns, reverseExactOverrides: customReverseOverrides, reverseCrossNodeRules: customReverseCrossRules, root: win });
+activeEngine = reverseEngine; translateSingleUnit = reverseEngine.translateUnit; translatedValues = o0(); _acnr = reverseEngine.crossNodeRules || [];
 } else {
-if (!forwardEngine) forwardEngine = createHostI18nEngine(internalDictSeed, { direction: 'forward', locale: locale, root: win });
-activeEngine = forwardEngine; translateSingleUnit = forwardEngine.translateUnit || forwardEngine.translate; translatedValues = forwardEngine.translatedValues || Object.create(null); _acnr = [];
+if (!forwardEngine) forwardEngine = createHostI18nEngine(normDict(rawDict), { direction: 'forward', locale: locale, root: win });
+if (targetMode === 'on') rawDict = null;
+activeEngine = forwardEngine; translateSingleUnit = forwardEngine.translateUnit || forwardEngine.translate; translatedValues = forwardEngine.translatedValues || o0(); _acnr = [];
 }
 }
 var state = { active: false, mode: mode, locale: locale, status: 'off', reason: null, detectedProvider: null, yielded: false, destroyed: false };
@@ -657,20 +682,18 @@ var _pwb = false, hibernating = false, _mwp = false, _hd = false, _isd = false;
 var lastFastPassAt = 0, lastFastPassCount = 0;
 var MAX_NODES_PER_FRAME = 80, FRAME_BUDGET_MS = 5, INITIAL_SYNC_MAX_NODES = 160, INITIAL_SYNC_BUDGET_MS = 5;
 var MAX_PENDING_NODES = 4096, _L2W = 1200, CONFLICT_WINDOW_MS = 3000, NODE_CONFLICT_THRESHOLD = 3, GLOBAL_CONFLICT_NODE_THRESHOLD = 5, OFF_RETRY_DELAY_MS = 16;
+function docEl() { return doc && doc.documentElement; }
 function isDocHidden() { return Boolean(doc && doc.hidden === true); }
-function isWinBlurAttrSet() { return Boolean(doc && doc.documentElement && getAttr(doc.documentElement, 'data-ag-cs-win-blur') === '1'); }
-function isPeriodicPickerOpen() { return Boolean(doc && doc.documentElement && getAttr(doc.documentElement, 'data-ag-pp-open') === '1'); }
+function isWinBlurAttrSet() { var e = docEl(); return Boolean(e && getAttr(e, 'data-ag-cs-win-blur') === '1'); }
+function isPeriodicPickerOpen() { var e = docEl(); return Boolean(e && getAttr(e, 'data-ag-pp-open') === '1'); }
 function isPerformancePerfMode() {
-if (!doc || !doc.documentElement) return false;
-var ds = doc.documentElement.dataset;
-var raw = String((ds && ds.agCsPerfMode) || getAttr(doc.documentElement, 'data-ag-cs-perf-mode') || '').trim().toLowerCase();
+var e = docEl(); if (!e) return false;
+var ds = e.dataset, raw = String((ds && ds.agCsPerfMode) || getAttr(e, 'data-ag-cs-perf-mode') || '').trim().toLowerCase();
 return raw === 'performance' || raw === 'eco';
 }
 function canDrainVisibleBlur() { return !isDocHidden() && !isPeriodicPickerOpen() && !isPerformancePerfMode(); }
 function canContinuePendingFlush() { return _isd && canDrainVisibleBlur(); }
 function isPaused() { return isDocHidden() || _pwb || isWinBlurAttrSet() || isPeriodicPickerOpen(); }
-function setRootStatusAttr(val) { try { if (doc && doc.documentElement && isFn(doc.documentElement.setAttribute)) doc.documentElement.setAttribute('data-ag-prism-host-i18n', val); } catch (e) {} }
-function removeRootStatusAttr() { try { if (doc && doc.documentElement && isFn(doc.documentElement.removeAttribute)) doc.documentElement.removeAttribute('data-ag-prism-host-i18n'); } catch (e) {} }
 function _at1s() {
 tier1State = { hansSwitched: false, hansPrevLang: null, patchObserverPaused: false, patchObserverRef: null, patchObserverTarget: null, patchObserverOpts: null, agyCachePaused: false, agyCacheRef: null, agyOrigHasDesc: null, agyOrigGetDesc: null, htmlLangModified: false, htmlLangOrig: null };
 if (win && isFn(win.__antigravityZhSetLang)) {
@@ -730,7 +753,7 @@ var tag = tagOf(el);
 if (IGNORED_TAGS[tag] || tag === 'HEAD' || tag === 'META' || tag === 'LINK') return;
 var snap = _t2ss.get(el);
 if (!snap) {
-snap = Object.create(null);
+snap = o0();
 for (var i = 0; i < TIER2_SKIP_ATTRS.length; i++) { var a = TIER2_SKIP_ATTRS[i][0]; snap[a] = hasAttr(el, a) ? getAttr(el, a) : null; }
 _t2ss.set(el, snap);
 }
@@ -895,16 +918,19 @@ state.detectedProvider = yieldedFlag ? providerName || null : null; state.yielde
 hibernating = _pwb = _hd = _mwp = _isd = inOffRetryPass = false;
 lastFastPassAt = lastFastPassCount = 0;
 _catl(); _rbas(); _rt1s(); _rtrc();
-if (ownedLang && doc.documentElement) {
-if (getAttr(doc.documentElement, 'lang') === ownedLang) try {
-if (initialHtmlLang === null) doc.documentElement.removeAttribute('lang');
-else doc.documentElement.setAttribute('lang', initialHtmlLang);
+var el = docEl();
+if (ownedLang && el) {
+if (getAttr(el, 'lang') === ownedLang) try {
+if (initialHtmlLang === null) el.removeAttribute('lang');
+else el.setAttribute('lang', initialHtmlLang);
 } catch (e) {}
-try { doc.documentElement.removeAttribute('data-ag-prism-lang-owned'); } catch (e) {}
+try { el.removeAttribute('data-ag-prism-lang-owned'); } catch (e) {}
 }
 ownedLang = null;
 _pns.length = 0; _pnSet.clear(); _den.clear(); _gcr.length = 0;
-if (removeRootAttrFlag) removeRootStatusAttr(); else setRootStatusAttr(nextStatus);
+if (nextReason === 'destroyed') { dropEngines(true); rawDict = customReversePatterns = customReverseOverrides = customReverseCrossRules = null; }
+else if (yieldedFlag) dropEngines(Boolean(rawDict));
+setRootAttr(doc, removeRootAttrFlag ? null : nextStatus);
 }
 function yieldAndRollback(reason, providerName) {
 if (state.yielded || state.status === 'yielded') return;
@@ -916,10 +942,10 @@ rp = l1.hit ? l1.provider : reason === 'external-ui-zh' ? 'generic-zh-dom' : 'co
 teardownRuntime('yielded', reason, true, rp, false);
 }
 function _socr(el) {
-if (!el || el.nodeType !== 1 || !state.active || state.destroyed || state.mode !== 'off' || exemptElements.has(el) || _opre.has(el)) return;
+if (!el || el.nodeType !== 1 || isDead() || state.mode !== 'off' || exemptElements.has(el) || _opre.has(el)) return;
 var tid = setTimeoutFn(function () {
 offRetryTimers.delete(tid); _opre.delete(el);
-if (!state.active || state.destroyed || state.mode !== 'off' || el.isConnected === false || exemptElements.has(el)) return;
+if (isDead() || state.mode !== 'off' || el.isConnected === false || exemptElements.has(el)) return;
 if (isPaused()) { _mwp = true; return; }
 var visited = new WeakSet(); _dObs(); inOffRetryPass = true;
 try { _trEl(el, visited, null, null); } catch (e) {}
@@ -1001,7 +1027,7 @@ if(!isAttrConflict)exemptDirectTextChildren(el);
 if(state.status!=='off-blocked'){
 state.status='off-blocked';state.reason='external-override-blocked';
 if(!state.detectedProvider){var l1Blk=detectLayer1External(win,doc,ownedLang);if(l1Blk.hit)state.detectedProvider=l1Blk.provider;}
-setRootStatusAttr('off-blocked');
+setRootAttr(doc, 'off-blocked');
 try{var pApi=win&&(win.__agPrism||win.__agClaudeStyle);if(pApi&&isFn(pApi.sync))pApi.sync();}catch(e){}
 }
 return'blocked';
@@ -1019,12 +1045,12 @@ function dropAttrSnapshotEntry(el,attrName){var mapRec=attrSnapshots.get(el);if(
 function clearAttrConflictState(el,attrName){var byAttr=attrConflictStates.get(el);if(!byAttr||!(attrName in byAttr))return;delete byAttr[attrName];for(var k in byAttr)return;attrConflictStates.delete(el);}
 function getAttrConflictState(el,attrName,create){
 var byAttr=attrConflictStates.get(el);
-if(!byAttr){if(!create)return null;byAttr=Object.create(null);attrConflictStates.set(el,byAttr);}
+if(!byAttr){if(!create)return null;byAttr=o0();attrConflictStates.set(el,byAttr);}
 var st=attrName in byAttr?byAttr[attrName]:null;
-if(!st&&create){st={attrName,writeVersion:0,lastCountedVersion:0,lastTranslatedAt:0,lastOrig:'',lastExpected:'',entries:Object.create(null),conflicts:[]};byAttr[attrName]=st;}
+if(!st&&create){st={attrName,writeVersion:0,lastCountedVersion:0,lastTranslatedAt:0,lastOrig:'',lastExpected:'',entries:o0(),conflicts:[]};byAttr[attrName]=st;}
 return st;
 }
-function recordAttrWriteState(el,attrName,baseOrig,newVal,now){var st=getAttrConflictState(el,attrName,true);st.writeVersion++;st.lastTranslatedAt=now;st.lastOrig=baseOrig;st.lastExpected=newVal;if(Object.keys(st.entries).length>16)st.entries=Object.create(null);st.entries[baseOrig]=true;}
+function recordAttrWriteState(el,attrName,baseOrig,newVal,now){var st=getAttrConflictState(el,attrName,true);st.writeVersion++;st.lastTranslatedAt=now;st.lastOrig=baseOrig;st.lastExpected=newVal;if(Object.keys(st.entries).length>16)st.entries=o0();st.entries[baseOrig]=true;}
 function checkSingleAttrConflict(el,attrName){
 if(!el||el.nodeType!==1||!attrName)return false;
 if(exemptElements.has(el)||_iae(el,attrName))return true;
@@ -1045,7 +1071,7 @@ if (exemptElements.has(el)) return true;
 if (attrName) return checkSingleAttrConflict(el, attrName);
 for (var i = 0; i < TRANSLATABLE_ATTRS.length; i++) {
 if (checkSingleAttrConflict(el, TRANSLATABLE_ATTRS[i])) return true;
-if (!state.active || state.destroyed) return true;
+if (isDead()) return true;
 }
 return false;
 }
@@ -1055,7 +1081,7 @@ var prevSnap = mapRec && attrName in mapRec.entries ? mapRec.entries[attrName] :
 var baseOrig = prevSnap ? prevSnap.orig : origVal;
 var now = nowFn();
 el.setAttribute(attrName, newVal);
-if (!mapRec) { mapRec = { count: 0, entries: Object.create(null) }; attrSnapshots.set(el, mapRec); }
+if (!mapRec) { mapRec = { count: 0, entries: o0() }; attrSnapshots.set(el, mapRec); }
 if (!(attrName in mapRec.entries)) mapRec.count++;
 mapRec.entries[attrName] = { orig: baseOrig, expected: newVal, translatedAt: now };
 _mAt.add(el);
@@ -1146,7 +1172,7 @@ lastCountedVersion: 0,
 lastTranslatedAt: now,
 lastOrig: baseOrig,
 lastExpected: newVal,
-entries: Object.create(null),
+entries: o0(),
 conflicts: [],
 };
 _ecs.set(parent, st);
@@ -1156,14 +1182,14 @@ st.lastTranslatedAt = now;
 st.lastOrig = baseOrig;
 st.lastExpected = newVal;
 if (Object.keys(st.entries).length > 16) {
-st.entries = Object.create(null);
+st.entries = o0();
 }
 st.entries[baseOrig] = true;
 }
 }
 var sliceEdgeWhitespace = splitOuterWhitespace;
 function _enqn(node) {
-if (!node || !state.active || state.destroyed || node.isConnected === false || _pnSet.has(node)) return;
+if (!node || isDead() || node.isConnected === false || _pnSet.has(node)) return;
 if (_pns.length < MAX_PENDING_NODES) { _pns.push(node); _pnSet.add(node); }
 }
 function createScanBudget(maxNodes, budgetMs) {
@@ -1191,7 +1217,7 @@ if (probe.nodeType === 3 && (probe.nodeValue || '').trim()) { _enqn(ownerEl); re
 for (var rem = startChild; rem; rem = rem.nextSibling) { if (rem.nodeType === 1) _enqn(rem); }
 }
 function _trTx(node, knownSafeParent, nodeCtx) {
-if (!state.active || state.destroyed) return;
+if (isDead()) return;
 if (!node || node.nodeType !== 3) return;
 if (node.isConnected === false) return;
 if (exemptNodes.has(node)) return;
@@ -1246,7 +1272,7 @@ function _trAt(el, elCtx, onlyAttr) {
 if (!el || el.nodeType !== 1 || el.isConnected === false || exemptElements.has(el) || typeof el.getAttribute !== 'function') return;
 var wroteAnyAttr = false, hasUri = hasAttr(el, 'data-uri'), isScopedChrome = Boolean(elCtx && elCtx.state === 3), mpr = isScopedChrome ? getModelPanelRules() : null;
 for (var i = 0; i < TRANSLATABLE_ATTRS.length; i++) {
-if (!state.active || state.destroyed || exemptElements.has(el)) break;
+if (isDead() || exemptElements.has(el)) break;
 var attr = TRANSLATABLE_ATTRS[i];
 if (onlyAttr && attr !== onlyAttr) continue;
 if (!hasAttr(el, attr) || _iae(el, attr)) continue;
@@ -1266,7 +1292,7 @@ snap = null;
 }
 } else {
 if (checkSingleAttrConflict(el, attr)) {
-if (!state.active || state.destroyed || exemptElements.has(el)) break;
+if (isDead() || exemptElements.has(el)) break;
 continue;
 }
 mapRec = attrSnapshots.get(el);
@@ -1287,7 +1313,7 @@ if (trans !== null && trans !== val && isFn(el.setAttribute)) {
 writeTranslatedAttr(el, attr, val, trans);
 wroteAnyAttr = true;
 } else {
-if (!untransMap) { untransMap = Object.create(null); _auc.set(el, untransMap); }
+if (!untransMap) { untransMap = o0(); _auc.set(el, untransMap); }
 untransMap[attr] = val;
 }
 }
@@ -1351,7 +1377,7 @@ _trAt(node, parentCtx, 'placeholder');
 return true;
 }
 function _trEl(el, visitedSet, boundaryCtx, budget) {
-if (!state.active || state.destroyed) return;
+if (isDead()) return;
 if (!el || el.nodeType !== 1 || el.isConnected === false || exemptElements.has(el)) return;
 var _bus = getHostDomBus();
 if (_bus && isFn(_bus.isSkipped) && _bus.isSkipped(el)) {
@@ -1367,7 +1393,7 @@ unsubCv = _bus.observeVisibility(cvRoot, function (info) {
 if (!info || info.skipped) return;
 if (unsubCv) { try { unsubCv(); } catch (e) {} var ui = cvUnsubs.indexOf(unsubCv); if (ui !== -1) cvUnsubs.splice(ui, 1); unsubCv = null; }
 observedCvEls.delete(cvRoot);
-if (!state.active || state.destroyed || cvRoot.isConnected === false || exemptElements.has(cvRoot)) return;
+if (isDead() || cvRoot.isConnected === false || exemptElements.has(cvRoot)) return;
 if (isPaused()) { _mwp = true; return; }
 _enqn(cvRoot);
 _sf();
@@ -1386,7 +1412,7 @@ if (visitedSet) { if (visitedSet.has(el)) return; visitedSet.add(el); }
 if (ctx.state === 1) {
 var sub = el.firstChild;
 while (sub) {
-if (!state.active || state.destroyed) return;
+if (isDead()) return;
 if (sub.nodeType === 1) {
 if (budget && budget.isExhausted()) { deferRemainingChildren(el, sub); return; }
 var subCtx = advanceBoundaryForChild(ctx, sub);
@@ -1426,7 +1452,7 @@ _wrTx(fwdSw.tail, fwdSw.tail.nodeValue, '。');
 }
 if (budget) budget.tick();
 for (var child = el.firstChild; child; child = child.nextSibling) {
-if (!state.active || state.destroyed) return;
+if (isDead()) return;
 if (child.nodeType === 3) {
 _trTx(child, true, ctx);
 } else if (child.nodeType === 1) {
@@ -1452,7 +1478,7 @@ function isSidebarProtectedAttrSelf(el) {
 return hasAnyAttr(el, USER_CONTENT_BOUNDARY.attrs);
 }
 function _ssc(scope) {
-if (!state.active || state.destroyed || !doc || typeof doc.querySelectorAll !== 'function') return;
+if (isDead() || !doc || typeof doc.querySelectorAll !== 'function') return;
 var rootScope = scope && scope.nodeType === 1 ? scope : doc;
 if (rootScope !== doc) {
 if (rootScope.isConnected === false || exemptElements.has(rootScope)) return;
@@ -1468,7 +1494,7 @@ var tid = getTid(el);
 if (isSidebarUserTestId(tid) || isModelSelectorSelf(el, tid) || isSidebarProtectedAttrSelf(el)) return;
 _trAt(el);
 for (var ch = el.firstChild; ch; ch = ch.nextSibling) {
-if (!state.active || state.destroyed) return;
+if (isDead()) return;
 if (ch.nodeType === 3) _trTx(ch, true);
 else if (ch.nodeType === 1) walkSubtree(ch, false);
 }
@@ -1508,46 +1534,19 @@ for (var l = 0; l < listRoots.length; l++) scanListRoot(listRoots[l]);
 }
 } catch (e) {}
 }
-function _sfs() {
-if (!state.active || state.destroyed || !doc || !doc.documentElement) return;
-var visitedSet = new WeakSet();
-_dObs();
-try {
-_trEl(doc.documentElement, visitedSet, null, null);
-_ssc();
-} catch (e) {}
-_rObs();
-_attachScChar(doc.documentElement);
-}
+function _sfs() { if (isDead() || !docEl()) return; var visitedSet = new WeakSet(); _dObs(); try { _trEl(docEl(), visitedSet, null, null); _ssc(); } catch (e) {} _rObs(); _attachScChar(docEl()); }
 function _sbs() {
-if (!state.active || state.destroyed || !doc || !doc.documentElement) return;
-if (!hasRafSupport) {
-_isd = false;
-_sfs();
-if (isPaused()) _dObs(true);
-return;
-}
-var visitedSet = new WeakSet();
-var budget = createScanBudget(INITIAL_SYNC_MAX_NODES, INITIAL_SYNC_BUDGET_MS);
+if (isDead() || !docEl()) return;
+if (!hasRafSupport) { _isd = false; _sfs(); if (isPaused()) _dObs(true); return; }
+var visitedSet = new WeakSet(), budget = createScanBudget(INITIAL_SYNC_MAX_NODES, INITIAL_SYNC_BUDGET_MS);
 _dObs();
-try {
-_trEl(doc.documentElement, visitedSet, null, budget);
-_ssc();
-} catch (e) {}
-if (!isPaused() || (state.mode === 'auto' && nowFn() - bootAt <= _L2W)) {
-_rObs();
-_attachScChar(doc.documentElement);
-}
-if (state.active && !state.destroyed && _pns.length > 0) {
-_isd = true;
-_sf();
-} else {
-_isd = false;
-}
+try { _trEl(docEl(), visitedSet, null, budget); _ssc(); } catch (e) {}
+if (!isPaused() || (state.mode === 'auto' && nowFn() - bootAt <= _L2W)) { _rObs(); _attachScChar(docEl()); }
+if (!isDead() && _pns.length > 0) { _isd = true; _sf(); } else _isd = false;
 }
 function _fpn() {
 rafId = null;
-if (!state.active || state.destroyed) return;
+if (isDead()) return;
 if (isPaused() && !canContinuePendingFlush()) {
 _isd = false;
 if (!hibernating) _eHib(true);
@@ -1575,7 +1574,7 @@ var shouldObserve = !isPaused() || (state.mode === 'auto' && nowFn() - bootAt <=
 _dObs();
 try {
 for (var i = 0; i < batch.length; i++) {
-if (!state.active || state.destroyed) break;
+if (isDead()) break;
 var node = batch[i];
 if (!node || node.isConnected === false) continue;
 if (i > 0 && budget.isExhausted()) {
@@ -1597,15 +1596,15 @@ budget.tick();
 }
 } catch (e) {}
 if (shouldObserve) _rObs();
-if (state.active && !state.destroyed && _pns.length > 0) {
+if (!isDead() && _pns.length > 0) {
 _sf();
 } else {
 _isd = false;
-if (state.active && !state.destroyed && isPaused() && !hibernating) _eHib(false);
+if (!isDead() && isPaused() && !hibernating) _eHib(false);
 }
 }
 function _sf() {
-if (!state.active || state.destroyed) return;
+if (isDead()) return;
 if (isPaused() && !canContinuePendingFlush()) {
 _isd = false;
 if (!hibernating) _eHib(true);
@@ -1698,7 +1697,7 @@ for (var t = b.lastElementChild, k = 0; k < 4; k++, t = t ? t.previousElementSib
 return false;
 }
 function _sfc(fullScan, triggerTarget) {
-if (!state.active || state.destroyed || !doc || !doc.body) return;
+if (isDead() || !doc || !doc.body) return;
 if (isPaused()) { if (!hibernating) _eHib(); return; }
 var candidates = [], candidateSet = new Set();
 function addCandidate(el) {
@@ -1739,7 +1738,7 @@ var visitedSet = new WeakSet();
 var domBus = (win && (win.__agDomBus || win.__agPrismDomBus)) || (typeof window !== 'undefined' && (window.__agDomBus || window.__agPrismDomBus));
 if (candidates.length > 24 && domBus && isFn(domBus.runChunked)) {
 domBus.runChunked(candidates, function (el) {
-if (!state.active || state.destroyed || isPaused()) return;
+if (isDead() || isPaused()) return;
 _dObs();
 try { _trEl(el, visitedSet, null, null); floatClean.set(el, domMutSeq); } catch (e) {}
 _rObs();
@@ -1749,7 +1748,7 @@ return;
 _dObs();
 try {
 for (var cIdx = 0; cIdx < candidates.length; cIdx++) {
-if (!state.active || state.destroyed) break;
+if (isDead()) break;
 _trEl(candidates[cIdx], visitedSet, null, null);
 floatClean.set(candidates[cIdx], domMutSeq);
 }
@@ -1803,7 +1802,7 @@ stack.push([child, depth + 1]);
 return false;
 }
 function _rhts(target, preBound) {
-if (!state.active || state.destroyed || isPaused() || !target || target.nodeType !== 1 || target.isConnected === false || exemptElements.has(target)) return;
+if (isDead() || isPaused() || !target || target.nodeType !== 1 || target.isConnected === false || exemptElements.has(target)) return;
 if (_idpw(target) || isWorkbenchOrRoot(target, doc)) return;
 if (state.mode !== 'off' && hoverClean.get(target) === domMutSeq) return;
 var now = nowFn(), targetCtx = preBound || getHoverBoundary(target, now);
@@ -1819,7 +1818,7 @@ var visitedSet = new WeakSet();
 _dObs();
 try {
 if (needTarget) _trEl(target, visitedSet, targetCtx, null);
-if (needParent && state.active && !state.destroyed) _trEl(parent, visitedSet, parentCtx, null);
+if (needParent && !isDead()) _trEl(parent, visitedSet, parentCtx, null);
 } catch (err) {}
 _rObs();
 if (state.mode !== 'off') hoverClean.set(target, domMutSeq);
@@ -1828,7 +1827,7 @@ function takeMissedRecords(obs, activeFlag) {
 if (obs && activeFlag) { try { if (isFn(obs.takeRecords)) { var r = obs.takeRecords(); if (r && r.length > 0) _mwp = true; } } catch (e) {} }
 }
 function _eHib(markMissed) {
-if (!state.active || state.destroyed) return;
+if (isDead()) return;
 if (canContinuePendingFlush() && _pns.length > 0) {
 if (markMissed) _mwp = _hd = true;
 if (state.mode !== 'auto' || nowFn() - bootAt > _L2W) {
@@ -1858,7 +1857,7 @@ else _dDrt();
 }
 }
 function _wHib() {
-if (!state.active || state.destroyed || isPaused()) return;
+if (isDead() || isPaused()) return;
 hibernating = false;
 var hadProbe = _dpa;
 takeMissedRecords(dirtyObserver, _dpa);
@@ -1902,7 +1901,7 @@ hoverCardTimer = setTimeoutFn(function () {
 hoverCardTimer = null;
 var list = _phcn.slice(), scheduled = false;
 _phcn.length = 0;
-if (!state.active || state.destroyed || isPaused()) return;
+if (isDead() || isPaused()) return;
 for (var i = 0; i < list.length; i++) if (list[i] && list[i].isConnected !== false) { _enqn(list[i]); scheduled = true; }
 if (scheduled) _sf();
 }, 120);
@@ -1942,7 +1941,7 @@ function _fea(el, oa) {
 if (!el || el.nodeType !== 1 || exemptElements.has(el) || !isFn(el.setAttribute) || hasAttr(el, 'data-uri')) return 0;
 var w = 0;
 for (var i = 0; i < FAST_ATTRS.length; i++) {
-if (!state.active || state.destroyed || exemptElements.has(el)) break;
+if (isDead() || exemptElements.has(el)) break;
 var a = FAST_ATTRS[i];
 if (oa && a !== oa) continue;
 if (!hasAttr(el, a) || _iae(el, a)) continue;
@@ -1952,7 +1951,7 @@ if (sn) {
 if (inOffRetryPass) {
 if (state.mode === 'off' && v !== sn.orig && !isExternalConflictText(v, sn.expected, el)) { dropAttrSnapshotEntry(el, a); clearAttrConflictState(el, a); sn = null; }
 } else if (checkSingleAttrConflict(el, a)) {
-if (!state.active || state.destroyed || exemptElements.has(el)) break;
+if (isDead() || exemptElements.has(el)) break;
 continue;
 }
 }
@@ -2029,7 +2028,7 @@ return hd;
 }
 var domBusInst = getHostDomBus();
 var onDomMutations = _onDomMut = function (mutations) {
-if (!observing || !state.active || state.destroyed) return;
+if (!observing || isDead()) return;
 var mNow = nowFn(), inLayer2b = state.mode === 'auto' && mNow - bootAt <= _L2W, pausedNow = isPaused();
 if (pausedNow) {
 if (!hibernating) _eHib(true);
@@ -2075,7 +2074,7 @@ sidebarNodes.push(sn);
 }
 }
 for (var i = 0; i < mutations.length; i++) {
-if (!state.active || state.destroyed) return;
+if (isDead()) return;
 var mutation = mutations[i];
 if (mutation.type === 'childList') {
 var targetEl = mutation.target;
@@ -2103,7 +2102,7 @@ continue;
 if (!pausedNow && !targetBound.blocked && checkChildListConflict(targetEl)) {
 continue;
 }
-if (!state.active || state.destroyed) return;
+if (isDead()) return;
 if (!added || added.length === 0) continue;
 for (var j = 0; j < added.length; j++) {
 var addedNode = added[j];
@@ -2194,7 +2193,7 @@ realMut = true;
 if (inLayer2b && _iedm(target)) return;
 if (pausedNow) continue;
 if (checkNodeConflict(target)) continue;
-if (!state.active || state.destroyed) return;
+if (isDead()) return;
 _fc.push(target);
 } else if (mutation.type === 'attributes' && mutation.target) {
 var at = mutation.target, an = mutation.attributeName;
@@ -2205,7 +2204,7 @@ if (aSnap && aSnap.expected === getAttr(at, an)) continue;
 realMut = true;
 if (pausedNow || isChatProseSelf(at)) continue;
 if (checkAttrConflict(at, an)) continue;
-if (!state.active || state.destroyed) return;
+if (isDead()) return;
 var atTag = tagOf(at);
 if (atTag === 'INPUT' || atTag === 'TEXTAREA') {
 var pCtx = at.parentElement ? _gcb(at.parentElement) : null;
@@ -2235,11 +2234,11 @@ var immediateVisited = new WeakSet();
 _dObs();
 try {
 for (var fi = 0; fi < _ifn.length; fi++) {
-if (!state.active || state.destroyed) break;
+if (isDead()) break;
 _trEl(_ifn[fi], immediateVisited, null, null);
 }
 for (var si = 0; si < sidebarNodes.length; si++) {
-if (!state.active || state.destroyed) break;
+if (isDead()) break;
 _ssc(sidebarNodes[si]);
 }
 } catch (e) {}
@@ -2273,7 +2272,7 @@ observer = new MutationObserverClass(onDomMutations);
 }
 if (isFn(doc.addEventListener) && !cvRevealHandler) {
 cvRevealHandler = function (e) {
-if (!state.active || state.destroyed || !e || e.skipped) return;
+if (isDead() || !e || e.skipped) return;
 var t = e.target;
 if (!t || t.nodeType !== 1 || t.isConnected === false || exemptElements.has(t)) return;
 if (isChatProseSelf(t) || _idi(t)) return;
@@ -2305,13 +2304,13 @@ _eHib(false);
 hibernating = true;
 _mwp = true;
 }
-if (!state.active || state.destroyed) return;
+if (isDead()) return;
 if (observer && (!isPaused() || (state.mode === 'auto' && nowFn() - bootAt <= _L2W))) {
 _rObs();
 }
 function watchRootAttrs(id, attrs, onChange) {
 function handler(muts) {
-if (!state.active || state.destroyed) return;
+if (isDead()) return;
 for (var i = 0; i < muts.length; i++) {
 var m = muts[i];
 if (m.type === 'attributes' && (!m.target || m.target === doc.documentElement) && attrs.indexOf(m.attributeName) !== -1) return onChange();
@@ -2341,7 +2340,7 @@ var checkDelays = [450, 1150];
 for (var d = 0; d < checkDelays.length; d++) {
 (function (delayMs) {
 var tid = setTimeoutFn(function () {
-if (!state.active || state.destroyed || state.mode !== 'auto') return;
+if (isDead() || state.mode !== 'auto') return;
 if (nowFn() - bootAt > _L2W + 100) return;
 var l1 = detectLayer1External(win, doc, ownedLang);
 if (l1.hit) {
@@ -2353,16 +2352,7 @@ if (l2.hit) {
 yieldAndRollback('external-ui-zh', 'generic-zh-dom');
 return;
 }
-if (delayMs >= 1150 && isPaused()) {
-_dObs();
-if (canContinuePendingFlush() && _pns.length > 0) {
-_mwp = true;
-} else if (isDocHidden()) {
-_mwp = true;
-} else if (!_mwp) {
-_aDrt();
-}
-}
+if (delayMs >= 1150) { rawDict = null; if (isPaused()) { _dObs(); if (canContinuePendingFlush() && _pns.length > 0) _mwp = true; else if (isDocHidden()) _mwp = true; else if (!_mwp) _aDrt(); } }
 }, delayMs);
 layer2bTimers.push(tid);
 })(checkDelays[d]);
@@ -2392,7 +2382,7 @@ return false;
 }
 var noopAdd = function () {};
 hoverHandler = function (e) {
-if (!state.active || state.destroyed) return;
+if (isDead()) return;
 var evType = e && e.type, isClick = evType === 'click';
 if (isClick && state.mode === 'off') return;
 if (isPaused()) { if (!hibernating) _eHib(); return; }
@@ -2443,8 +2433,8 @@ if (!isClick && !ranImmediate && hoverRafId === null) _rhts(target, hoverBound);
 var doFull = _pffs, doSidebar = _psrs, doConvView = _pcvr;
 _pffs = _psrs = _pcvr = false;
 _sfc(doFull, target);
-if (doSidebar && state.active && !state.destroyed && !isPaused()) { _dObs(); try { _ssc(); } catch (err) {} _rObs(); }
-if (doConvView && state.active && !state.destroyed && !isPaused() && isFn(doc.querySelectorAll)) {
+if (doSidebar && !isDead() && !isPaused()) { _dObs(); try { _ssc(); } catch (err) {} _rObs(); }
+if (doConvView && !isDead() && !isPaused() && isFn(doc.querySelectorAll)) {
 var convViews = doc.querySelectorAll('[data-testid="conversation-view"]');
 for (var ci = 0; ci < convViews.length; ci++) _enqn(convViews[ci]);
 if (convViews.length > 0) _sf();
@@ -2468,7 +2458,7 @@ return getTid(c) === 'autoscroll-viewport' || isChatProseSelf(c) || _idi(c);
 }, 48);
 }
 function _scanActivePopups() {
-if (!state.active || state.destroyed || isPaused() || state.mode === 'off' || !doc || !isFn(doc.querySelectorAll)) return;
+if (isDead() || isPaused() || state.mode === 'off' || !doc || !isFn(doc.querySelectorAll)) return;
 var popups = null;
 try { popups = doc.querySelectorAll(SLASH_POPUP_SEL); } catch (e) { return; }
 if (!popups || popups.length === 0) { slashPopupOpenHint = false; return; }
@@ -2477,7 +2467,7 @@ var visitedSet = new WeakSet();
 _dObs();
 try {
 for (var pi = 0; pi < popups.length; pi++) {
-if (!state.active || state.destroyed) break;
+if (isDead()) break;
 var pEl = popups[pi];
 if (isSafePopupRoot(pEl)) _trEl(pEl, visitedSet, null, null);
 }
@@ -2485,7 +2475,7 @@ if (isSafePopupRoot(pEl)) _trEl(pEl, visitedSet, null, null);
 _rObs();
 }
 inputPopupHandler = function (e) {
-if (!state.active || state.destroyed || isPaused() || state.mode === 'off') return;
+if (isDead() || isPaused() || state.mode === 'off') return;
 var eType = e && e.type;
 var eKey = e && typeof e.key === 'string' ? e.key : '';
 var eData = e && typeof e.data === 'string' ? e.data : '';
@@ -2511,7 +2501,7 @@ doc.addEventListener('contextmenu', hoverHandler, { capture: true, passive: true
 doc.addEventListener('click', hoverHandler, { capture: true, passive: true });
 doc.addEventListener('input', inputPopupHandler, { capture: true, passive: true });
 doc.addEventListener('keydown', inputPopupHandler, { capture: true, passive: true });
-visibilityHandler = function () { if (!state.active || state.destroyed) return; if (isPaused()) _eHib(); else _wHib(); };
+visibilityHandler = function () { if (isDead()) return; if (isPaused()) _eHib(); else _wHib(); };
 doc.addEventListener('visibilitychange', visibilityHandler);
 }
 if (win && isFn(win.addEventListener)) {
@@ -2527,64 +2517,33 @@ win.addEventListener('blur', blurHandler);
 win.addEventListener('focus', focusHandler);
 }
 }
-function boot(targetMode) {
-mode = targetMode === 'on' || targetMode === 'off' ? targetMode : 'auto';
-state.mode = mode;
-selectEngineForMode(mode);
-state.destroyed = state.yielded = false; state.reason = state.detectedProvider = null;
-bootAt = nowFn();
-_pwb = _isd = _mwp = _hd = _dpa = _pffs = _psrs = _pcvr = inOffRetryPass = false;
+function markYielded(reason, provider) { state.active = false; state.status = 'yielded'; state.reason = reason; state.detectedProvider = provider; state.yielded = true; setRootAttr(doc, 'yielded'); }
+function boot(targetMode, prePy) {
+mode = normMode(targetMode);
+state.mode = mode; state.destroyed = state.yielded = false; state.reason = state.detectedProvider = null;
+bootAt = nowFn(); _pwb = _isd = _mwp = _hd = _dpa = _pffs = _psrs = _pcvr = inOffRetryPass = false;
 hibernating = Boolean(isDocHidden() || ((isWinBlurAttrSet() || isPeriodicPickerOpen()) && !canDrainVisibleBlur()));
 _den.clear(); _gcr.length = 0;
-// Detect official native localization across all modes (auto/on/off) before Ch4 writes or reverses DOM.
-var natCheck = detectLayer1External(win, doc, ownedLang);
-if (natCheck && natCheck.hit && natCheck.provider === 'native-host-i18n') {
-state.active = false; state.status = 'yielded'; state.reason = 'external-ui-zh';
-state.detectedProvider = 'native-host-i18n'; state.yielded = true; setRootStatusAttr('yielded');
-return;
-}
-var extCheck = mode === 'auto' && detectExternalLocalization(win, doc, { locale: locale, ownedLang: ownedLang });
-if (extCheck && extCheck.detected) {
-state.active = false; state.status = 'yielded'; state.reason = extCheck.reason || 'external-ui-zh';
-state.detectedProvider = extCheck.provider || 'generic-external'; state.yielded = true; setRootStatusAttr('yielded');
-return;
-}
+var py = prePy || probeFastYield(win, doc, mode, locale, ownedLang);
+if (py[0]) return markYielded(py[0], py[1]);
 if ((locale === 'tr' || locale === 'vi' || locale === 'pt-BR') && doc && doc.documentElement) try {
 initialHtmlLang = getAttr(doc.documentElement, 'lang');
-doc.documentElement.setAttribute('lang', locale);
-doc.documentElement.setAttribute('data-ag-prism-lang-owned', '1');
-ownedLang = locale;
+doc.documentElement.setAttribute('lang', locale); doc.documentElement.setAttribute('data-ag-prism-lang-owned', '1'); ownedLang = locale;
 } catch (e) {}
-if (mode === 'off') {
-var l1Pre = natCheck || detectLayer1External(win, doc, ownedLang);
-if (l1Pre.hit) state.detectedProvider = l1Pre.provider || null;
-_at1s(); state.active = true; state.status = 'off-enforced'; setRootStatusAttr('off-enforced');
-if (doc) {
-if (doc.readyState === 'loading' && isFn(doc.addEventListener)) {
-domReadyHandler = function () { if (!state.active || state.destroyed || state.mode !== 'off') return; _alo(); };
-doc.addEventListener('DOMContentLoaded', domReadyHandler, { once: true });
-} else _alo();
-}
-return;
-}
-state.active = true;
-state.status = 'active';
-setRootStatusAttr('active');
-if (doc) {
-if (doc.readyState === 'loading' && isFn(doc.addEventListener)) {
+var isOff = mode === 'off', waitReady = doc && doc.readyState === 'loading' && isFn(doc.addEventListener);
+if (isOff) { if (py[2] && py[2].hit) state.detectedProvider = py[2].provider || null; _at1s(); }
+state.active = true; state.status = isOff ? 'off-enforced' : 'active'; setRootAttr(doc, state.status);
+if (!doc) return;
+if (waitReady) {
 domReadyHandler = function () {
-if (!state.active || state.destroyed) return;
-if (state.mode === 'auto') {
-var recheck = detectExternalLocalization(win, doc, { locale: locale, ownedLang: ownedLang });
-if (recheck.detected) { yieldAndRollback(recheck.reason || 'external-ui-zh', recheck.provider); return; }
-}
-_alo();
+if (isDead() || (isOff && state.mode !== 'off')) return;
+if (!isOff && state.mode === 'auto') { var recheck = detectExternalLocalization(win, doc, { locale: locale, ownedLang: ownedLang }); if (recheck.detected) { yieldAndRollback(recheck.reason || 'external-ui-zh', recheck.provider); return; } }
+selectEngineForMode(state.mode); _alo();
 };
 doc.addEventListener('DOMContentLoaded', domReadyHandler, { once: true });
-} else _alo();
+} else { selectEngineForMode(mode); _alo(); }
 }
-}
-boot(mode);
+boot(mode, preProbe); preProbe = null;
 var instance = {
 getStatus: function () {
 var modUnits = countTranslatedUnits();
@@ -2600,14 +2559,15 @@ teardownRuntime('off', 'destroyed', false, null, true);
 if (win && win.__agPrismT2OwnIg === _t2OwnIg) try { delete win.__agPrismT2OwnIg; } catch (e) { win.__agPrismT2OwnIg = null; }
 },
 setMode: function (nextMode, forceReboot) {
-var norm = nextMode === 'on' || nextMode === 'off' ? nextMode : 'auto';
+var norm = normMode(nextMode);
 if (!forceReboot && !state.destroyed && norm === state.mode && ((norm === 'off' && state.active && (state.status === 'off-enforced' || state.status === 'off-blocked')) || (norm !== 'off' && state.active && state.status === 'active'))) return instance.getStatus();
 teardownRuntime('off', 'mode-switch', false, null, false);
 boot(norm);
 return instance.getStatus();
 },
 scan: function () {
-if (state.active && !state.destroyed) {
+if (!isDead()) {
+if (!activeEngine) selectEngineForMode(state.mode);
 if (!isPaused() && hibernating) _wHib();
 else if (!isPaused()) _sfs();
 else if (!(doc && doc.hidden === true)) { _sfs(); _dObs(true); }

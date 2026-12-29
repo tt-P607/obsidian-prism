@@ -19,7 +19,7 @@ const CODEX_MEDIA_BINDING = '__agPrismCodexMediaRpc';
 const VISUAL_CAPTURE_BINDING = '__agPrismVisualCaptureRpc';
 const THEME_ASSET_BINDING = '__agPrismThemeAssetCall';
 
-const CANONICAL_LANG_VALUES = Object.freeze(['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+const CANONICAL_LANG_VALUES = Object.freeze(['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']);
 const ON_OFF_VALUES = Object.freeze(['on', 'off']);
 const AUTO_ON_OFF_VALUES = Object.freeze(['auto', 'on', 'off']);
 
@@ -218,7 +218,9 @@ const CONFIG_SCHEMA = {
   ripple: Object.freeze({ type: 'enum', values: ON_OFF_VALUES, default: 'on', aliasOf: 'homeRipple' }),
   composerRestyle: Object.freeze({ type: 'boolean', default: true, aliasPair: 'composer', aliasKind: 'boolOnOff' }),
   composer: Object.freeze({ type: 'enum', values: ON_OFF_VALUES, default: 'on', aliasOf: 'composerRestyle' }),
-  composerPrismRim: Object.freeze({ type: 'boolean', default: true, stringBoolMode: 'notOff', dockOnly: true }),
+  composerPrismRim: Object.freeze({ type: 'enum', values: Object.freeze(['on', 'silver', 'off']), default: 'on', dockOnly: true }),
+  spinnerTone: Object.freeze({ type: 'enum', values: Object.freeze(['classic', 'camp']), default: 'classic', dockOnly: true }),
+  titlebarIconBlend: Object.freeze({ type: 'boolean', default: true, stringBoolMode: 'notOff', dockOnly: true }),
   placeholderStyle: Object.freeze({ type: 'enum', values: Object.freeze(['studio', 'host']), default: 'studio', aliasPair: 'promptStyle', aliasKind: 'string' }),
   promptStyle: Object.freeze({ type: 'enum', values: Object.freeze(['studio', 'host']), default: 'studio', aliasOf: 'placeholderStyle' }),
   mascot: Object.freeze({ type: 'enum', values: Object.freeze(['crab', 'minis', 'quad', 'quad-minis', 'dual', 'off']), default: 'crab', customValidate: normalizeMascotConfigValue }),
@@ -237,7 +239,8 @@ const CONFIG_SCHEMA = {
   cornerStyle: Object.freeze({ type: 'enum', values: Object.freeze(['sharp', 'balanced', 'soft']), default: 'balanced' }),
   chatFont: Object.freeze({ type: 'enum', values: Object.freeze(['default', 'system-sans', 'noto-sans', 'inter', 'harmony', 'custom']), default: 'default' }),
   chatFontCustom: Object.freeze({ type: 'string', default: '', maxLength: 160 }),
-  uiFontSize: Object.freeze({ type: 'enum', values: Object.freeze(['default', '12px', '14px', '16px']), default: 'default', dockOnly: true }),
+  chatFontWeight: Object.freeze({ type: 'enum', values: Object.freeze(['standard', 'medium']), default: 'standard', dockOnly: true }),
+  uiFontSize: Object.freeze({ type: 'enum', values: Object.freeze(['default', '12px', '14px', '16px', '18px']), default: 'default', dockOnly: true }),
   codeFont: Object.freeze({ type: 'enum', values: Object.freeze(['default', 'jetbrains', 'cascadia', 'sfmono', 'custom']), default: 'default' }),
   codeFontCustom: Object.freeze({ type: 'string', default: '', maxLength: 160 }),
   codeLigatures: Object.freeze({ type: 'boolean', default: false, stringBoolMode: 'strictOn' }),
@@ -445,6 +448,20 @@ function reconcileConfigAliases(raw) {
       } else if (lowPp === 'false' || lowPp === 'off') {
         out.periodicModelPicker = 'off';
       }
+    }
+  }
+
+  if (has('composerPrismRim')) {
+    const rawPr = out.composerPrismRim;
+    if (rawPr === true) {
+      out.composerPrismRim = 'on';
+    } else if (rawPr === false) {
+      out.composerPrismRim = 'off';
+    } else if (typeof rawPr === 'string') {
+      const lowPr = rawPr.trim().toLowerCase();
+      if (lowPr === 'true' || lowPr === 'on' || lowPr === 'rainbow') out.composerPrismRim = 'on';
+      else if (lowPr === 'silver') out.composerPrismRim = 'silver';
+      else if (lowPr === 'false' || lowPr === 'off') out.composerPrismRim = 'off';
     }
   }
 

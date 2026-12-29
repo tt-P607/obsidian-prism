@@ -244,6 +244,28 @@ const ARCHIVE_CLI_MESSAGES = Object.freeze({
     cliArchiveReopen: '[CONCLUÍDO] Tamanho restante estimado: ~{remainMb} MB. Agora você pode reabrir o Antigravity.',
     cliRestoreDone: '[CONCLUÍDO] Lote {batchName} restaurado sem perdas: {restored} restauradas ({skipped} ignoradas por conflito).',
   },
+  ru: {
+    cmdQuitReminder: 'Убедитесь, что Antigravity полностью закрыт (дождитесь завершения language_server.exe)',
+    cmdArchiveOldMainTitle: 'Obsidian Prism - Безопасный архиватор чатов (включая основные старше {days} дн., оставляет {keep} последних, только перенос)',
+    cmdArchiveTitle: 'Obsidian Prism - Безопасный архиватор чатов Antigravity (только перенос, без удалений)',
+    cmdRestoreTitle: 'Obsidian Prism - Восстановление архива чатов без потерь ({batch})',
+    cliWaitLs: '[ОЖИДАНИЕ] language_server всё ещё работает. Безопасное архивирование начнётся автоматически после закрытия Antigravity...',
+    cliNoBatches: 'Архивные пакеты не найдены.',
+    cliScanPath: '[СКАН] Каталог диалогов: {convDir}',
+    cliScanTotal: '[СКАН] Общий размер: {totalMb} MB ({count} чатов: {mainCount} осн. / {mainMb} MB, {subCount} субагентов / {subMb} MB)',
+    cliScanHint: '[СОВЕТ] Завершённых субагентов к архиву (>{hours} ч): {count} (оценка экономии {mb} MB)',
+    cliReadyArchive: '[ГОТОВО] Создан скрипт безопасного архивирования: {path}',
+    cliReadyRestore: '[ГОТОВО] Создан скрипт восстановления без потерь: {path}',
+    cliWaitTimeout: 'Время ожидания истекло: language_server всё ещё запущен. Полностью закройте Antigravity и повторите.',
+    cliTagAbort: '[ПРЕРВАНО]',
+    cliTagDenied: '[ОТКАЗАНО]',
+    cliTagFailed: '[СБОЙ]',
+    cliTagError: '[ОШИБКА]',
+    cliDryRun: '[ПРЕДПРОСМОТР] Будет перенесено {count} чатов ({mb} MB); оценка остатка: {remainMb} MB (все основные чаты сохранятся).',
+    cliArchiveDone: '[ГОТОВО] Безопасно архивировано {count} чатов (освобождено {mb} MB): {batchDir}',
+    cliArchiveReopen: '[ГОТОВО] Оценочный остаток: ~{remainMb} MB. Теперь можно снова открыть Antigravity.',
+    cliRestoreDone: '[ГОТОВО] Пакет {batchName} восстановлен без потерь: {restored} восстановлено ({skipped} пропущено из-за конфликта).',
+  },
 });
 
 module.exports = { ARCHIVE_CLI_MESSAGES };

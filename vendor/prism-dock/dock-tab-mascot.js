@@ -3,12 +3,12 @@
 const BD='var(--hairline-strong,rgba(148,163,184,.26))',PK=['__agStar','Tavern','Panel'].join('');
 const PS={off:{c:0,k:0,d:0,w:0,minis:false},crab:{c:1,k:1,d:0,w:0,minis:false},dual:{c:1,k:1,d:0,w:0,minis:false},minis:{c:1,k:1,d:0,w:0,minis:true},quad:{c:1,k:1,d:1,w:1,minis:false},'quad-minis':{c:1,k:1,d:1,w:1,minis:true}};
 const SL='c|masRoleCrab|#d97757|249,115,22;k|masRoleCat|#947fd6|139,92,246;d|masRoleDragon|#d7dfef|226,232,240;w|masRoleWhale|#4e6fff|59,130,246;m|masRoleMinis|#fb923c|251,146,60'.split(';').map((s)=>{const[key,lk,hex,rayA]=s.split('|');return{key,lk,hex,rayA};});
+const BOND_PETS=['clawd','cat','dragon','whale'],BOND_TH=[0,30,90,200,360];
 let actCln=null,bondCln=null;
 const gC=(c)=>gB(c)?.gCfg?gB(c).gCfg(c):/* CH20_ELIDE_START */(c?.state?.config||c?.state?.cfg||{})/* CH20_ELIDE_END */,gW=(c)=>c?.win||(typeof window!=='undefined'?window:null);
 const gR=(c,k,pk)=>c?.[pk]||(typeof globalThis!=='undefined'?globalThis[k]:null)||gW(c)?.[k]||null;
 const gK=(x)=>gR(x,'__agPrismDockUiKit','uiKit'),gB=(x)=>gR(x,'__agPrismDockBridges','bridges'),gSp=(x)=>gR(x,'__agPrismDockSpecimen','specimen');
 const tr=(x,k,v)=>{let s=gB(x)?.tx?gB(x).tx(x,k,v):/* CH20_ELIDE_START */(typeof x?.t==='function'?x.t(k,v):k)/* CH20_ELIDE_END */;if(v&&typeof v==='object'&&typeof s==='string')for(const[a,b]of Object.entries(v))s=s.replaceAll(`{${a}}`,String(b??''));return s;};
-const BOND_PETS=['clawd','cat','dragon','whale'],BOND_TH=[0,30,90,200,360];
 const readBond=(x,snapOv)=>{
   const w=gW(x),bm=gR(x,'__agPrismMascotBond');
   let sp=snapOv&&typeof snapOv==='object'?snapOv:null;
@@ -61,23 +61,37 @@ const liteStage=(x,ih,syncR,onCl)=>{
 };
 function renderMascot(ct,x){
   const kit=gK(x);if(!ct||!kit)return;disp(true);if(typeof bondCln==='function'){try{bondCln();}catch{}bondCln=null;}kit.clr(ct);
-  const M=kit.mk,cur=()=>norm(gC(x).mascot),tc=kit.themeCaps?kit.themeCaps(x):/* CH20_ELIDE_START */{tid:'classic',mf:null,mas:true,hostLight:false}/* CH20_ELIDE_END */,tid=tc.tid,tmf=tc.mf,masSup=tc.mas;
+  const M=kit.mk,win=gW(x),doc=x?.doc||ct?.ownerDocument,cur=()=>norm(gC(x).mascot),tc=kit.themeCaps?kit.themeCaps(x):/* CH20_ELIDE_START */{tid:'classic',mf:null,mas:true,hostLight:false}/* CH20_ELIDE_END */,tid=tc.tid,tmf=tc.mf,masSup=tc.mas;
+  const ps='crab|masCrab|masCrabSub;minis|masMinis|masMinisSub;quad|masQuad|masQuadSub;quad-minis|masQuadMinis|masQuadMinisSub;off|masOff|masOffSub'.split(';').map((s)=>s.split('|'));
   const rc=M(x,'div',{class:'prism-roster-chips'}),rh=M(x,'div',{class:'prism-row-desc',text:tr(x,'masRosterHint')});
   const rb=M(x,'div',{class:'prism-roster-badge','data-testid':'prism-mascot-lineup'},[M(x,'span',{class:'prism-row-label',text:tr(x,'masTavernLineup')}),rc,rh]);
-  const ps='crab|masCrab|masCrabSub;minis|masMinis|masMinisSub;quad|masQuad|masQuadSub;quad-minis|masQuadMinis|masQuadMinisSub;off|masOff|masOffSub'.split(';').map((s)=>s.split('|'));
-  const rst=kit.resetButton?kit.resetButton(x,{key:'mascot',defaultValue:'off',value:cur()}):/* CH20_ELIDE_START */x?.renderResetDot?.('mascot','off')/* CH20_ELIDE_END */;
-  let cs=[];
+  let curRaw=cur(),curLbl='',curAct=false,bSnap=readBond(x),cs=[],cdxCardApi=null,mSt=null;
+  const rst=kit.resetButton?kit.resetButton(x,{key:'mascot',defaultValue:'off',value:curRaw}):/* CH20_ELIDE_START */x?.renderResetDot?.('mascot','off')/* CH20_ELIDE_END */;
+  const statusData=()=>({text:`${tr(x,'swStatMascotReady','Mascot Stage')} \u00b7 ${curLbl}`,meta:`Lv.${bSnap.lv} \u00b7 ${bSnap.done}/${bSnap.total}`,active:curAct});
+  const openCdx=(e,selectedPet)=>{
+    e?.stopPropagation?.();if(!masSup)return;
+    const codexUi=gR(x,'__agPrismMascotCodexUi');
+    if(typeof codexUi?.openCodex==='function')codexUi.openCodex({doc,win,styleRoot:x?.shadow,selectedPet,openModal:x?.openModal,getLang:()=>x?.lang||gC(x).language||'en',uiText:(l)=>gR(x,'__agPrismDockI18n')?.packs?.[l]||null});
+    else x?.toast?.(tr(x,'masCodexUnavailable'),'info');
+  };
   const syR=(raw)=>{
-    const v=norm(raw),std=isStd(v),sp=parse(v);
+    const v=norm(raw);curRaw=v;const std=isStd(v),sp=parse(v),ns=[];
     for(const c of cs){const a=std&&c.getAttribute('data-mascot-preset')===v;c.setAttribute('aria-checked',a?'true':'false');a?c.setAttribute('data-active','1'):c.removeAttribute('data-active');}
-    kit.clr(rc);let n=0;
-    for(const sl of SL){if(!(sl.key==='m'?sp.minis:sp[sl.key]>0))continue;n++;rc.appendChild(M(x,'span',{class:'prism-roster-chip',text:tr(x,sl.lk),'data-mascot-role':sl.key,style:{borderColor:sl.hex}}));}
-    if(!n)rc.appendChild(M(x,'span',{class:'prism-roster-chip',text:tr(x,'masOff'),'data-mascot-role':'off'}));
+    kit.clr(rc);
+    for(const sl of SL){if(!(sl.key==='m'?sp.minis:sp[sl.key]>0))continue;const lb=tr(x,sl.lk);ns.push(lb);rc.appendChild(M(x,'span',{class:'prism-roster-chip',text:lb,'data-mascot-role':sl.key,style:{borderColor:sl.hex}}));}
+    if(!ns.length)rc.appendChild(M(x,'span',{class:'prism-roster-chip',text:tr(x,'masOff'),'data-mascot-role':'off'}));
+    const hit=ps.find((p)=>p[0]===v);
+    curLbl=hit?tr(x,hit[1]):(ns.length?ns.join(' + '):tr(x,'masOff'));
+    curAct=v!=='off'&&ns.length>0;
     rh.hidden=std;if(rst){const md=v!=='off';rst.hidden=!md;rst.classList?.toggle?.('is-modified',md);}
+    cdxCardApi?.syncRoster?.(v);
+    mSt?.updateStatus?.(statusData());
   };
   cs=ps.map(([id,tk,sk])=>M(x,'button',{type:'button',class:'prism-mascot-card',role:'radio','data-mascot-preset':id,'data-prism-key':`mascot-${id}`,'data-field-id':`mascot-${id}`,on:{click:(e)=>{e?.stopPropagation?.();if(!masSup)return;syR(id);apply(x,id);}}},[geo(x,M,id),M(x,'span',{class:'prism-mascot-title',text:tr(x,tk)}),M(x,'span',{class:'prism-mascot-sub',text:tr(x,sk)})]));
   const gr=M(x,'div',{class:'mascot-grid',role:'radiogroup','aria-label':tr(x,'masGrpRoster'),'data-prism-key':'mascot','data-field-id':'mascot'},cs);
-  syR(cur());
+  syR(curRaw);
+  const spM=gSp(x);
+  mSt=spM?.renderSwissStatusHeader?spM.renderSwissStatusHeader(x,{...statusData(),testId:'prism-mascot-status-bar'}):null;
   const gS=kit.section(x,{id:'mascot-squad',title:tr(x,'masGrpRoster'),children:[rb,gr],attrs:{'data-prism-group':'mascot-squad','data-dock-section':'mascot-squad'}});
   const gh=gS.querySelector?.('.group-head'),gt=gh?.querySelector?.('.group-title');
   if(gh){const bb=M(x,'span',{class:'micro-badge is-warn',text:'Beta'});if(gt&&gt.parentNode===gh){gt.remove?.();gh.appendChild(M(x,'div',{class:'module-name-row'},[gt,bb]));}else gh.appendChild(bb);if(rst)gh.appendChild(rst);}
@@ -93,8 +107,8 @@ function renderMascot(ct,x){
     if(isHid(rt,x)){syBtn();return;}
     const p=gp();
     if(p?.openStage){
-      const w=gW(x),sw=w&&!w.requestAnimationFrame&&typeof setTimeout==='function'?new Proxy(w,{get(t0,p0,r0){if(p0==='requestAnimationFrame')return(fn)=>{const id=setTimeout(()=>fn(Date.now()),33);id?.unref?.();return id;};if(p0==='cancelAnimationFrame')return(id)=>clearTimeout(id);const v=Reflect.get(t0,p0,r0);return typeof v==='function'?v.bind(t0):v;}}):w;
-      const h=p.openStage(sw===w?x:{...x,win:sw},{tr:(k)=>tr(x,k),parseRosterSpec:parse,encodeRosterSpec:enc,applyMascotConfig:apply,onRosterUpdated:syR,inlineFallbackHost:ih,onDispose:(fn)=>{if(actCln===fn)actCln=null;kit.clr(ih);ih.hidden=true;syBtn();}});
+      const sw=win&&!win.requestAnimationFrame&&typeof setTimeout==='function'?new Proxy(win,{get(t0,p0,r0){if(p0==='requestAnimationFrame')return(fn)=>{const id=setTimeout(()=>fn(Date.now()),33);id?.unref?.();return id;};if(p0==='cancelAnimationFrame')return(id)=>clearTimeout(id);const v=Reflect.get(t0,p0,r0);return typeof v==='function'?v.bind(t0):v;}}):win;
+      const h=p.openStage(sw===win?x:{...x,win:sw},{tr:(k)=>tr(x,k),parseRosterSpec:parse,encodeRosterSpec:enc,applyMascotConfig:apply,onRosterUpdated:syR,inlineFallbackHost:ih,onDispose:(fn)=>{if(actCln===fn)actCln=null;kit.clr(ih);ih.hidden=true;syBtn();}});
       if(h?.dispose)actCln=h.dispose;
     }else liteStage(x,ih,syR,()=>{kit.clr(ih);ih.hidden=true;syBtn();});
     syBtn();
@@ -102,25 +116,31 @@ function renderMascot(ct,x){
   oB=M(x,'button',{type:'button',class:'btn-primary prism-tavern-btn',text:tr(x,'masTavernOpen'),'data-dock-action':'open-star-tavern','data-testid':'prism-mascot-tavern-open','aria-pressed':'false',on:{click:(e)=>void openSt(e,oB)}});
   const aR=M(x,'div',{class:'ctrl-row prism-tavern-row','data-prism-control':'starTavernStage','data-prism-key':'mascot-tavern','data-field-id':'mascot-tavern'},[M(x,'div',{class:'ctrl-label-wrap'},[M(x,'p',{class:'ctrl-desc',text:tr(x,'masTavernHint')})]),M(x,'div',{class:'ctrl-action'},[oB])]);
   const gT=kit.section(x,{id:'mascot-tavern',title:tr(x,'masTavernTitle'),children:[aR,ih],attrs:{'data-prism-group':'mascot-tavern','data-dock-section':'mascot-tavern','data-testid':'prism-mascot-tavern-card'}});
-  const fmtBond=(sm)=>{const r=tr(x,'masCodexSummary',sm);return r==='masCodexSummary'?`Lv.${sm.lv} · ${sm.done}/${sm.total}`:r;};
-  const cdxSum=M(x,'div',{class:'prism-row-label prism-codex-summary',text:fmtBond(readBond(x)),'data-testid':'prism-mascot-codex-summary'});
-  const cdxBtn=M(x,'button',{type:'button',class:'btn-subtle dock-btn prism-codex-btn',text:tr(x,'masCodexBtn'),'data-dock-action':'open-mascot-codex','data-testid':'prism-mascot-codex-open',on:{click:(e)=>{e?.stopPropagation?.();if(!masSup)return;const codexUi=gR(x,'__agPrismMascotCodexUi');if(typeof codexUi?.openCodex==='function')codexUi.openCodex({doc:x?.doc||ct?.ownerDocument,win:gW(x),openModal:x?.openModal,getLang:()=>x?.lang||gC(x).language||'en',uiText:(l)=>gR(x,'__agPrismDockI18n')?.packs?.[l]||null});else x?.toast?.(tr(x,'masCodexUnavailable'),'info');}}});
-  const cdxRow=M(x,'div',{class:'ctrl-row prism-codex-card','data-prism-control':'mascotCodex','data-prism-key':'mascot-codex','data-field-id':'mascot-codex'},[M(x,'div',{class:'ctrl-label-wrap'},[cdxSum,M(x,'p',{class:'ctrl-desc',text:tr(x,'masCodexDesc')})]),M(x,'div',{class:'ctrl-action'},[cdxBtn])]);
-  const gCdx=kit.section(x,{id:'mascot-codex',title:tr(x,'masCodexTitle'),children:[cdxRow],attrs:{'data-prism-group':'mascot-codex','data-dock-section':'mascot-codex','data-testid':'prism-mascot-codex-card'}});
-  const wBond=gW(x);
-  if(masSup&&typeof wBond?.addEventListener==='function'){
-    const onBondEv=(ev)=>{cdxSum.textContent=fmtBond(readBond(x,ev?.detail?.snapshot));};
-    wBond.addEventListener('ag-prism:mascot-bond-updated',onBondEv);
+  const codexUiMod=gR(x,'__agPrismMascotCodexUi');
+  cdxCardApi=typeof codexUiMod?.mountDockSummaryCard==='function'?codexUiMod.mountDockSummaryCard({doc,win,styleRoot:x?.shadow,tr:(k,v)=>tr(x,k,v),onOpenCodex:openCdx}):null;
+  let cdxCard=cdxCardApi?.el||null,syncBond=null;
+  if(cdxCardApi){
+    syncBond=(snapOv)=>{bSnap=cdxCardApi.syncBond?.(snapOv)||readBond(x,snapOv);};
+    cdxCardApi.syncRoster?.(curRaw);
+  }else{
+    const cdxSum=M(x,'div',{class:'prism-row-label prism-codex-summary','data-testid':'prism-mascot-codex-summary'});
+    const cdxBtn=M(x,'button',{type:'button',class:'btn-primary dock-btn prism-codex-btn',text:tr(x,'masCodexBtn'),'data-dock-action':'open-mascot-codex','data-testid':'prism-mascot-codex-open',on:{click:openCdx}});
+    syncBond=(snapOv)=>{bSnap=readBond(x,snapOv);const r=tr(x,'masCodexSummary',bSnap);cdxSum.textContent=r==='masCodexSummary'?`Lv.${bSnap.lv} \u00b7 ${bSnap.done}/${bSnap.total}`:r;};
+    cdxCard=M(x,'div',{class:'ctrl-row prism-codex-card','data-prism-control':'mascotCodex','data-prism-key':'mascot-codex','data-field-id':'mascot-codex'},[M(x,'div',{class:'ctrl-label-wrap'},[cdxSum,M(x,'p',{class:'ctrl-desc',text:tr(x,'masCodexDesc')})]),M(x,'div',{class:'ctrl-action'},[cdxBtn])]);
+  }
+  syncBond();
+  const gCdx=kit.section(x,{id:'mascot-codex',title:tr(x,'masCodexTitle'),children:[cdxCard],attrs:{'data-prism-group':'mascot-codex','data-dock-section':'mascot-codex','data-testid':'prism-mascot-codex-card'}});
+  if(masSup&&(typeof win?.addEventListener==='function'||cdxCardApi)){
+    const onBondEv=(ev)=>{syncBond(ev?.detail?.snapshot);mSt?.updateStatus?.(statusData());};
+    win?.addEventListener?.('ag-prism:mascot-bond-updated',onBondEv);
     let cleaned=false;
-    const rmBond=()=>{if(cleaned)return;cleaned=true;try{wBond.removeEventListener?.('ag-prism:mascot-bond-updated',onBondEv);}catch{}if(bondCln===rmBond)bondCln=null;};
+    const rmBond=()=>{if(cleaned)return;cleaned=true;try{win?.removeEventListener?.('ag-prism:mascot-bond-updated',onBondEv);}catch{}try{cdxCardApi?.dispose?.();}catch{}if(bondCln===rmBond)bondCln=null;};
     bondCln=rmBond;
     x?.onTabCleanup?.(rmBond);
   }
   const db=M(x,'button',{type:'button',class:'prism-btn-danger-ghost',text:tr(x,'masDisableBtn'),'data-prism-action':'disable-mascot','data-mascot-disable':'1',on:{click:(e)=>{e?.stopPropagation?.();if(!masSup)return;closeSt();const fn=x?.disableModuleWithUndo?(o)=>x.disableModuleWithUndo(o):/* CH20_ELIDE_START */(o)=>gB(x)?.disableModuleWithUndo?.({ctx:x,...o})/* CH20_ELIDE_END */;void fn({moduleId:'mascot',moduleLabel:tr(x,'tabMascot'),fallbackTab:x?.state?.lastCoreTab||'appearance',onAfterDisable:closeSt});}}});
   const tpH=tr(x,'tpSwitchHint');
-  const ft=M(x,'footer',{class:'prism-quiet-strip','data-prism-group':'mascot-footer','data-dock-section':'mascot-footer','data-prism-key':'mascot-disable','data-field-id':'mascot-disable'},[M(x,'p',{class:'prism-quiet-note',text:tr(x,'masFooterNote')+(tpH&&tpH!=='tpSwitchHint'?' · '+tpH:'')}),db]);
-  const spM=gSp(x),bSnap=readBond(x),mCur=cur();
-  const mSt=spM?.renderSwissStatusHeader?spM.renderSwissStatusHeader(x,{text:`${tr(x,'swStatMascotReady','Mascot Stage')} \u00b7 ${mCur==='off'?tr(x,'masOff'):tr(x,'masCrab')}`,meta:`Lv.${bSnap.lv} \u00b7 ${bSnap.done}/${bSnap.total}`,active:mCur!=='off',testId:'prism-mascot-status-bar'}):null;
+  const ft=M(x,'footer',{class:'prism-quiet-strip','data-prism-group':'mascot-footer','data-dock-section':'mascot-footer','data-prism-key':'mascot-disable','data-field-id':'mascot-disable'},[M(x,'p',{class:'prism-quiet-note',text:tr(x,'masFooterNote')+(tpH&&tpH!=='tpSwitchHint'?' \u00b7 '+tpH:'')}),db]);
   const rt=M(x,'div',{class:'prism-tab-body','data-prism-tab':'mascot'},[mSt,gS,gCdx,gT,ft].filter(Boolean));
   if(!masSup&&typeof kit.unsupportedStage==='function'){
     const thN=tmf?.name||(tid==='borealis'?tr(x,'appThemeBorealis','Borealis'):tid);
@@ -137,5 +157,5 @@ function getMascotSearchItems(x){
     {id:'mascot:disable-tab',tab:'mascot',key:'mascot-disable',fieldId:'mascot-disable',sectionId:'mascot-footer',sectionLabel:gDis,section:gDis,group:'mascot-footer',title:gDis,description:tr(x,'masFooterNote'),selector:'[data-prism-action="disable-mascot"]',keywords:'disable hide cache mascot'.split(' ')},
   ]);
 }
-return{render:renderMascot,getSearchItems:getMascotSearchItems};
+return{render:renderMascot,getSearchItems:getMascotSearchItems,readBond};
 });

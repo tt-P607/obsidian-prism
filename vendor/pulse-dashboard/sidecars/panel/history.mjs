@@ -9,6 +9,7 @@ import { RATE_VERSION, RATE_REASONS } from './rate-quality.mjs';
 import { safeTaskUsage } from './task-usage.mjs';
 import { normalizeConversationId } from './delegation.mjs';
 import { platformPaths } from '../../compat/platform.mjs';
+import { PruneHysteresis, runBoundedPool } from './usage-file-cache.mjs';
 
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SCOPE = /^[0-9a-f]{64}$/;
@@ -134,20 +135,30 @@ export function reconcileMetrics(saved, fresh, savedAt = null) {
 
 export class SessionHistory {
   pending = new Map();
-  _knownFileCount = null;
-  _pruneWrites = 0;
   _prunePromise = null;
-  constructor(directory = join(platformPaths().data, 'history-v1'), {io={}, maxFiles=300}={}) {
+  _recent = new Map();
+  constructor(directory = join(platformPaths().data, 'history-v1'), {io={}, maxFiles=300, pruneOptions=null}={}) {
     this.directory = directory;
     this.maxFiles = Number.isInteger(maxFiles) && maxFiles > 0 ? maxFiles : 300;
     this.io={readFile,mkdir,writeFile,rename,unlink,readdir,stat,...io};
+    this._canCacheRecent = this.io.readFile === readFile && this.io.writeFile === writeFile && this.io.rename === rename && this.io.stat === stat;
+    this._pruneState = new PruneHysteresis({ maxFiles: this.maxFiles, ...(pruneOptions || {}) });
+  }
+  get _knownFileCount() { return this._pruneState.knownFileCount; }
+  set _knownFileCount(v) { this._pruneState.knownFileCount = v; }
+  get _pruneWrites() { return this._pruneState.pruneWrites; }
+  set _pruneWrites(v) { this._pruneState.pruneWrites = v; }
+  _setRecent(file, entry) {
+    if (this._recent.has(file)) this._recent.delete(file);
+    this._recent.set(file, entry);
+    while (this._recent.size > 64) this._recent.delete(this._recent.keys().next().value);
   }
   async pruneOldFiles(maxFiles = this.maxFiles) {
     if (!Number.isInteger(maxFiles) || maxFiles <= 0) return 0;
     let scopeEntries;
     try { scopeEntries = await this.io.readdir(this.directory, { withFileTypes: true }); }
     catch { return 0; }
-    const files = [];
+    const targets = [];
     for (const se of scopeEntries) {
       if (!se?.isDirectory?.()) continue;
       const scopeDir = join(this.directory, se.name);
@@ -156,14 +167,17 @@ export class SessionHistory {
       catch { continue; }
       for (const e of entries) {
         if (!e?.isFile?.() || !e.name.endsWith('.json')) continue;
-        const full = join(scopeDir, e.name);
-        try {
-          const st = await this.io.stat(full);
-          files.push({ path: full, mtimeMs: Number.isFinite(st?.mtimeMs) ? st.mtimeMs : 0 });
-        } catch {}
+        targets.push(join(scopeDir, e.name));
       }
     }
-    this._knownFileCount = files.length;
+    const stats = await runBoundedPool(targets, 16, async (full) => {
+      try {
+        const st = await this.io.stat(full);
+        return { path: full, mtimeMs: Number.isFinite(st?.mtimeMs) ? st.mtimeMs : 0 };
+      } catch { return null; }
+    });
+    const files = stats.filter(Boolean);
+    this._pruneState.noteScanResult(files.length, 0);
     if (files.length <= maxFiles) return 0;
     files.sort((a, b) => a.mtimeMs - b.mtimeMs);
     const excess = files.length - maxFiles;
@@ -172,19 +186,17 @@ export class SessionHistory {
       if (this.pending?.has(files[i].path)) continue;
       try {
         await this.io.unlink(files[i].path);
+        this._recent.delete(files[i].path);
         removed++;
       } catch {}
     }
-    this._knownFileCount = Math.max(0, files.length - removed);
+    this._pruneState.noteScanResult(files.length, removed);
     return removed;
   }
   async _maybePrune(isNewFile) {
-    if (isNewFile && this._knownFileCount !== null) this._knownFileCount += 1;
-    this._pruneWrites += 1;
-    if (this._knownFileCount !== null && this._knownFileCount <= this.maxFiles && this._pruneWrites < 20) return;
-    this._pruneWrites = 0;
+    if (!this._pruneState.shouldPrune(isNewFile)) return;
     if (!this._prunePromise) {
-      this._prunePromise = this.pruneOldFiles().catch(() => 0).finally(() => { this._prunePromise = null; });
+      this._prunePromise = this.pruneOldFiles().catch(() => { this._pruneState.noteScanError(); return 0; }).finally(() => { this._prunePromise = null; });
     }
     await this._prunePromise;
   }
@@ -192,16 +204,44 @@ export class SessionHistory {
     if (!SCOPE.test(scope) || !GUID.test(id)) throw new Error('Invalid history scope');
     return join(this.directory, scope, id.toLowerCase() + '.json');
   }
-  async load(scope, id) {
+  async _loadEntry(scope, id) {
     if (!scope) return null;
     try {
-      const text = await this.io.readFile(this.file(scope,id),'utf8');
+      const target = this.file(scope, id);
+      let st = null;
+      if (this._canCacheRecent) {
+        const cached = this._recent.get(target);
+        if (cached) {
+          st = await this.io.stat(target);
+          if (cached.mtimeMs === st.mtimeMs && cached.size === st.size && (cached.ctimeMs ?? -1) === (st.ctimeMs ?? -1) && (cached.ino ?? -1) === (st.ino ?? -1)) {
+            this._setRecent(target, cached);
+            return cached;
+          }
+        }
+      }
+      const text = await this.io.readFile(target, 'utf8');
       if (text.length > 65536) return null;
       const record = JSON.parse(text);
       if (record.schema !== 1 || record.account !== scope || record.conversationId !== id.toLowerCase() || !Number.isFinite(Date.parse(record.savedAt))) return null;
-      const metrics = safeMetrics(record.metrics,id);
-      return usableMetrics(metrics) ? { metrics, savedAt: record.savedAt } : null;
+      const metrics = safeMetrics(record.metrics, id);
+      if (!usableMetrics(metrics)) return null;
+      const entry = { metrics, savedAt: record.savedAt, metricsJson: null };
+      if (this._canCacheRecent) {
+        if (!st) try { st = await this.io.stat(target); } catch {}
+        if (st) {
+          entry.mtimeMs = st.mtimeMs;
+          entry.size = st.size;
+          entry.ctimeMs = st.ctimeMs ?? -1;
+          entry.ino = st.ino ?? -1;
+          this._setRecent(target, entry);
+        }
+      }
+      return entry;
     } catch { return null; }
+  }
+  async load(scope, id) {
+    const entry = await this._loadEntry(scope, id);
+    return entry ? { metrics: entry.metrics, savedAt: entry.savedAt } : null;
   }
   async save(scope, id, value, {isCurrent=()=>true}={}) {
     if (!scope||isCurrent()!==true) return null;
@@ -217,27 +257,38 @@ export class SessionHistory {
     let metrics = safeMetrics(value,id);
     const file = this.file(scope,id);
     if (!usableMetrics(metrics)) return null;
-    const previous = await this.load(scope,id);
+    const prevEntry = await this._loadEntry(scope,id);
     if(isCurrent()!==true)return null;
-    if (previous && shouldKeepSaved(previous.metrics,metrics)) {
-      if (!metrics.context&&!Object.hasOwn(value,'transcriptStats')&&!Object.hasOwn(value,'taskUsage')) return previous;
-      metrics = reconcileMetrics(previous.metrics,metrics,previous.savedAt);
-    } else if (previous) {
-      metrics = reconcileMetrics(previous.metrics,metrics,previous.savedAt);
+    if (prevEntry && shouldKeepSaved(prevEntry.metrics,metrics)) {
+      if (!metrics.context&&!Object.hasOwn(value,'transcriptStats')&&!Object.hasOwn(value,'taskUsage')) return { metrics: prevEntry.metrics, savedAt: prevEntry.savedAt };
+      metrics = safeMetrics(reconcileMetrics(prevEntry.metrics,metrics,prevEntry.savedAt), id);
+    } else if (prevEntry) {
+      metrics = safeMetrics(reconcileMetrics(prevEntry.metrics,metrics,prevEntry.savedAt), id);
     }
-    metrics = safeMetrics(metrics,id);
-    if (previous && JSON.stringify(previous.metrics) === JSON.stringify(metrics)) return previous;
-    const record = {schema:1,account:scope,conversationId:id.toLowerCase(),savedAt:new Date().toISOString(),metrics};
+    const nextMetricsJson = JSON.stringify(metrics);
+    if (prevEntry) {
+      if (prevEntry.metricsJson === null) prevEntry.metricsJson = JSON.stringify(prevEntry.metrics);
+      if (prevEntry.metricsJson === nextMetricsJson) return { metrics: prevEntry.metrics, savedAt: prevEntry.savedAt };
+    }
+    const convId = id.toLowerCase();
+    const savedAt = new Date().toISOString();
+    const payload = `{"schema":1,"account":${JSON.stringify(scope)},"conversationId":${JSON.stringify(convId)},"savedAt":${JSON.stringify(savedAt)},"metrics":${nextMetricsJson}}`;
     const temporary = file + '.' + randomUUID() + '.tmp';
     try {
       await this.io.mkdir(join(this.directory,scope),{recursive:true});
       if(isCurrent()!==true)return null;
-      await this.io.writeFile(temporary,JSON.stringify(record),{encoding:'utf8',mode:0o600});
+      await this.io.writeFile(temporary,payload,{encoding:'utf8',mode:0o600});
       if(isCurrent()!==true){await this.io.unlink(temporary).catch(()=>{});return null;}
       await this.io.rename(temporary,file);
-      await this._maybePrune(!previous);
+      if (this._canCacheRecent) {
+        try {
+          const st = await this.io.stat(file);
+          this._setRecent(file, { metrics, savedAt, metricsJson: nextMetricsJson, mtimeMs: st.mtimeMs, size: st.size, ctimeMs: st.ctimeMs ?? -1, ino: st.ino ?? -1 });
+        } catch { this._recent.delete(file); }
+      }
+      await this._maybePrune(!prevEntry);
     }
     catch (error) { await this.io.unlink(temporary).catch(()=>{});if(isCurrent()!==true)return null;throw error; }
-    return {metrics,savedAt:record.savedAt};
+    return {metrics,savedAt};
   }
 }

@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { quotaAccountHash, quotaContextKey } from '../../../../src/daemon/quota-guard.mjs';
 import { AntigravityClient } from './client.mjs';
 import { quotaMetrics, trajectoryMetrics } from './metrics.mjs';
+import { QuotaPaceTracker } from './quota-pace-tracker.mjs';
 import { extractModelEnums, extractModelLabelMap } from './renderer-rpc-normalizers.mjs';
 import { SessionHistory, usableMetrics, reconcileMetrics, safeMetrics } from './history.mjs';
 import { TranscriptReader } from './transcript.mjs';
@@ -118,6 +119,7 @@ export class MetricsStore {
   quotaRetryAfter = 0;
   quotaLastError = null;
   quotaPending = null;
+  paceTracker = new QuotaPaceTracker();
   identity = null;
   serverPid = null;
   summaries = [];
@@ -142,6 +144,7 @@ export class MetricsStore {
     this.quota = null;
     this.quotaAt = 0;
     this.lastResetRefreshAttemptAt = 0;
+    this.paceTracker.reset();
     this._resetQuotaState(clearUser);
     this.identity = null;
     this.sessions.clear();
@@ -240,7 +243,7 @@ export class MetricsStore {
           if (!w || w.available === false || w.disabled === true || w.expired) continue;
           const ms = parseResetMs(w);
           if (Number.isFinite(ms) && ms <= now) {
-            nextWin[k] = { ...w, expired: true };
+            nextWin[k] = { ...w, expired: true, etaMs: null, expPct: null, paceTrend: 'idle', pace: 'idle' };
             gChanged = true;
           }
         }
@@ -333,7 +336,7 @@ export class MetricsStore {
         for (const lg of liveById.values()) fbQuota.push(lg);
       }
       if (fbQuota.length >= 1) {
-        this.quota = fbQuota;
+        this.quota = this.paceTracker.annotate(identity, fbQuota, nowTs);
         this.quotaAt = nowTs;
         this.quotaDegraded = false;
         this.quotaDegradedCount = 0;

@@ -37,7 +37,17 @@ export {
   probeOsMemoryStatusAsync,
 };
 
+import {
+  runWithWinLockRetrySync,
+  detectConservativeBrainSubagentsSync as detectBrainFallbackRaw,
+} from './brain-fallback-detect.mjs';
+export { runWithWinLockRetrySync };
+
 const GUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+
+export function detectConservativeBrainSubagentsSync(opts = {}) {
+  return detectBrainFallbackRaw({ ...opts, statRootFn: safeBrainDirStat });
+}
 
 export function getDefaultBrainDir({ homeDir = os.homedir(), convDir = '', brainDir = '' } = {}) {
   if (typeof brainDir === 'string' && brainDir.trim()) return path.resolve(brainDir.trim());
@@ -289,7 +299,7 @@ function copyTreeVerifiedSync(srcDir, dstDir) {
   return { copied, count: copied.length, totalBytes };
 }
 
-export function safeMoveBrainDirSync(srcDir, dstDir, { fsImpl = fs, platform = process.platform } = {}) {
+export function safeMoveBrainDirSync(srcDir, dstDir, { fsImpl = fs, platform = process.platform, retryOpts = null } = {}) {
   const safeSrc = path.resolve(srcDir);
   const safeDst = path.resolve(dstDir);
   assertChainNoSymlinkSync(safeSrc, 'brain source', { fsImpl, platform });
@@ -299,7 +309,7 @@ export function safeMoveBrainDirSync(srcDir, dstDir, { fsImpl = fs, platform = p
   if (fsImpl.existsSync(safeDst)) throw new Error(`Destination already exists: ${safeDst}`);
   fsImpl.mkdirSync(path.dirname(safeDst), { recursive: true, mode: 0o700 });
   try {
-    fsImpl.renameSync(safeSrc, safeDst);
+    runWithWinLockRetrySync(() => fsImpl.renameSync(safeSrc, safeDst), retryOpts || undefined);
     return { method: 'rename' };
   } catch (err) {
     if (err?.code !== 'EXDEV') throw err;
@@ -344,6 +354,8 @@ export function archiveBrainForItems({
   activeAllowlist = [],
   fsImpl = fs,
   moveDirFn = safeMoveBrainDirSync,
+  retryOpts = null,
+  onlineMode = false,
 } = {}) {
   const resolvedBrain = path.resolve(brainDir || getDefaultBrainDir());
   if (!fsImpl.existsSync(resolvedBrain)) {
@@ -363,6 +375,7 @@ export function archiveBrainForItems({
   let movedBrainCount = 0;
   let movedBrainBytes = 0;
   const failedBrain = [];
+  const lockCodes = new Set(['EBUSY', 'EPERM', 'EACCES']);
 
   for (const item of movedItems) {
     const id = String(item?.id || '').trim().toLowerCase();
@@ -376,17 +389,27 @@ export function archiveBrainForItems({
       continue;
     }
     if (srcStat.isSymbolicLink() || !srcStat.isDirectory()) continue;
-    const stats = measureDirTreeStatsSync(src);
+    // In online mode, perform the O(1) rename first so locked folders fail immediately without walking thousands of files.
+    const preStats = onlineMode ? null : measureDirTreeStatsSync(src);
     const dst = path.join(batchBrainDir, id);
     try {
-      moveDirFn(src, dst, { fsImpl });
+      moveDirFn(src, dst, { fsImpl, ...(retryOpts ? { retryOpts } : {}) });
+      let stats = preStats;
+      if (!stats) {
+        try { stats = measureDirTreeStatsSync(dst); } catch { stats = { bytes: 0, files: 0 }; }
+      }
       item.brainArchived = true;
       item.brainBytes = stats.bytes;
       item.brainRelPath = `brain/${id}`;
       movedBrainCount += 1;
       movedBrainBytes += stats.bytes;
     } catch (err) {
-      failedBrain.push({ id, error: err?.message || String(err) });
+      failedBrain.push({
+        id,
+        code: err?.code || '',
+        isLockErr: lockCodes.has(err?.code),
+        error: err?.message || String(err),
+      });
     }
   }
   return { movedBrainCount, movedBrainBytes, failedBrain };
@@ -398,6 +421,7 @@ export function restoreBrainForItem({
   brainDir,
   fsImpl = fs,
   moveDirFn = safeMoveBrainDirSync,
+  retryOpts = null,
 } = {}) {
   const normId = String(id || '').trim().toLowerCase();
   if (!GUID_RE.test(normId)) return { moved: false };
@@ -408,7 +432,7 @@ export function restoreBrainForItem({
   if (fsImpl.existsSync(dst)) {
     return { moved: false, conflict: true, src, dst };
   }
-  moveDirFn(src, dst, { fsImpl });
+  moveDirFn(src, dst, { fsImpl, ...(retryOpts ? { retryOpts } : {}) });
   return { moved: true, src, dst };
 }
 
@@ -634,13 +658,14 @@ const WATCHER_UNCLAIMED_MSG = Object.freeze({
   tr: 'Yerel Prism Watcher arşiv görevini 6,5 sn içinde devralmadı; Watcher çalıştığından emin olup tekrar deneyin.',
   vi: 'Prism Watcher cục bộ không nhận tác vụ lưu trữ ngoại tuyến trong 6,5 giây; hãy kiểm tra Watcher đang chạy rồi thử lại.',
   'pt-BR': 'O Prism Watcher local não assumiu a tarefa de arquivamento offline em 6,5 s; verifique se o Watcher está ativo e tente novamente.',
+  ru: 'Локальный Prism Watcher не принял задачу офлайн-архивирования за 6,5 с; убедитесь, что Watcher запущен, и повторите.',
 });
 
 export function getWatcherHandoffUnclaimedMessage(lang = 'en') {
   return WATCHER_UNCLAIMED_MSG[lang] || WATCHER_UNCLAIMED_MSG.en;
 }
 
-function isTaskClaimedInArchiveDir(archiveDir, taskId) {
+export function isTaskClaimedInArchiveDir(archiveDir, taskId) {
   const safeArchive = path.resolve(archiveDir);
   const activePath = path.join(safeArchive, '.archive-task-active.json');
   try {
@@ -671,6 +696,7 @@ export async function awaitWatcherHandoffClaim({
   pollMs = 100,
   lang = 'en',
   onPendingWritten = null,
+  shouldAbort = null,
 } = {}) {
   if (typeof onPendingWritten === 'function') {
     try { await onPendingWritten({ archiveDir, taskId, pendingFile }); } catch {}
@@ -679,9 +705,38 @@ export async function awaitWatcherHandoffClaim({
   const stepMs = Math.max(15, Math.min(200, Number(pollMs) || 100));
   const safeArchive = path.resolve(archiveDir);
   const activePath = path.join(safeArchive, '.archive-task-active.json');
+  const cleanupMarkers = () => {
+    let unlinkedPending = false;
+    if (pendingFile) {
+      try {
+        const curPending = JSON.parse(fs.readFileSync(pendingFile, 'utf8'));
+        if (String(curPending?.id || '') === String(taskId)) {
+          fs.unlinkSync(pendingFile);
+          unlinkedPending = true;
+        }
+      } catch (err) {
+        if (err?.code === 'ENOENT') unlinkedPending = true;
+      }
+    }
+    try {
+      if (fs.existsSync(activePath)) {
+        const cur = JSON.parse(fs.readFileSync(activePath, 'utf8'));
+        if (cur && cur.handoff === true && Number(cur.pid || 0) === 0 && String(cur.id || '') === String(taskId)) {
+          fs.unlinkSync(activePath);
+        }
+      }
+    } catch {}
+    return unlinkedPending;
+  };
   const deadline = Date.now() + waitMs;
   if (isTaskClaimedInArchiveDir(safeArchive, taskId)) return { claimed: true };
   while (Date.now() < deadline) {
+    if (typeof shouldAbort === 'function' && shouldAbort()) {
+      await new Promise((r) => setTimeout(r, 20));
+      if (isTaskClaimedInArchiveDir(safeArchive, taskId)) return { claimed: true };
+      cleanupMarkers();
+      return { claimed: false, aborted: true, code: 'WATCHER_JOB_RESTRICTED', error: getWatcherHandoffUnclaimedMessage(lang) };
+    }
     await new Promise((r) => setTimeout(r, stepMs));
     if (isTaskClaimedInArchiveDir(safeArchive, taskId)) return { claimed: true };
   }

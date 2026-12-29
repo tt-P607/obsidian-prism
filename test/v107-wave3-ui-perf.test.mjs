@@ -795,10 +795,12 @@ test('Wave 3 host-workbench-enhancer: cached iframe size, zero-alloc countCodeLi
   const navRail = makeDomNode('nav', { 'data-testid': 'conversation-navigator' });
   const dot0 = makeDomNode('button', { 'data-testid': 'conversation-navigator-turn', 'aria-label': 'Turn 1 of 3' });
   const dot1 = makeDomNode('button', { 'data-testid': 'conversation-navigator-turn', 'aria-label': 'Turn 2 of 3' });
-  const dot2 = makeDomNode('button', { 'data-testid': 'conversation-navigator-turn', 'aria-label': 'Turn 3 of 3' });
+  const dot2 = makeDomNode('button', { 'data-testid': 'conversation-navigator-turn', 'aria-label': 'Turn 3 of 4' });
+  const dot3 = makeDomNode('button', { 'data-testid': 'conversation-navigator-turn', 'aria-label': 'Turn 4 of 4' });
   navRail.appendChild(dot0);
   navRail.appendChild(dot1);
   navRail.appendChild(dot2);
+  navRail.appendChild(dot3);
   convView.appendChild(navRail);
 
   const vp = makeDomNode('div', { 'data-testid': 'autoscroll-viewport' }, { left: 0, top: 0, width: 900, height: 600, right: 900, bottom: 600 });
@@ -1649,6 +1651,9 @@ test('P1 Effort Slider cleanup strips data-ces-orch-b/tunable, conv-aura compute
   const eRail = makeDomNode('nav', { 'data-testid': 'conversation-navigator' });
   const eDot = makeDomNode('button', { 'data-testid': 'conversation-navigator-turn', 'aria-label': 'Turn 1' });
   eRail.appendChild(eDot);
+  for (let i = 2; i <= 4; i++) {
+    eRail.appendChild(makeDomNode('button', { 'data-testid': 'conversation-navigator-turn', 'aria-label': `Turn ${i}` }));
+  }
   const eVp = makeDomNode('div', { 'data-testid': 'autoscroll-viewport' }, { left: 0, top: 0, width: 800, height: 600 });
   const eTurn = makeDomNode('div', { 'data-testid': 'user-input-step' }, { left: 0, top: 80, width: 600, height: 40 });
   eTurn.textContent = 'Check guarded outline title';

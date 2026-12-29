@@ -14,8 +14,8 @@ const clientMod = require(path.join(ROOT, 'vendor', 'inline-diff', 'inline-diff-
 const basketMod = require(path.join(ROOT, 'src', 'runtime', 'annotation-basket.js'));
 const syntaxMod = require(path.join(ROOT, 'vendor', 'inline-diff', 'inline-diff-syntax.js'));
 
-const CANONICAL_11_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
-const NON_CJK_8_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const CANONICAL_11_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
+const NON_CJK_8_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 
 const OWNED_FILES = [

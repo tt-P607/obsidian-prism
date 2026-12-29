@@ -96,6 +96,15 @@ test('Issue #257 / beta.4: outer glass shell & inner model panel share unified 3
   assert.equal(/[^\x00-\x7F]/.test(css), false, 'SLIDER_CSS must stay pure ASCII');
 });
 
+test('Orchestrator effort label changes cannot resize the model picker via Tailwind !w-max', () => {
+  const css = readSliderCss();
+  const host = "html[data-ces-slider-ready='1'] [data-ces-panel-host='1']";
+  assert.ok(css.includes(`@layer utilities{${host}{width:min(410px,var(--available-width,calc(100vw - 16px)))!important}}`),
+    'override !w-max in its own cascade layer, with a viewport fallback');
+  assert.ok(css.includes("html[data-ces-slider-ready='1'] .agy-overlay[data-ces-panel-host='1']{min-width:0!important;max-width:revert-layer!important}"),
+    'release the 368px shell clamp so max-w-80 and max-w-[410px] still apply');
+});
+
 test('Issue #257 / beta.4 runtime: installAntigravityObserver marks and cleanly unmarks outer .agy-overlay shell', () => {
   globalThis.__agCodexEffortSliderDisableAutoBoot = true;
   const upstream = require(path.join(ROOT, 'vendor/effort-slider/upstream-client.js'));
@@ -283,8 +292,28 @@ test('Issue #257 / beta.4 runtime: installAntigravityObserver marks and cleanly 
   assert.equal(subMenuOverlay.getAttribute('data-ces-panel-shell'), null, 'sibling submenu overlay must never be marked as panel shell');
   assert.equal(body.getAttribute('data-ces-panel-shell'), null, 'body must never be marked as panel shell');
 
+  const host = 'data-ces-panel-host';
+  assert.equal(shell.getAttribute(host), '1');
+  for (const el of [body, panel, subMenuOverlay]) assert.equal(el.hasAttribute(host), false);
+
+  // Base UI can reuse the panel while changing its surrounding menu.
+  subMenuOverlay.appendChild(panel);
+  observer.rescan();
+  assert.equal(shell.hasAttribute(host), false, 'release the previous overlay');
+  assert.equal(subMenuOverlay.hasAttribute(host), false, 'exclude secondary menus');
+  shell.appendChild(panel);
+  observer.rescan();
+  assert.equal(shell.getAttribute(host), '1');
+  shell.removeChild(panel);
+  observer.rescan();
+  assert.equal(shell.hasAttribute(host), false, 'closing the picker releases its width');
+  shell.appendChild(panel);
+  observer.rescan();
+  assert.equal(shell.getAttribute(host), '1');
+
   // Stopping must remove both outer shell marker and inner enhanced class with zero leftovers
   observer.stop();
+  assert.equal(shell.hasAttribute(host), false);
   assert.equal(shell.getAttribute('data-ces-panel-shell'), null, 'stop() must clear data-ces-panel-shell on outer shell');
   assert.equal(panel.classList.contains('ces-ag-panel-enhanced'), false, 'stop() must clear .ces-ag-panel-enhanced on panel');
 });

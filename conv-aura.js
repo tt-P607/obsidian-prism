@@ -316,48 +316,32 @@
         const a = convAura;
         if (a.seatParent !== seatParent || a.convView !== convView || !a.host.isConnected || !a.canvas.isConnected) {
           const nowRe = readNowMs(), _pRe = readPhase(), runRe = _pRe[0], phaseRe = _pRe[1];
-          const canDeferRelayout = !a.backingReleased && !!(a.ro) && a.width > 0 && a.height > 0 && isF(G.requestAnimationFrame) && !docRef.hidden;
+          const canDeferRelayout = !a.backingReleased && !!a.ro && a.width > 0 && a.height > 0 && isF(G.requestAnimationFrame) && !docRef.hidden;
           const _sRe = canDeferRelayout ? [0, 0] : readSize(), reW = _sRe[0], reH = _sRe[1];
-          T(() => a.ro?.disconnect());
-          a.seatParent = seatParent; a.convView = convView; a.parked = false;
-          seatParent.insertBefore(a.host, seatParent.firstChild);
-          T(() => a.ro?.observe(seatParent));
-          if (!canDeferRelayout) { if (reW > 0 && reH > 0 && a.applySize) a.applySize(reW, reH); else a.relayout?.(); }
+          T(() => a.ro?.disconnect()); a.seatParent = seatParent; a.convView = convView; a.parked = false;
+          seatParent.insertBefore(a.host, seatParent.firstChild); T(() => a.ro?.observe(seatParent));
+          !canDeferRelayout && (reW > 0 && reH > 0 && a.applySize ? a.applySize(reW, reH) : a.relayout?.());
           a.wasRunning = runRe; a.runStartedAt = runRe ? nowRe : 0; a.decisionHolding = a.unfocusedHold = false;
-          a.sleepReason = ''; setPh(a, phaseRe, phaseRe === 'idle' ? nowRe - IDLE_MS : nowRe); a.wake(!canDeferRelayout);
-          return;
+          a.sleepReason = ''; setPh(a, phaseRe, phaseRe === 'idle' ? nowRe - IDLE_MS : nowRe); return a.wake(!canDeferRelayout);
         }
         const prevPhase = a.phase, nextPhase = advancePhase(readNowMs());
-        if (!isAB() && checkWindowFocused()) wb = false;
-        if (isH()) { a.releaseBacking?.(); return; }
+        !isAB() && checkWindowFocused() && (wb = false);
+        if (isH()) return a.releaseBacking?.();
         const act = isMS() && !isP();
-        if (!act) { if (!a.sleeping || (!isMS() && !a.backingReleased)) a.wake(true); return; }
+        if (!act) return (!a.sleeping || (!isMS() && !a.backingReleased)) && a.wake(true);
         const nowSync = readNowMs(), pfS = isPerf();
         const idleDrop = !a.sleeping && ((pfS && nextPhase === 'idle' && nowSync - a.phaseAt >= IDLE_MS) || (nextPhase === 'long-task-complete' && !a.unfocusedHold && nowSync - a.phaseAt >= LONG_C_MS));
         const shouldResume = act && a.sleeping && ((a.sleepReason !== 'settled' && a.sleepReason !== 'ambient-zero' && a.sleepReason !== 'error-cleared') || (!pfS && nextPhase === 'idle' && a.sleepReason === 'settled'));
-        if (nextPhase !== prevPhase || shouldResume || idleDrop || (!isH() && a.backingReleased)) {
-          if (shouldResume && nextPhase === 'idle' && a.sleepReason === 'motion-still') a.phaseAt = nowSync;
-          wakeUp(a);
-        }
-        return;
+        return (nextPhase !== prevPhase || shouldResume || idleDrop || (!isH() && a.backingReleased)) && (shouldResume && nextPhase === 'idle' && a.sleepReason === 'motion-still' && (a.phaseAt = nowSync), wakeUp(a));
       }
-
-      const initNow = readNowMs();
-      const _sIn = readSize(), initW = _sIn[0], initH = _sIn[1];
-      const _pIn = readPhase(), initRunning = _pIn[0], initPhase = _pIn[1];
+      const initNow = readNowMs(), _sIn = readSize(), initW = _sIn[0], initH = _sIn[1], _pIn = readPhase(), initRunning = _pIn[0], initPhase = _pIn[1];
       popErr(convView);
-
-      const host = docRef.createElement('div');
-      host.className = 'ag-cs-conv-aura-host';
-      host.setAttribute('data-ag-no-i18n', '');
-      host.setAttribute('aria-hidden', 'true');
-      host.setAttribute(PH_A, initPhase);
+      const host = docRef.createElement('div'); host.className = 'ag-cs-conv-aura-host';
+      host.setAttribute('data-ag-no-i18n', ''); host.setAttribute('aria-hidden', 'true'); host.setAttribute(PH_A, initPhase);
       for (const p of 'top:auto|bottom:0|left:0|right:0|height:32%'.split('|')) { const [k, v] = p.split(':'); host.style.setProperty(k, v, 'important'); }
       const makeCanvas = (hidden) => {
-        const cv = (getD() || docRef).createElement('canvas');
-        cv.className = 'ag-cs-conv-glow';
-        if (cv.style) { cv.style.imageRendering = 'auto'; if (hidden) cv.style.opacity = '0'; }
-        return cv;
+        const cv = (getD() || docRef).createElement('canvas'); cv.className = 'ag-cs-conv-glow';
+        cv.style && (cv.style.imageRendering = 'auto', hidden && (cv.style.opacity = '0')); return cv;
       };
       let glowCanvas = makeCanvas(false);
       host.appendChild(glowCanvas);
@@ -517,26 +501,14 @@
 
       mountGlow(0, 0);
 
-      const clrT = (k) => clrKey(state, k);
-      const clrRaf = () => { state.rafId = cancelRaf(state.rafId); };
-      const clrPend = () => { hasPend = false; pendW = pendH = 0; };
-      const armT = (ms) => { clrT('timer'); state.timer = setTimeout(() => { state.timer = 0; wake(false, true); }, ms); };
-      const commitSize = (w, h) => {
-        const pw0 = state.width, ph0 = state.height;
-        if (w > 0 && h > 0) applySize(w, h); else layout(true);
-        if (state.width !== pw0 || state.height !== ph0) { wake(true); return true; }
-        return false;
-      };
-
+      const clrT = (k) => clrKey(state, k), clrRaf = () => { state.rafId = cancelRaf(state.rafId); }, clrPend = () => { hasPend = false; pendW = pendH = 0; };
+      const armT = (ms) => (clrT('timer'), (state.timer = setTimeout(() => { state.timer = 0; wake(false, true); }, ms)));
+      const commitSize = (w, h) => { const pw0 = state.width, ph0 = state.height; w > 0 && h > 0 ? applySize(w, h) : layout(true); return state.width !== pw0 || state.height !== ph0 ? (wake(true), true) : false; };
       function flushPendingResize() {
-        state.resizeTimer = 0;
-        if (isDead()) return;
-        if (isH()) { clrPend(); return relB(); }
-        if (isResizing()) { state.resizeTimer = setTimeout(flushPendingResize, 120); return; }
-        if (!hasPend) return;
-        const tw = pendW, th = pendH;
-        clrPend();
-        if (!commitSize(tw, th) && !state.sleeping && !frameWanted && !state.timer) wake(false);
+        state.resizeTimer = 0; if (isDead()) return; if (isH()) return clrPend(), relB();
+        if (isResizing()) return void (state.resizeTimer = setTimeout(flushPendingResize, 120));
+        if (!hasPend) return; const tw = pendW, th = pendH; clrPend();
+        !commitSize(tw, th) && !state.sleeping && !frameWanted && !state.timer && wake(false);
       }
 
       function relB(reason = 'hidden') {
@@ -663,27 +635,25 @@
           return slp('error-cleared');
         }
         const hold = (l, r, p, m, f) => { const o = fillOptics(OPTICS_BUF, l, scaleConvReach(r), p, 0, 0, m, 0); state.lastOptics = o; state[f] = true; paint(o, true); };
-        if (stDec) { hold(dark ? .22 : .42, .18, .3, 'awaiting-decision', 'decisionHolding'); return slp(); }
+        if (stDec) return hold(dark ? .22 : .42, .18, .3, 'awaiting-decision', 'decisionHolding'), slp();
         if (stLng) {
-          if (!checkWindowFocused() && !isP()) { hold(dark ? .16 : .3, .17, .24, 'long-task-complete', 'unfocusedHold'); attFW(state); return slp('settled'); }
+          if (!checkWindowFocused() && !isP()) return hold(dark ? .16 : .3, .17, .24, 'long-task-complete', 'unfocusedHold'), attFW(state), slp('settled');
           setPh(state, 'idle', now - IDLE_MS);
           const iO = computeConvAuraOptics('idle', state.phaseAt, now, dark, false, OPTICS_BUF, da);
           state.lastOptics = iO;
-          if (pf || !flow) { paint(iO, true); return slp('settled'); }
-          paint(iO, false); wakeSt(); return armT(idlGap);
+          return pf || !flow ? (paint(iO, true), slp('settled')) : (paint(iO, false), wakeSt(), armT(idlGap));
         }
-        if (!hasBuf) { state.lastOptics = opt; return slp('no-backing'); }
+        if (!hasBuf) return (state.lastOptics = opt), slp('no-backing');
         const still = !flow || stIdl;
         state.lastOptics = opt; paint(opt, still);
-        if (isD() || !flow || stIdl) { const rs = !flow ? (isP() ? 'hidden' : 'motion-still') : 'settled'; if (!flow || (effAmb * (opt?.strength || 0)) <= 0) relB(rs); else slp(rs); return; }
+        if (isD() || !flow || stIdl) { const rs = !flow ? (isP() ? 'hidden' : 'motion-still') : 'settled'; return !flow || (effAmb * (opt?.strength || 0)) <= 0 ? relB(rs) : slp(rs); }
         wakeSt();
         const PD = { start: START_MS, complete: COMP_MS, 'awaiting-decision': DEC_MS, 'error-halted': ERR_MS, 'long-task-complete': LONG_C_MS, idle: IDLE_MS };
         let nextD = burst ? bGap : sMs;
         if (inLift) nextD = mn(nextD, mx(8, LIFT_MS - lEl + 4));
         else if (PD[phase] && !idlFlow) nextD = mn(nextD, mx(phase === 'idle' ? 20 : 16, PD[phase] - pEl + 4));
         const waitT = sAct ? (pf ? mx(effG, 16) : effG) : nextD;
-        if (sAct && (!highHz || waitT <= 4)) return wake(false);
-        armT(sAct ? mx(1, M.floor(mn(nextD, waitT) - 1)) : nextD);
+        return sAct && (!highHz || waitT <= 4) ? wake(false) : armT(sAct ? mx(1, M.floor(mn(nextD, waitT) - 1)) : nextD);
       }
 
       const drawImm = () => { prevNativeRafAt = 0; fImm = true; drawNow(readNowMs()); };

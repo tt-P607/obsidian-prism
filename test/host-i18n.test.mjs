@@ -5002,8 +5002,8 @@ test('side-question header promote & stop tooltips and aria-labels translate in 
   const expectedPairs = [
     ['Continue as a New Conversation', '作为新会话继续', 'Yeni sohbet olarak devam et'],
     ['Continue as a new conversation', '作为新会话继续', 'Yeni sohbet olarak devam et'],
-    ['Stop Side Question', '停止旁路提问', 'Yan soruyu durdur'],
-    ['Stop side question', '停止旁路提问', 'Yan soruyu durdur'],
+    ['Stop Side Question', '停止侧边提问', 'Yan soruyu durdur'],
+    ['Stop side question', '停止侧边提问', 'Yan soruyu durdur'],
   ];
   const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   for (const [enText, zhText, trText] of expectedPairs) {
@@ -5037,7 +5037,7 @@ test('side-question header promote & stop tooltips and aria-labels translate in 
 
   try {
     assert.equal(promoteBtn.getAttribute('aria-label'), '作为新会话继续');
-    assert.equal(stopBtn.getAttribute('aria-label'), '停止旁路提问');
+    assert.equal(stopBtn.getAttribute('aria-label'), '停止侧边提问');
 
     const promoteTooltip = env.makeEl('div', {
       text: 'Continue as a New Conversation',
@@ -5052,7 +5052,7 @@ test('side-question header promote & stop tooltips and aria-labels translate in 
     env.advanceTime(80);
 
     assert.equal(promoteTooltip.textContent, '作为新会话继续');
-    assert.equal(stopTooltip.textContent, '停止旁路提问');
+    assert.equal(stopTooltip.textContent, '停止侧边提问');
 
     inst.destroy();
     assert.equal(promoteBtn.getAttribute('aria-label'), 'Continue as a new conversation');

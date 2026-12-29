@@ -14,7 +14,7 @@ const { reconcileConfigAliases } = require('../config/schema.cjs');
 const { resolveBundleCachePathOption } = require('../compiler/cache-validate.cjs');
 const { tokenizeJs } = require('../compiler/js-tokenizer.cjs');
 const { mangleSafeLocals } = require('../compiler/js-mangler.cjs');
-const { serializeTokens } = require('../compiler/js-serializer.cjs');
+const { serializeTokens, minifyEmbeddedCssTemplate } = require('../compiler/js-serializer.cjs');
 const {
   minifyJs,
   minifySingleSource,
@@ -45,6 +45,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
           delete window.__agCodexEffortSliderInstance;
         }
       } catch {}
+      try { if (!window.__agCodexEffortSliderInstance || window.__agCodexEffortSliderInstance.__prismOwned) document.querySelectorAll?.('.ces-ag-section[data-ces-part="ag-section"]').forEach?.((n) => n.remove()); } catch {}
       try { document.querySelector?.('#ag-codex-effort-slider-styles[data-ag-prism-slider="1"]')?.remove?.(); } catch {}
       try { document.getElementById?.('ag-prism-effort-slider-hide')?.remove?.(); } catch {}
       try { document.documentElement?.removeAttribute?.('data-ces-slider-ready'); } catch {}
@@ -258,18 +259,20 @@ if((needDomMarkerOnReady||!document.documentElement)&&typeof document.addEventLi
         let minRuntime = '(_h,_cl)=>{__BODY__}'.replace('__BODY__', () => minifyJs(buildCombined(baseEnh)));
         try {
           const tokens = desugarInterpolatedTemplateTokens(foldStaticCssConstTokens(tokenizeJs(combined)));
-          const occurrences = scanModulePoolCandidates(tokens, false);
+          const occurrences = scanModulePoolCandidates(tokens, true);
           const selected = [];
-          for (const [strVal, list] of occurrences.entries()) {
+          for (const [strVal, rawList] of occurrences.entries()) {
+            const list = rawList.filter((x) => (x.kind === 'str' ? x.origBytes > 2 : x.origBytes > 4));
+            if (!list.length) continue;
             const valBytes = Buffer.byteLength(strVal, 'utf8');
-            const totalOrig = list.reduce((s, x) => s + x.origBytes, 0);
-            const hasStrLit = list.some((x) => x.kind === 'str');
-            if ((list.length >= 2 && totalOrig > valBytes * 0.35 + 4 + list.length * 2) || (hasStrLit && valBytes >= 8)) {
-              selected.push({ strVal, list, totalOrig });
+            const save = list.reduce((s, x) => s + x.origBytes - (x.kind === 'str' ? 2 : 4), 0);
+            const hc = 3 + 0.52 * (valBytes + 1);
+            if (save > hc) {
+              selected.push({ strVal, list, totalOrig: save - hc });
             }
           }
           if (selected.length > 0) {
-            selected.sort((a, b) => b.list.length - a.list.length || b.totalOrig - a.totalOrig);
+            selected.sort((a, b) => (a.strVal < b.strVal ? -1 : a.strVal > b.strVal ? 1 : 0));
             const packed = applyModulePoolReplacements(tokens, selected, (activeItems, bodyCode) => {
               const varNames = activeItems.map((x) => x.varName);
               const joined = activeItems.map((x) => x.strVal).join('\x7f');
@@ -328,6 +331,12 @@ if((needDomMarkerOnReady||!document.documentElement)&&typeof document.addEventLi
     return cfg.contextMenu !== false && cfg.contextMenu !== 'off';
   }
 
+  const CONTEXT_MENU_WRAPPER_TPL = minifyJs(`(()=>{try{${CHANNEL_MAIN_FRAME_HOST_GUARD}
+const cC=()=>{try{(window.__agPrismContextMenu||globalThis.__agPrismContextMenu)?.destroy?.()}catch{}try{(window.__agPrismContextMenuTurnBar||globalThis.__agPrismContextMenuTurnBar)?.destroy?.()}catch{}try{document.getElementById?.('ag-prism-ctx-menu-css')?.remove?.()}catch{}try{document.getElementById?.('ag-prism-share-card-css')?.remove?.()}catch{}try{document.querySelectorAll?.('.ag-cs-ctx-menu,.ag-cs-ctx-toast,.ag-prism-share-backdrop,[data-ag-prism-ctx-menu="1"],[data-ag-prism-turn-btn],[data-ag-prism-turn-bar="1"],.ag-prism-turn-bar-menu')?.forEach?.(n=>n.remove())}catch{}for(const k of'__agPrismContextMenu __agPrismContextMenuTurnBar __agPrismContextMenuZones __agPrismContextMenuShareCard __agPrismContextMenuShare __agPrismContextMenuStyles __agPrismContextMenuCss __agPrismContextMenuI18n'.split(' ')){try{delete window[k]}catch{}try{delete globalThis[k]}catch{}}};
+const gL=()=>{try{const s=(window.__agPrism||window.__agClaudeStyle)?.getState?.();return s&&s.cfg&&typeof s.cfg==='object'?s.cfg:null}catch{return null}};
+const bC=__BC__,tH=__TH__,m=()=>{if(needDomMarkerOnReady&&!hasDomMarker()&&(isPlainHttpLocalhost||!/\\bantigravity\\b/i.test(String(document.title||''))))return{ok:!1,status:'skipped-non-host'};const lC=gL();if(lC&&(lC.contextMenu===!1||lC.contextMenu==='off')){cC();return{ok:!0,status:'off',skippedByLiveCfg:!0}}const eC=lC||bC,sO={enabled:eC.contextMenu!==!1&&eC.contextMenu!=='off',turnBarEnabled:eC.codexFlow!=='off'&&eC.codexFlow!==!1,lang:eC.language||eC.lang||'auto',motionLevel:eC.motionLevel||'ultra'},ex=window.__agPrismContextMenu||globalThis.__agPrismContextMenu;if(ex&&!ex.getState?.()?.destroyed&&ex.__prismCodeHash===tH){try{ex.sync?.(sO)}catch{}try{(window.__agPrism||window.__agClaudeStyle)?.syncAbsorbed?.()}catch{}return{ok:!0,reused:!0,codeHash:tH}}cC();;__RT__;const md=window.__agPrismContextMenu||globalThis.__agPrismContextMenu;if(md&&typeof md==='object'){md.__prismCodeHash=tH;try{window.__agPrismContextMenu=md}catch{}try{globalThis.__agPrismContextMenu=md}catch{}}try{md?.sync?.(sO)}catch{}try{(window.__agPrism||window.__agClaudeStyle)?.syncAbsorbed?.()}catch{}return{ok:!0,status:'mounted',codeHash:tH}};
+if((needDomMarkerOnReady||!document.documentElement)&&typeof document.addEventListener==='function'){document.addEventListener('DOMContentLoaded',()=>{try{m()}catch{}},{once:!0});return{ok:!0,status:'deferred',codeHash:tH}}return m()}catch(e){return{ok:!1,status:'error',channel:'contextMenu',error:String(e&&e.message||e).slice(0,300),stack:String(e&&e.stack||'').slice(0,600)}}})()`);
+
   function readCompiledContextMenuAssets(opts = null) {
     const rootCtrlPath = path.join(rootDir, 'context-menu-btw.js');
     if (!fs.existsSync(rootCtrlPath)) {
@@ -336,7 +345,7 @@ if((needDomMarkerOnReady||!document.documentElement)&&typeof document.addEventLi
     const fileEntries = CONTEXT_MENU_FILES
       .map((rel) => ({ rel, fullPath: path.join(rootDir, ...rel.split('/')) }))
       .filter((e) => fs.existsSync(e.fullPath));
-    const sig = fileEntries.map((f) => `${f.rel}:${getFileSig(f.fullPath)}`).join('|');
+    const sig = `v2|${fileEntries.map((f) => `${f.rel}:${getFileSig(f.fullPath)}`).join('|')}`;
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('contextMenu');
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
@@ -346,12 +355,72 @@ if((needDomMarkerOnReady||!document.documentElement)&&typeof document.addEventLi
       channelName: 'contextMenu',
       sig,
       fileEntries,
+      extraTag: 'cm-v2',
       opts,
       compileFn: () => {
-        const rawCombined = fileEntries.map((f) => fs.readFileSync(f.fullPath, 'utf8')).join(';\n');
-        const minRuntime = minifySingleSource(rawCombined, { allowMemberProps: false });
-        const codeHash = computeHash(minRuntime);
-        return { minRuntime, codeHash };
+        const rawCombined = fileEntries
+          .map((f) => minifyEmbeddedCssTemplate(fs.readFileSync(f.fullPath, 'utf8')).replace(/(?:^|[;\n])\s*(['"])use strict\1\s*;?/g, '\n'))
+          .join(';\n');
+        const baseline = minifySingleSource(rawCombined, { allowMemberProps: false });
+        let minRuntime = baseline;
+        try {
+          const tokens = desugarInterpolatedTemplateTokens(mangleSafeLocals(foldStaticCssConstTokens(tokenizeJs(rawCombined))));
+          const used = new Set();
+          const prevSig = new Array(tokens.length).fill(null);
+          const nextSig = new Array(tokens.length).fill(null);
+          let last = null;
+          for (let i = 0; i < tokens.length; i++) {
+            prevSig[i] = last;
+            if (tokens[i].type !== 'ws' && tokens[i].type !== 'nl') { last = tokens[i]; used.add(tokens[i].val); }
+          }
+          last = null;
+          for (let i = tokens.length - 1; i >= 0; i--) {
+            nextSig[i] = last;
+            if (tokens[i].type !== 'ws' && tokens[i].type !== 'nl') last = tokens[i];
+          }
+          const nA = !used.has('_N') ? '_N' : '', uA = !used.has('_U') ? '_U' : '', gA = !used.has('_G') ? '_G' : '';
+          const nI = [], uI = [], gI = [];
+          for (let i = 0; i < tokens.length; i++) {
+            const t = tokens[i], p = prevSig[i], nx = nextSig[i];
+            if (nA && t.type === 'id' && t.val === 'null' && (!p || !'.?.{,'.includes(p.val)) && nx?.val !== ':') nI.push(i);
+            else if (uA && t.type === 'id' && t.val === 'void' && nx?.type === 'lit' && nx.val === '0' && (!p || !'.?.{,'.includes(p.val))) {
+              let z = i + 1; while (z < tokens.length && (tokens[z].type === 'ws' || tokens[z].type === 'nl')) z++;
+              if (tokens[z] === nx) uI.push([i, z]);
+            } else if (gA && t.type === 'id' && t.val === 'globalThis' && (!p || (p.val !== '.' && p.val !== '?.' && p.val !== 'typeof' && !['let', 'const', 'var', 'function', 'class', '{', ','].includes(p.val))) && (!nx || !':==>'.includes(nx.val))) gI.push(i);
+          }
+          if (nI.length > 2) for (const idx of nI) tokens[idx].val = nA;
+          if (uI.length > 2) for (const [idx, z] of uI) { tokens[idx].val = uA; tokens[z].val = ''; tokens[z].type = 'ws'; }
+          if (gI.length > 2) for (const idx of gI) tokens[idx].val = gA;
+          const occ = scanModulePoolCandidates(tokens, true);
+          const sel = [];
+          for (const [strVal, rawList] of occ.entries()) {
+            const list = rawList.filter((x) => (x.kind === 'str' ? x.origBytes > 2 : x.origBytes > 4));
+            if (!list.length) continue;
+            const vb = Buffer.byteLength(strVal, 'utf8');
+            const save = list.reduce((s, x) => s + x.origBytes - (x.kind === 'str' ? 2 : 4), 0);
+            const hc = 3 + 0.52 * (vb + 1);
+            if (save > hc) sel.push({ strVal, list, totalOrig: save - hc });
+          }
+          if (sel.length > 0) {
+            sel.sort((a, b) => b.list.length - a.list.length || b.totalOrig - a.totalOrig);
+            const aliases = [];
+            if (nI.length > 2) aliases.push(`${nA}=null`);
+            if (uI.length > 2) aliases.push(`${uA}=void 0`);
+            if (gI.length > 2) aliases.push(`${gA}=globalThis`);
+            const packed = applyModulePoolReplacements(tokens, sel, (items, body) => {
+              const sorted = [...items].sort((a, b) => (a.strVal < b.strVal ? -1 : a.strVal > b.strVal ? 1 : 0));
+              const joined = sorted.map((x) => x.strVal).join('\x7f');
+              const pe = packDeflateBase91Expr(joined, { forceB91: true, sharedGlobal: false });
+              const al = aliases.length ? `,${aliases.join(',')}` : '';
+              return `{const[${sorted.map((x) => x.varName).join(',')}]=${pe}.split("\\x7f")${al};${body}}`;
+            });
+            if (packed && Buffer.byteLength(packed, 'utf8') + 20 < Buffer.byteLength(baseline, 'utf8')) {
+              new vm.Script(packed, { filename: 'context-menu-bundle.js' });
+              minRuntime = packed;
+            }
+          }
+        } catch {}
+        return { minRuntime, codeHash: computeHash(minRuntime) };
       },
     });
   }
@@ -363,79 +432,21 @@ if((needDomMarkerOnReady||!document.documentElement)&&typeof document.addEventLi
     const { minRuntime, codeHash } = readCompiledContextMenuAssets(resolvedOpts);
     if (!minRuntime || !codeHash) return '';
 
-    const bootCfgJson = serializeJsonForEval(cfg);
+    const lang = cfg.language || cfg.lang || 'auto';
+    const bootCfgJson = serializeJsonForEval({
+      contextMenu: cfg.contextMenu,
+      codexFlow: cfg.codexFlow,
+      language: lang,
+      lang,
+      motionLevel: cfg.motionLevel || 'ultra',
+    });
     const hashJson = serializeJsonForEval(codeHash);
+    const tplMap = { __BC__: bootCfgJson, __TH__: hashJson, __RT__: minRuntime };
 
-    return tagChannelExpressionHash(`(() => {
-  try {
-${CHANNEL_MAIN_FRAME_HOST_GUARD}
-
-    const cleanupCtx = () => {
-      try { (window.__agPrismContextMenu || globalThis.__agPrismContextMenu)?.destroy?.(); } catch {}
-      try { (window.__agPrismContextMenuTurnBar || globalThis.__agPrismContextMenuTurnBar)?.destroy?.(); } catch {}
-      try { document.getElementById?.('ag-prism-ctx-menu-css')?.remove?.(); } catch {}
-      try { document.getElementById?.('ag-prism-share-card-css')?.remove?.(); } catch {}
-      try { document.querySelectorAll?.('.ag-cs-ctx-menu,.ag-cs-ctx-toast,.ag-prism-share-backdrop,[data-ag-prism-ctx-menu="1"],[data-ag-prism-turn-btn],[data-ag-prism-turn-bar="1"],.ag-prism-turn-bar-menu')?.forEach?.((n) => n.remove()); } catch {}
-      for (const k of ['__agPrismContextMenu', '__agPrismContextMenuTurnBar', '__agPrismContextMenuZones', '__agPrismContextMenuShareCard', '__agPrismContextMenuShare', '__agPrismContextMenuStyles', '__agPrismContextMenuCss', '__agPrismContextMenuI18n']) {
-        try { delete window[k]; } catch {}
-        try { delete globalThis[k]; } catch {}
-      }
-    };
-    const getLiveCfg = () => {
-      try {
-        const st = (window.__agPrism || window.__agClaudeStyle)?.getState?.();
-        return st && st.cfg && typeof st.cfg === 'object' ? st.cfg : null;
-      } catch { return null; }
-    };
-
-    const bootCfg = ${bootCfgJson};
-    const targetHash = ${hashJson};
-    const mountOrReuse = () => {
-      if (needDomMarkerOnReady && !hasDomMarker() && (isPlainHttpLocalhost || !/\\bantigravity\\b/i.test(String(document.title || '')))) {
-        return { ok: false, status: 'skipped-non-host' };
-      }
-      const liveCfg = getLiveCfg();
-      if (liveCfg && (liveCfg.contextMenu === false || liveCfg.contextMenu === 'off')) {
-        cleanupCtx();
-        return { ok: true, status: 'off', skippedByLiveCfg: true };
-      }
-      const effectiveCfg = liveCfg || bootCfg;
-      const syncOpts = {
-        enabled: effectiveCfg.contextMenu !== false && effectiveCfg.contextMenu !== 'off',
-        turnBarEnabled: effectiveCfg.codexFlow !== 'off' && effectiveCfg.codexFlow !== false,
-        lang: effectiveCfg.language || effectiveCfg.lang || 'auto',
-        motionLevel: effectiveCfg.motionLevel || 'ultra',
-      };
-      const existing = window.__agPrismContextMenu || globalThis.__agPrismContextMenu;
-      if (existing && !existing.getState?.()?.destroyed && existing.__prismCodeHash === targetHash) {
-        try { existing.sync?.(syncOpts); } catch {}
-        try { (window.__agPrism || window.__agClaudeStyle)?.syncAbsorbed?.(); } catch {}
-        return { ok: true, reused: true, codeHash: targetHash };
-      }
-
-      cleanupCtx();
-      ;${minRuntime};
-
-      const mounted = window.__agPrismContextMenu || globalThis.__agPrismContextMenu;
-      if (mounted && typeof mounted === 'object') {
-        mounted.__prismCodeHash = targetHash;
-        try { window.__agPrismContextMenu = mounted; } catch {}
-        try { globalThis.__agPrismContextMenu = mounted; } catch {}
-      }
-      try { mounted?.sync?.(syncOpts); } catch {}
-      try { (window.__agPrism || window.__agClaudeStyle)?.syncAbsorbed?.(); } catch {}
-      return { ok: true, status: 'mounted', codeHash: targetHash };
-    };
-
-    if ((needDomMarkerOnReady || !document.documentElement) && typeof document.addEventListener === 'function') {
-      document.addEventListener('DOMContentLoaded', () => { try { mountOrReuse(); } catch {} }, { once: true });
-      return { ok: true, status: 'deferred', codeHash: targetHash };
-    }
-    return mountOrReuse();
-  } catch (err) {
-    return { ok: false, status: 'error', channel: 'contextMenu', error: String(err && err.message || err).slice(0, 300), stack: String(err && err.stack || '').slice(0, 600) };
-  }
-  })()`, codeHash);
+    return tagChannelExpressionHash(
+      CONTEXT_MENU_WRAPPER_TPL.replace(/__BC__|__TH__|__RT__/g, (tok) => tplMap[tok]),
+      codeHash
+    );
   }
 
   return {

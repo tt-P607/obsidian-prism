@@ -306,7 +306,27 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
           if (item.name === 'periodic-i18n-9loc.js') continue;
           const buf = Buffer.isBuffer(item.content) ? item.content : fs.readFileSync(item.fullPath);
           const allowMemberProps = PERIODIC_PICKER_DATA_ONLY_MODULES.has(item.name);
-          const minPart = minifySingleSource(buf.toString('utf8'), { allowMemberProps });
+          const rawSrc = buf.toString('utf8');
+          let minPart = minifySingleSource(rawSrc, { allowMemberProps });
+          if (item.name === 'pbr-grain-assets.js' && minPart) {
+            try {
+              const tks = desugarInterpolatedTemplateTokens(mangleSafeLocals(tokenizeJs(rawSrc)));
+              const occ = scanModulePoolCandidates(tks, true), sel = [];
+              for (const [s, rl] of occ.entries()) {
+                const l = rl.filter((x) => x.origBytes > (x.kind === 'str' ? 2 : 4));
+                const sv = l.reduce((a, x) => a + x.origBytes - (x.kind === 'str' ? 2 : 4), 0);
+                if (l.length && sv > 3 + 0.52 * (Buffer.byteLength(s, 'utf8') + 1)) sel.push({ strVal: s, list: l, totalOrig: sv });
+              }
+              if (sel.length) {
+                sel.sort((a, b) => b.list.length - a.list.length || b.totalOrig - a.totalOrig);
+                const pk = applyModulePoolReplacements(tks, sel, (its, body) => {
+                  const srt = [...its].sort((a, b) => (a.strVal < b.strVal ? -1 : a.strVal > b.strVal ? 1 : 0));
+                  return `{const[${srt.map((x) => x.varName).join(',')}]=${packDeflateBase91Expr(srt.map((x) => x.strVal).join('\x7f'), { forceB91: true, sharedGlobal: false })}.split("\\x7f");${body}}`;
+                });
+                if (pk && Buffer.byteLength(pk, 'utf8') + 20 < Buffer.byteLength(minPart, 'utf8')) { new vm.Script(pk, { filename: item.name }); minPart = pk; }
+              }
+            } catch {}
+          }
           if (minPart) parts.push(minPart);
         }
         const minRuntime = parts.join(';\n');
@@ -480,19 +500,40 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
   ];
   const CH12_ALL_UI_KEYS = [...CH12_UI_KEYS, 'swarmSplitFmt', 'showMoreFmt'];
 
-  // Ch12 Home Studio does not call telemetry conversation helpers (durSec/tsSec/chooseQuotaGroup/groupQuotaPace/fmtSec/fmtResetTime);
-  // strip them only inside Ch12 and Object.assign onto any pre-existing __agCsUsageCore so telemetry shares cleanly.
-  function stripTelemetryOnlyUsageCoreForCh12(ucSrc) {
+  // Ch12 strips telemetry-only helpers and slices L8_T/HOME_BOOKS to active locale(s) (cfgSig tracks language).
+  const L8_COLS = ['zh-CN','zh-TW','en','ja','ko','es','fr','de','tr','vi','pt-BR','ru'];
+  function stripTelemetryOnlyUsageCoreForCh12(ucSrc, keepLangs) {
+    const ks = new Set(keepLangs);
+    const lIdx = new Set(L8_COLS.map((c, i) => (ks.has(c) ? i : -1)).filter((i) => i >= 0));
+    const kZh = ks.has('zh-CN'), kTw = ks.has('zh-TW'), kJa = ks.has('ja'), kEn = [...ks].some((c) => c !== 'zh-CN' && c !== 'zh-TW' && c !== 'ja');
     return ucSrc
+      .replace(/\r?\n\s*const HOME_BOOKS = `([\s\S]*?)`\.split\('\\n'\)/, (_, body) => {
+        const rows = body.split('\n').map((row) => {
+          const [, tk, z0, t0, j0, en] = row.split('|');
+          const nz = kZh ? z0 : (kTw ? (t0 || z0) : '');
+          const nt = kZh && kTw ? t0 : '';
+          const nj = kJa ? j0 : '';
+          const ne = (kEn || kJa) ? en : '';
+          return `|${tk}|${nz}|${nt}|${nj}|${ne}`;
+        }).join('\n');
+        return `\n  const HOME_BOOKS = \`${rows}\`.split('\\n')`;
+      })
       .replace(/\r?\n\s*const L8_T = `[\s\S]*?`\.split\('\\n'\)\.map\(\(s\) => s\.split\('\|'\)\);/, (m) => {
         const inner = m.slice(m.indexOf('`') + 1, m.lastIndexOf('`')).split('\n');
-        const kept = inner.map((line, i) => (i === 0 || i === 3 || i === 4 || i >= 9 ? line : ''));
+        const kept = inner.map((line, i) => (i === 0 || i === 3 || i === 4 || i >= 9 ? line.split('|').map((v, j) => (lIdx.has(j) ? v : '')).join('|') : ''));
         return `\n  const L8_T = \`${kept.join('\n')}\`.split('\\n').map((s) => s.split('|'));`;
       })
       .replace(/\r?\n\s*const durSec = [^\n]+\r?\n\s*const tsSec = [^\n]+\r?\n\s*const Q_IDX = [^\n]+;/, '')
       .replace(/, durSec, tsSec,/g, ',')
+      .replace(/\r?\n\s*analyzeTrajectoryForUsage:\s*\([\s\S]*?\r?\n\s*aggregateUsageRollup:/, '\n    aggregateUsageRollup:')
       .replace(/\r?\n\s*chooseQuotaGroup:\s*\([\s\S]*?\r?\n\s*groupQuotaPace:\s*\([\s\S]*?return \{ status, label:[^\n]+\r?\n\s*\},/, '')
       .replace(/\r?\n\s*fmtSec:[^\n]+\r?\n\s*fmtResetTime:[^\n]+,/, '');
+  }
+
+  function resolveHomeStudioKeepLangs(cfg) {
+    const rawLang = String(cfg?.language || cfg?.lang || 'auto').trim().toLowerCase();
+    const lang = normalizeChannelLocale(rawLang, detectSystemUiLocale);
+    return (!rawLang || rawLang === 'auto') && lang !== 'en' ? [lang, 'en'] : [lang];
   }
 
   function shouldEnableHomeStudio(config = null) {
@@ -501,7 +542,8 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     return (cfg.homeLayout || cfg.homeMode || 'studio') === 'studio';
   }
 
-  function readCompiledHomeStudioAssets(opts = null) {
+  function readCompiledHomeStudioAssets(opts = null, keepLangs = ['en']) {
+    const locTag = `l-${keepLangs.join(',')}`;
     const studioPath = path.join(rootDir, 'home-studio-panel.js');
     const storagePath = path.join(rootDir, 'src', 'runtime', 'home-studio-storage.js');
     const expandPath = path.join(rootDir, 'src', 'runtime', 'home-studio-expand.js');
@@ -534,7 +576,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     }
     sigParts.push(getFileSig(studioPath));
     fileEntries.push({ rel: 'home-studio-panel.js', fullPath: studioPath });
-    const sig = sigParts.join('|');
+    const sig = `${locTag}|${sigParts.join('|')}`;
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('homeStudio');
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
@@ -544,7 +586,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       channelName: 'homeStudio',
       sig,
       fileEntries,
-      extraTag: 'hs-v5',
+      extraTag: `hs-v6-${locTag}`,
       opts,
       compileFn: () => {
         const stripNodeCjs = (src) =>
@@ -562,7 +604,8 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
                   /\(function \(root, factory\) \{\r?\n  if \(typeof module === 'object' && module\.exports\) module\.exports = factory\(\);\r?\n  else root\.__agCsUsageCore = factory\(\);\r?\n\}\)\(typeof globalThis < 'u' \? globalThis : window,/,
                   'G.__agCsUsageCore = Object.assign(G.__agCsUsageCore || {}, ('
                 )
-                .replace(/\);\s*$/, ')());')
+                .replace(/\);\s*$/, ')());'),
+              keepLangs
             )
           );
         }
@@ -597,35 +640,10 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
           return R(!0, 'mounted', { codeHash: targetHash });
         })()`;
         const rawWrapped = wrapRaw(combinedParts);
-        const baseline = minifySingleSource(rawWrapped);
-        let pooledMin = '';
-        try {
-          const tokens = mangleSafeLocals(desugarInterpolatedTemplateTokens(tokenizeJs(rawWrapped)));
-          const occurrences = scanModulePoolCandidates(tokens, true);
-          const selected = [];
-          for (const [strVal, list] of occurrences.entries()) {
-            const valBytes = Buffer.byteLength(strVal, 'utf8');
-            const totalOrig = list.reduce((s, x) => s + x.origBytes, 0);
-            const hasStrLit = list.some((x) => x.kind === 'str');
-            if ((list.length >= 2 && totalOrig > valBytes * 0.6 + 6 + list.length * 2) || (hasStrLit && valBytes >= 17)) {
-              selected.push({ strVal, list, totalOrig });
-            }
-          }
-          if (selected.length > 0) {
-            selected.sort((a, b) => b.list.length - a.list.length || b.totalOrig - a.totalOrig);
-            const candidate = applyModulePoolReplacements(tokens, selected, (activeItems, bodyCode) => {
-              const varNames = activeItems.map((x) => x.varName);
-              const joined = activeItems.map((x) => x.strVal).join('\x7f');
-              const poolExpr = packDeflateBase91Expr(joined, { lzThreshold: 760, sharedGlobal: true });
-              return `{const[${varNames.join(',')}]=${poolExpr}.split("\\x7f");${bodyCode}}`;
-            });
-            if (candidate) {
-              new vm.Script(`(()=>{'use strict';${candidate}})()`, { filename: 'home-studio-bundle.js' });
-              pooledMin = candidate;
-            }
-          }
-        } catch {}
-        const minRuntime = pooledMin && Buffer.byteLength(pooledMin, 'utf8') + 20 < Buffer.byteLength(baseline, 'utf8') ? pooledMin : baseline;
+        const baseline = minifySingleSource(rawWrapped, { allowMemberProps: true });
+        const baseNoM = minifySingleSource(rawWrapped, { allowMemberProps: false });
+        const bestBase = Buffer.byteLength(baseline, 'utf8') < Buffer.byteLength(baseNoM, 'utf8') ? baseline : baseNoM;
+        const minRuntime = bestBase;
         const codeHash = computeHash(minRuntime);
         return { minRuntime, codeHash };
       },
@@ -658,7 +676,9 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     const lang = normalizeChannelLocale(rawLang, detectSystemUiLocale);
     const prim = pickSlice(lang);
     if ((!rawLang || rawLang === 'auto') && lang !== 'en') {
-      return serializeJsonForEval({ [lang]: prim, en: pickSlice('en') });
+      const en = pickSlice('en'), ks = Object.keys(prim);
+      const tbl = [ks, [lang, ...ks.map((k) => prim[k] || '')], ['en', ...ks.map((k) => en[k] || '')]];
+      return `((t)=>{const o={},k=t[0];for(let i=1;i<t.length;i++){const r=t[i],m={};for(let j=0;j<k.length;j++)if(r[j+1])m[k[j]]=r[j+1];o[r[0]]=m}return o})(${serializeJsonForEval(tbl)})`;
     }
     return serializeJsonForEval({ [lang]: prim });
   }
@@ -682,7 +702,8 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     if (!shouldEnableHomeStudio(cfg)) {
       return '';
     }
-    const { minRuntime, codeHash } = readCompiledHomeStudioAssets(resolvedOpts);
+    const keepLangs = resolveHomeStudioKeepLangs(cfg);
+    const { minRuntime, codeHash } = readCompiledHomeStudioAssets(resolvedOpts, keepLangs);
     if (!minRuntime || !codeHash) {
       return '';
     }

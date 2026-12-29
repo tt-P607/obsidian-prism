@@ -613,3 +613,124 @@ test('4) Budget & isolation: Ch5 stays within 160 KiB budget and Ch1 stays untou
   assert.equal(ch1Expr.includes('thought-no-body-notice'), false, 'Issue #184 notice must live strictly in Ch5, never Ch1');
   assert.equal(ch1Expr.includes('probeConvThoughtBodyState'), false, 'DOM probe must live strictly in Ch5, never Ch1');
 });
+
+test('5) Multi-pane scanning: translates subagent and side-question thoughts and tool summaries with per-pane preload', async () => {
+  const { doc, sandbox } = createDomSandbox();
+  const verbsSrc = fs.readFileSync(path.join(ROOT, 'vendor/thought-translator/tool-step-verbs.js'), 'utf8');
+  const translatedTexts = [];
+  const batchItems = [];
+
+  sandbox.__agPrismThoughtBridge = {
+    call: async () => ({ ok: true, entries: {} }),
+    translateStream: async (payload) => {
+      if (String(payload?.mode || '').startsWith('tool-batch:')) {
+        const items = JSON.parse(payload.text).items || [];
+        batchItems.push(...items);
+        return { ok: true, items: items.map((s) => `工具:${s}`) };
+      }
+      translatedTexts.push(payload.text);
+      return { ok: true, text: `译文:${payload.text}` };
+    },
+  };
+
+  vm.runInNewContext(`${verbsSrc};\n${THOUGHT_DEPS_SRC};\n${THOUGHT_CLIENT_SRC}`, sandbox);
+  const api = sandbox.__agPrismThought;
+
+  // Main conversation: older expanded + latest collapsed (must still preload even when subagent follows in DOM)
+  const mainConv = doc.createElement('div');
+  mainConv.setAttribute('data-testid', 'conversation-view');
+  mainConv.setAttribute('data-cascade-id', 'main-conv-1');
+  const mainOld = appendThoughtBlock(doc, mainConv, 0, 'Main conversation expanded thought verifying multi-pane scanning.');
+  const mainLatest = appendThoughtBlock(doc, mainConv, 1, 'Main conversation latest collapsed thought requiring per-pane preload.');
+  mainLatest.btn.setAttribute('aria-expanded', 'false');
+  doc.body.appendChild(mainConv);
+
+  // Subagent tab wrapping a nested conversation-view: older expanded + latest collapsed + tool group
+  const subTab = doc.createElement('div');
+  subTab.setAttribute('data-testid', 'subagent-tab-conversation');
+  const subInnerConv = doc.createElement('div');
+  subInnerConv.setAttribute('data-testid', 'conversation-view');
+  subInnerConv.setAttribute('data-cascade-id', 'sub-conv-1');
+  const subOld = appendThoughtBlock(doc, subInnerConv, 2, 'Subagent expanded thought rendered inside nested conversation-view.');
+  const subLatest = appendThoughtBlock(doc, subInnerConv, 3, 'Subagent latest collapsed thought requiring independent preload.');
+  subLatest.btn.setAttribute('aria-expanded', 'false');
+  const subToolTrig = doc.createElement('button');
+  subToolTrig.setAttribute('data-testid', 'tool-group-collapsible');
+  subToolTrig.setAttribute('aria-expanded', 'false');
+  const subToolSpan = doc.createElement('span');
+  subToolSpan.appendChild(doc.createTextNode('Checking subagent log output summary'));
+  subToolTrig.appendChild(subToolSpan);
+  subInnerConv.appendChild(subToolTrig);
+  subTab.appendChild(subInnerConv);
+  doc.body.appendChild(subTab);
+
+  // Side-question panel without an inner conversation-view: expanded + hidden collapsed
+  const sidePanel = doc.createElement('div');
+  sidePanel.setAttribute('data-testid', 'side-question-panel');
+  let sideVisible = false;
+  sidePanel.checkVisibility = () => sideVisible;
+  const sideOld = appendThoughtBlock(doc, sidePanel, 4, 'Side question expanded thought without inner conversation-view.');
+  const sideLatest = appendThoughtBlock(doc, sidePanel, 5, 'Hidden side question collapsed thought must wait until visible.');
+  sideLatest.btn.setAttribute('aria-expanded', 'false');
+  sideLatest.btn.checkVisibility = () => sideVisible;
+  sideLatest.panel.checkVisibility = () => sideVisible;
+  doc.body.appendChild(sidePanel);
+
+  api.sync({ thoughtTranslate: 'machine', language: 'zh-CN', thoughtTrigger: 'preload', translateToolSummaries: true });
+  api.scanImmediate();
+
+  const ready = await waitUntil(
+    () =>
+      mainOld.panel.getAttribute('data-op-zh-ready') === '1' &&
+      subOld.panel.getAttribute('data-op-zh-ready') === '1' &&
+      sideOld.panel.getAttribute('data-op-zh-ready') === '1' &&
+      translatedTexts.some((t) => t.includes('Main conversation latest collapsed')) &&
+      translatedTexts.some((t) => t.includes('Subagent latest collapsed')) &&
+      batchItems.some((s) => s.includes('Checking subagent log output summary')),
+    1500
+  );
+  assert.equal(ready, true, 'Main, subagent, and side-question thoughts and subagent tool summaries must translate');
+  assert.equal(
+    translatedTexts.filter((t) => t.includes('Subagent expanded thought')).length,
+    1,
+    'Nested subagent scopes must be deduplicated without duplicate translation requests'
+  );
+  assert.equal(
+    translatedTexts.some((t) => t.includes('Hidden side question collapsed')),
+    false,
+    'Hidden non-primary pane must not preload its collapsed latest thought'
+  );
+
+  // Revealing the hidden side-question pane must preload its latest collapsed thought on next scan
+  sideVisible = true;
+  api.scanImmediate();
+  const sidePreloaded = await waitUntil(
+    () => translatedTexts.some((t) => t.includes('Hidden side question collapsed')),
+    1500
+  );
+  assert.equal(sidePreloaded, true, 'Revealed side-question pane must preload its latest collapsed thought');
+
+  // Verify subagent-only DOM (no primary conversation-view) still translates cleanly
+  mainConv.remove();
+  subTab.remove();
+  sidePanel.remove();
+  const soloSub = doc.createElement('div');
+  soloSub.setAttribute('data-testid', 'subagent-tab-conversation');
+  const soloBlock = appendThoughtBlock(doc, soloSub, 6, 'Solo subagent thought when no main conversation-view exists.');
+  doc.body.appendChild(soloSub);
+  api.scanImmediate();
+  const soloReady = await waitUntil(() => soloBlock.panel.getAttribute('data-op-zh-ready') === '1', 1500);
+  assert.equal(soloReady, true, 'Subagent-only DOM must translate without requiring a main conversation-view');
+
+  // Verify QUIET_GATE wait callback preserves per-pane preload for main latest when a subagent pane follows in DOM
+  soloSub.remove();
+  doc.body.appendChild(mainConv);
+  doc.body.appendChild(subTab);
+  const quietText = 'Main latest thought mutated during quiet gate while subagent stays mounted.';
+  mainLatest.panel.firstChild.childNodes[0].nodeValue = quietText;
+  api.scanImmediate();
+  const quietPreloaded = await waitUntil(() => translatedTexts.some((t) => t.includes(quietText)), 1500);
+  assert.equal(quietPreloaded, true, 'QUIET_GATE callback must keep per-pane preload alive for main conversation latest thought');
+
+  api.destroy();
+});

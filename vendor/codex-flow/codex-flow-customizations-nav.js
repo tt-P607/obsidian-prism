@@ -1,6 +1,6 @@
 // Obsidian Prism -- Ch27 S3 Customizations In-Page Back & Scroll Restore (vendor/codex-flow/codex-flow-customizations-nav.js)
 // #225: mounts in-page [<- Back] button on /customizations/* detail views & restores list scrollTop on return.
-// Pure DOM APIs only, SVG setAttribute('class', ...), pure ASCII CSS, 0 :has(), 100% --ag-prism-*, 11 locales (0 CJK in non-CJK).
+// Pure DOM APIs only, SVG setAttribute('class', ...), pure ASCII CSS, 0 :has(), 100% --ag-prism-*, 12 locales (0 CJK in non-CJK).
 (function (root) {
   'use strict';
   const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
@@ -13,7 +13,7 @@
   const LIST_SCROLLER_SEL = '[data-testid="customizations-list"],[data-testid="customizations-view"],[data-testid="autoscroll-viewport"],main';
   const DETAIL_MOUNT_SEL = '[data-testid="customizations-detail-header"],[data-testid="customizations-detail"],main';
   const NO_TR = 'translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:1,data-agi18n-ignore:true,data-ag-owned:1'.split(',').map((s) => s.split(':'));
-  const SUPPORTED_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+  const SUPPORTED_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']);
 
   const I18N = Object.freeze({
     'zh-CN': { back: '返回', backTitle: '返回自定义列表' },
@@ -27,6 +27,7 @@
     tr: { back: 'Geri', backTitle: 'Ozellestirmelere don' },
     vi: { back: 'Quay lai', backTitle: 'Quay lai Tuy chinh' },
     'pt-BR': { back: 'Voltar', backTitle: 'Voltar para Personalizacoes' },
+    ru: { back: 'Назад', backTitle: 'Назад к персонализации' },
   });
 
   const CUST_NAV_CSS = [
@@ -44,7 +45,8 @@
     if (!s || s === 'auto') s = String(win?.navigator?.language || 'en').toLowerCase().replace(/_/g, '-');
     if (s === 'yue' || s.startsWith('yue-')) return 'zh-CN';
     if (s.startsWith('zh')) return /tw|hk|mo|hant/.test(s) ? 'zh-TW' : 'zh-CN';
-    for (const loc of ['ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi']) if (s.startsWith(loc)) return loc;
+    if (/^(?:russian|русский)$/.test(s)) return 'ru';
+    for (const loc of ['ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'ru']) if (s.startsWith(loc)) return loc;
     return s.startsWith('pt') ? 'pt-BR' : 'en';
   }
 

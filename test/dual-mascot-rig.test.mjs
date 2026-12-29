@@ -1040,11 +1040,15 @@ test('Issue #1 & perf guard: dual mascots (cat + clawd) track side-panel push/dr
         hasAttribute(k) { return attrs.has(String(k)); },
         appendChild(c) { kids.push(c); return c; },
         attachShadow() {
+          const sKids = [];
           return {
+            children: sKids,
+            childNodes: sKids,
             getElementById: () => null,
             querySelector: () => null,
             querySelectorAll: () => [],
             appendChild(el) {
+              sKids.push(el);
               const txt = el?.textContent || '';
               const ti = txt.indexOf('[hidden]{display:none!important}:host{--e:cubic-bezier');
               if (ti >= 0) injectedTierCss = txt.slice(ti);
@@ -4086,11 +4090,12 @@ test('Issue #283: composer="off" unseals .surface-composer-card stacking context
       `Expected core bucket rule independent of [data-ag-cs-composer="on"] so composer="off" unseals stacking context: ${rule}`
     );
   }
+  const homeRules = cssPack.splitTopLevelCssRules(buckets.viewHome || '');
   assert.ok(
-    coreRules.some(
+    [...coreRules, ...homeRules].some(
       (r) =>
-        r.startsWith('html[data-ag-cs-style] [data-ag-prism-hidden="1"],') &&
         r.includes('.agy-home:not(#_)') &&
+        r.includes('#ag-prism-pulse-bar') &&
         !r.includes('[data-ag-cs-composer="on"]')
     ),
     'Home pulse-bar hide rule must stay active when composer="off"'

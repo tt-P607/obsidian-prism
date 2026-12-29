@@ -5,7 +5,7 @@
   if (!G) return;
 
   const SUPPORTED_LOCALES = Object.freeze([
-    'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR',
+    'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru',
   ]);
 
   const KEYS = [
@@ -26,6 +26,7 @@
     de: 'Vollstaendigen Diff in Seitenleiste oeffnen|Einklappen|Zeilenumbruch|Code kopieren|Kopiert|Diff wird geladen...|Binaerdatei nicht anzeigbar|Kein Inline-Diff fuer diesen Schritt|Inline-Vorschau uebersprungen|Aktuelle Datei|lange Zeile|Dieser Schritt|Neu|Vollstaendigen Diff anzeigen|Alle ausklappen ({n} weitere Zeilen)|Alle ausklappen|Gesamt +{a} -{d}|Anmerken|Aenderungswunsch…|Hinzufuegen|Abbrechen|{n} Zeilen ausklappen|{n} weitere Aenderungen anzeigen|Bearbeiten|Loeschen',
     tr: 'Tam diffi kenar cubugunda ac|Daralt|Satir kaydir|Kodu kopyala|Kopyalandi|Diff yukleniyor...|Ikili dosya onizlenemez|Bu adim icin diff yok|Satir ici onizleme atlandi|Gecerli dosya|uzun satir|Bu adim|Yeni|Tam diffi gor|Tumunu genislet ({n} satir daha)|Tumunu genislet|Toplam +{a} -{d}|Not ekle|Degisikligi yazin…|Ekle|Iptal|{n} satir genislet|{n} degisiklik daha goster|Duzenle|Sil',
     vi: 'Mo diff day du o thanh ben|Thu gon|Ngat dong mem|Sao chep ma|Da chep|Dang tai khac biet...|Khong ho tro xem tep nhi phan|Khong co diff cho buoc nay|Da bo qua xem truc tiep|Tep hien tai|dong dai|Buoc nay|Moi|Xem diff day du|Mo rong tat ca (con {n} dong)|Mo rong tat ca|Tong +{a} -{d}|Ghi chu|Nhap yeu cau sua…|Them|Huy|Mo rong {n} dong|Hien thi them {n} thay doi|Sua|Xoa',
+    ru: 'Открыть полный diff на боковой панели|Свернуть|Перенос строк|Копировать код|Скопировано|Загрузка diff...|Предпросмотр бинарного файла недоступен|Нет встроенного diff для этого шага|Встроенный предпросмотр пропущен|Текущий файл|длинная строка|Этот шаг|Новый файл|Смотреть полный diff|Развернуть всё (ещё {n} стр.)|Развернуть всё|Итого +{a} -{d}|Аннотировать|Опишите изменение…|Добавить|Отмена|Развернуть {n} стр.|Показать ещё {n} изм.|Изменить|Удалить',
     'pt-BR': 'Abrir diff completo na barra lateral|Recolher|Quebra de linha|Copiar codigo|Copiado|Carregando diff...|Arquivo binario sem previa|Sem diff para esta etapa|Previa em linha ignorada|Arquivo atual|linha longa|Esta etapa|Novo|Ver diff completo|Expandir tudo (mais {n} linhas)|Expandir tudo|Total +{a} -{d}|Anotar|Descreva a alteracao…|Adicionar|Cancelar|Expandir {n} linhas|Mostrar mais {n} alteracoes|Editar|Excluir',
   };
 
@@ -57,6 +58,7 @@
     if (/^tr|^(turkish|türkçe|turkce)$/.test(s)) return 'tr';
     if (/^vi|^vietnamese$/.test(s)) return 'vi';
     if (/^pt|^portuguese$/.test(s)) return 'pt-BR';
+    if (/^ru|^(russian|русский|russkiy)$/.test(s)) return 'ru';
     return 'en';
   }
 

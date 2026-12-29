@@ -771,3 +771,219 @@ test('w6-6: 0 innerHTML writes, 0 UTF-8 BOM, 0 CRLF, and all Channel 1 + modifie
     assert.ok(bytes < 450000, `Channel 1 [${lang}] must be < 450,000 B, got ${bytes}`);
   }
 });
+
+// 7. [TH-010] External theme true 0-op sleep across ui-runtime, visual-accents, host-workbench-enhancer & host-perf-accelerator
+test('[TH-010] external theme enters true 0-op sleep across ui-runtime, visual-accents, enhancer, and host-perf while preserving cross-theme guards', () => {
+  // A) ui-runtime steady-state 0-op sleep under external themes (both borealis and generic aurora-ext)
+  {
+    const { doc, win } = createMiniDom();
+    doc.documentElement.setAttribute('data-ag-theme-id', 'aurora-ext');
+    const conv = makeNode(doc, 'div', { 'data-testid': 'conversation-view', 'data-cascade-id': 'cid-ext' });
+    const ib = makeNode(doc, 'div', { 'data-testid': 'agent-input-box' });
+    const card = makeNode(doc, 'div', { class: 'surface-composer-card', 'data-ag-cs-prism-box': '1' });
+    const ov = makeNode(doc, 'div', { class: 'agy-overlay', role: 'menu', 'data-ag-cs-prism-box': '1', 'data-ag-cs-prism-mirror': '1' });
+    let ovLayoutReads = 0;
+    for (const prop of ['scrollTop', 'scrollHeight', 'clientHeight']) {
+      Object.defineProperty(ov, prop, { get() { ovLayoutReads++; return 0; }, configurable: true });
+    }
+    let auraPrimes = 0;
+    let auraSyncs = 0;
+    let rippleSyncs = 0;
+    let scHeroRuns = 0;
+    let rimDirties = 0;
+
+    ib.appendChild(card);
+    conv.appendChild(ib);
+    doc.body.appendChild(conv);
+    doc.body.appendChild(ov);
+
+    const sb = {
+      document: doc,
+      window: null,
+      globalThis: null,
+      location: { pathname: '/c/cid-ext' },
+      navigator: { language: 'en-US' },
+      performance: { now: () => 1000 },
+      localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+      setTimeout,
+      clearTimeout,
+      setInterval: () => 1,
+      clearInterval() {},
+      requestAnimationFrame: () => 0,
+      cancelAnimationFrame() {},
+      __agPrismConvAura: {
+        isConvRunning: () => false,
+        createConvAuraController: () => ({
+          prime() { auraPrimes++; },
+          sync() { auraSyncs++; },
+          refreshTheme() {},
+          setActiveView() {},
+          setSemanticState() {},
+          unmount() {},
+        }),
+      },
+      __agPrismHomeRippleHost: {
+        createHomeRippleController: () => ({
+          sync() { rippleSyncs++; },
+          refreshTheme() {},
+          unmount() {},
+        }),
+      },
+      __agPrismRimCanvas: {
+        createPrismRimCanvasController: () => ({
+          markDirty() { rimDirties++; },
+          invalidateMetrics() {},
+          invalidateGeometry() {},
+          cancelPendingRaf() {},
+          teardown() {},
+          getLastPointerPos: () => ({ x: -9999, y: -9999 }),
+        }),
+      },
+      __agPrismStreamChoreography: {
+        createStreamChoreographyController: () => ({
+          heroState: { routeInitialized: false, wasInHome: false, wasInFormalConv: false, lastTriggerOrigin: null },
+          findFormalConvView: () => conv,
+          findFormalConvViews: () => [conv],
+          measureSidebarSelectionSnapshot: () => null,
+          syncHeroRouteChoreography() { scHeroRuns++; },
+          syncLensOverlayOrigins() { scHeroRuns++; },
+          syncThinkingSparks() { scHeroRuns++; },
+          armConvEntryBottomPin() {},
+          clearTransientTimers() {},
+          disconnectStreamObserver() {},
+          flushAllStreamArtifacts() {},
+          cancelDeferredHydration() {},
+          clearWorkedForAutoUnfoldAttrs() {},
+          syncWorkedForAutoUnfold() {},
+          syncDualStreamEngine() {},
+        }),
+      },
+      Map, Set, WeakMap, WeakSet, Array, Object, Math, Number, String, Boolean, JSON, Promise, RegExp, Date,
+    };
+    sb.window = sb;
+    sb.globalThis = sb;
+    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8'), sb);
+    sb.__agCsUiMain({ themeId: 'aurora-ext', motionLevel: 'ultra' });
+
+    // One-shot cleanup removes stale Classic prism-box / prism-mirror marks
+    assert.equal(card.hasAttribute('data-ag-cs-prism-box'), false, 'External theme must clear stale Classic prism-box');
+    assert.equal(ov.hasAttribute('data-ag-cs-prism-mirror'), false, 'External theme must clear stale Classic prism-mirror');
+
+    // Reset counters & trigger steady-state syncs -> must stay 0 Classic reads/work
+    ovLayoutReads = auraPrimes = auraSyncs = rippleSyncs = scHeroRuns = rimDirties = 0;
+    sb.window.__agPrism.sync();
+    sb.window.__agPrism.sync();
+    assert.equal(ovLayoutReads, 0, 'Steady-state external theme must perform 0 popup overlay layout reads');
+    assert.equal(auraPrimes, 0, 'Steady-state external theme must skip convAuraCtl.prime');
+    assert.equal(auraSyncs, 0, 'Steady-state external theme must skip convAuraCtl.sync');
+    assert.equal(rippleSyncs, 0, 'Steady-state external theme must skip rippleCtl.sync');
+    assert.equal(scHeroRuns, 0, 'Steady-state external theme must skip Classic hero/lens/spark choreography');
+    assert.equal(rimDirties, 0, 'Steady-state external theme must skip prismRimCtl.markDirty');
+    sb.window.__agPrism.destroy();
+  }
+
+  // B) visual-accents yields for ANY non-classic theme (not hardcoded to borealis)
+  {
+    const vaMod = require(path.join(ROOT, 'src', 'runtime', 'visual-accents.js'));
+    const { doc, win } = createMiniDom();
+    doc.documentElement.setAttribute('data-ag-theme-id', 'aurora-ext');
+    doc.documentElement.setAttribute('data-ag-prism-perm-tone', 'duotone');
+    const trig = makeNode(doc, 'button', { 'data-testid': 'permissions-selector-trigger' });
+    const icon = makeNode(doc, 'svg', { 'data-ag-prism-va-icon': '1' });
+    trig.appendChild(icon);
+    doc.body.appendChild(trig);
+    const ctl = vaMod.mountVisualAccents({ doc, root: win, config: { permissionIconTone: 'duotone', userBubbleStyle: 'prism' } });
+    assert.equal(ctl.getStatus().status, 'destroyed', 'visual-accents must yield & stay dormant under any non-classic theme');
+    assert.equal(doc.documentElement.hasAttribute('data-ag-prism-perm-tone'), false);
+    assert.equal(doc.querySelector('[data-ag-prism-va-icon="1"]'), null);
+    ctl.destroy();
+  }
+
+  // C) host-workbench-enhancer skips steady-state ambient/remIcon polling under external theme, keeps syncFloor
+  {
+    const { doc, win } = createMiniDom();
+    doc.documentElement.setAttribute('data-ag-theme-id', 'aurora-ext');
+    const ambNode = makeNode(doc, 'div', { 'data-ag-sub-running': '1' });
+    const conv = makeNode(doc, 'div', { 'data-testid': 'conversation-view' });
+    const vp = makeNode(doc, 'div', { 'data-testid': 'autoscroll-viewport' });
+    const resp = makeNode(doc, 'div', { 'data-testid': 'planner-response-text' });
+    vp.appendChild(resp);
+    conv.appendChild(vp);
+    doc.body.appendChild(ambNode);
+    doc.body.appendChild(conv);
+
+    const ctl = enhancerMod.createHostEnhancerController({ doc, win, getLang: () => 'en', t: () => '', isConvRunning: () => false });
+    ctl.sync();
+    assert.equal(ambNode.hasAttribute('data-ag-sub-running'), false, 'One-shot cleanup clears stale ambient running marks on external theme');
+
+    let ambAttrQueries = 0;
+    const origQsa = doc.querySelectorAll.bind(doc);
+    doc.querySelectorAll = (sel) => {
+      if (String(sel).includes('subagent-node') || String(sel).includes('data-ag-rem-icon')) ambAttrQueries++;
+      return origQsa(sel);
+    };
+    ctl.sync();
+    ctl.sync();
+    assert.equal(ambAttrQueries, 0, 'Steady-state external theme enhancer sync must not poll subagent/remIcon DOM');
+    ctl.destroy();
+  }
+
+  // D) host-perf-accelerator yields duplicate turn scanning when external theme owns turn CV, and resumes on Classic
+  {
+    const hpMod = require(path.join(ROOT, 'src', 'runtime', 'host-perf-accelerator.js'));
+    const { doc, win } = createMiniDom();
+    const rootMos = [];
+    let ioCount = 0;
+    let busSubs = 0;
+    let busUnsubs = 0;
+    win.MutationObserver = class {
+      constructor(cb) { this.cb = cb; this.disconnected = false; }
+      observe(t) { this.target = t; if (t === doc.documentElement) rootMos.push(this); }
+      disconnect() { this.disconnected = true; }
+    };
+    win.IntersectionObserver = class {
+      constructor() { ioCount++; }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+    win.__agPrismDomBus = {
+      subscribe() { busSubs++; return () => { busUnsubs++; }; },
+      cancelTask() {},
+      isTransitionGuarded: () => false,
+    };
+
+    const conv = makeNode(doc, 'div', { 'data-testid': 'conversation-view' });
+    const turn = makeNode(doc, 'div', { class: 'ag-br-turn-cv', 'data-testid': 'assistant-message' });
+    const spin = makeNode(doc, 'span', { class: 'animate-spin' });
+    turn.appendChild(spin);
+    conv.appendChild(turn);
+    doc.body.appendChild(conv);
+
+    doc.documentElement.setAttribute('data-ag-theme-id', 'borealis');
+    const hp = hpMod.mountHostPerfAccelerator({ doc, root: win, config: { hostPerf: 'on' } });
+    assert.equal(hp.getStatus().yieldedToTheme, true, 'host-perf must yield when external theme owns .ag-br-turn-cv');
+    assert.equal(hp.getDebugState().hasIo, false);
+    assert.equal(hp.getDebugState().hasViewMo, false);
+    assert.equal(hp.getDebugState().hasDomBus, false);
+    assert.equal(hp.getDebugState().hasRootMo, true, 'Must keep rootMo alive to resume when switching back to Classic');
+
+    // Switch back to Classic -> resumes scanning & re-subscribes DOM Bus
+    doc.documentElement.setAttribute('data-ag-theme-id', 'classic');
+    for (const mo of rootMos) mo.cb();
+    assert.equal(hp.getStatus().yieldedToTheme, false, 'Switching back to classic must resume host-perf turn scanning');
+    assert.equal(hp.getDebugState().hasIo, true);
+    assert.equal(hp.getDebugState().hasDomBus, true);
+    assert.ok(busSubs >= 1 && ioCount >= 1);
+
+    // Switch to another external theme declaring data-ag-theme-owns-turn-cv="1" -> yields & unsubscribes
+    turn.className = '';
+    doc.documentElement.setAttribute('data-ag-theme-id', 'aurora-ext');
+    doc.documentElement.setAttribute('data-ag-theme-owns-turn-cv', '1');
+    for (const mo of rootMos) mo.cb();
+    assert.equal(hp.getStatus().yieldedToTheme, true);
+    assert.equal(hp.getDebugState().hasDomBus, false);
+    assert.ok(busUnsubs >= 1);
+    hp.destroy();
+  }
+});

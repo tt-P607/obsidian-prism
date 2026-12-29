@@ -35,6 +35,36 @@ const ADDON_CHANNEL_SPECS = Object.freeze([
     defaultShouldEnable: (cfg) => cfg?.convReorder !== 'off' && cfg?.convReorder !== false,
     cfgSig: (cfg) => (cfg?.convReorder === 'off' || cfg?.convReorder === false ? 'off' : 'on'),
   }),
+  defineSpec({
+    id: 'holidaySnow',
+    channelNumber: 32,
+    order: 320,
+    tier: 'runtime',
+    topLevelPack: true,
+    label: 'Holiday Snow Enhancer',
+    configKeys: ['themeId', 'motionLevel'],
+    files: [
+      'src/runtime/holiday-snow-enhancer.js',
+    ],
+    mountGlobal: '__agPrismSnowEnhancerFactory',
+    respectSkippedByLiveCfg: true,
+    tracksSkippedNonHost: true,
+    budgetBytes: 24 * 1024,
+    probeLines: stdProbe(
+      'hasHolidaySnow',
+      'holidaySnowCodeHash',
+      '__agPrismSnowEnhancerFactory',
+      'true'
+    ),
+    fieldOverrides: {
+      skippedField: 'holidaySnowSkipped',
+      cdpShouldFn: 'shouldEnableHolidaySnow',
+      cdpBuildFn: 'buildHolidaySnowExpression',
+      cdpRemoveConst: 'HOLIDAY_SNOW_REMOVE_EXPRESSION',
+    },
+    defaultShouldEnable: (cfg) => (!cfg?.themeId || cfg.themeId === 'classic') && cfg?.motionLevel !== 'off',
+    cfgSig: (cfg) => ((!cfg?.themeId || cfg.themeId === 'classic') && cfg?.motionLevel !== 'off' ? 'on' : 'off'),
+  }),
 ]);
 
 module.exports = { ADDON_CHANNEL_SPECS };

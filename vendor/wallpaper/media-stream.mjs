@@ -10,17 +10,27 @@ import {
   MAX_BLOB_FALLBACK_BYTES,
   MAX_IMAGE_FILE_BYTES,
   MAX_VIDEO_FILE_BYTES,
+  OPEN_NOFOLLOW_RDONLY,
   RECENT_ID_RE,
   URL_SCHEME_RE,
+  WORKSHOP_ID_RE,
+  captureStatIdentity,
+  etagMatchesHeader,
+  expandLeadingTilde,
   hasRedlineSegment,
   hasSymlinkInChain,
+  hasSymlinkInChainAsync,
   hasWindowsShortNameSegment,
+  isSameStatIdentity,
+  isSensitiveDirectoryPath,
   isSensitiveSystemOrCredentialPath,
   isStrictlyWithinDir,
   isSystemOrBlockedSubpath,
   isUncOrDevicePath,
+  normalizeCmpPath,
+  realpathNativeCleanAsync,
   realpathNativeCleanSync,
-  validateWallpaperMediaPath,
+  validateWallpaperMediaPathAsync,
   verifyMediaMagicBytes,
 } from './media-security.mjs';
 import { resolveAuthorizedSteamItem } from './steam-connector.mjs';
@@ -28,25 +38,63 @@ import { readBlobFileAsync } from './media-blob-reader.mjs';
 
 export { readBlobFileAsync };
 
-function resolveValidatedBakedCacheRootSync(renderedCacheDir, validateOpts = {}) {
-  if (typeof renderedCacheDir !== 'string') {
-    return { ok: false, code: 'invalid-cache-dir', error: 'Baked scene cache directory must be a non-empty string' };
-  }
+const MEDIA_VERIFY_CACHE_MAX = 256;
+const MEDIA_VERIFY_CACHE_TTL_MS = 2000;
+
+const buildExtraBlockedKey = (validateOpts = {}) =>
+  Array.isArray(validateOpts?.extraBlockedDirs) && validateOpts.extraBlockedDirs.length
+    ? validateOpts.extraBlockedDirs.map((d) => String(d || '')).join('\0')
+    : '';
+
+function createBoundedTtlCache(maxEntries = MEDIA_VERIFY_CACHE_MAX, ttlMs = MEDIA_VERIFY_CACHE_TTL_MS) {
+  const map = new Map();
+  return {
+    get(key) {
+      const entry = map.get(key);
+      if (!entry) return null;
+      if (Date.now() - entry.verifiedAt > ttlMs) { map.delete(key); return null; }
+      map.delete(key);
+      map.set(key, entry);
+      return entry;
+    },
+    set(key, value) {
+      if (map.has(key)) map.delete(key);
+      else if (map.size >= maxEntries) {
+        const oldestKey = map.keys().next().value;
+        if (oldestKey !== undefined) map.delete(oldestKey);
+      }
+      map.set(key, { ...value, verifiedAt: Date.now() });
+    },
+    delete: (key) => map.delete(key),
+    deleteByPrefix(prefix) { for (const k of map.keys()) { if (k.startsWith(prefix)) map.delete(k); } },
+    clear: () => map.clear(),
+  };
+}
+
+const formatMediaEtag = (stat) => `"${Number(stat.size).toString(16)}-${Math.floor(Number(stat.mtimeMs)).toString(16)}"`;
+
+function precheckBakedRootInput(renderedCacheDir, validateOpts = {}) {
+  if (typeof renderedCacheDir !== 'string') return { ok: false, code: 'invalid-cache-dir', error: 'Baked scene cache directory must be a non-empty string' };
   const trimmed = renderedCacheDir.trim();
   if (!trimmed || trimmed.length > 4096 || CONTROL_CHAR_RE.test(trimmed) || URL_SCHEME_RE.test(trimmed)) {
     return { ok: false, code: 'invalid-cache-dir', error: 'Baked scene cache directory path is invalid' };
   }
-  if (isUncOrDevicePath(trimmed)) {
-    return { ok: false, code: 'blocked-unc-or-device', error: 'UNC and NT device paths are not allowed' };
-  }
+  if (isUncOrDevicePath(trimmed)) return { ok: false, code: 'blocked-unc-or-device', error: 'UNC and NT device paths are not allowed' };
   const resolved = path.resolve(trimmed);
   if (isUncOrDevicePath(resolved) || hasWindowsShortNameSegment(resolved) || hasRedlineSegment(resolved) || isSystemOrBlockedSubpath(resolved, validateOpts)) {
     return { ok: false, code: 'blocked-sensitive-path', error: 'Baked scene cache directory is in a blocked location' };
   }
+  return { ok: true, resolved };
+}
+
+const isSafeBakedRootReal = (realCacheDir, validateOpts) =>
+  !isUncOrDevicePath(realCacheDir) && !hasWindowsShortNameSegment(realCacheDir) && !hasRedlineSegment(realCacheDir) && !isSystemOrBlockedSubpath(realCacheDir, validateOpts);
+
+async function resolveValidatedBakedCacheRootAsync(renderedCacheDir, validateOpts = {}) {
+  const pre = precheckBakedRootInput(renderedCacheDir, validateOpts);
+  if (!pre.ok) return pre;
   let dirStat;
-  try {
-    dirStat = fs.lstatSync(resolved);
-  } catch (err) {
+  try { dirStat = await fs.promises.lstat(pre.resolved, { bigint: true }); } catch (err) {
     const code = err && err.code === 'ENOENT' ? 'dir-not-found' : 'dir-unreadable';
     return { ok: false, code, error: `Baked scene cache directory not accessible: ${code}` };
   }
@@ -54,14 +102,29 @@ function resolveValidatedBakedCacheRootSync(renderedCacheDir, validateOpts = {})
     return { ok: false, code: dirStat.isSymbolicLink() ? 'symlink-not-allowed' : 'not-a-directory', error: 'Baked scene cache directory must be a non-symlink directory' };
   }
   let realCacheDir;
-  try {
-    realCacheDir = realpathNativeCleanSync(resolved);
-  } catch {
+  try { realCacheDir = await realpathNativeCleanAsync(pre.resolved); } catch {
     return { ok: false, code: 'dir-unreadable', error: 'Failed to resolve canonical baked scene cache directory' };
   }
-  if (isUncOrDevicePath(realCacheDir) || hasWindowsShortNameSegment(realCacheDir) || hasRedlineSegment(realCacheDir) || isSystemOrBlockedSubpath(realCacheDir, validateOpts)) {
-    return { ok: false, code: 'blocked-sensitive-path', error: 'Resolved baked scene cache directory is in a blocked location' };
+  if (!isSafeBakedRootReal(realCacheDir, validateOpts)) return { ok: false, code: 'blocked-sensitive-path', error: 'Resolved baked scene cache directory is in a blocked location' };
+  return { ok: true, realCacheDir, rootIno: dirStat.ino, rootDev: dirStat.dev };
+}
+
+function resolveValidatedBakedCacheRootSync(renderedCacheDir, validateOpts = {}) {
+  const pre = precheckBakedRootInput(renderedCacheDir, validateOpts);
+  if (!pre.ok) return pre;
+  let dirStat;
+  try { dirStat = fs.lstatSync(pre.resolved); } catch (err) {
+    const code = err && err.code === 'ENOENT' ? 'dir-not-found' : 'dir-unreadable';
+    return { ok: false, code, error: `Baked scene cache directory not accessible: ${code}` };
   }
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+    return { ok: false, code: dirStat.isSymbolicLink() ? 'symlink-not-allowed' : 'not-a-directory', error: 'Baked scene cache directory must be a non-symlink directory' };
+  }
+  let realCacheDir;
+  try { realCacheDir = realpathNativeCleanSync(pre.resolved); } catch {
+    return { ok: false, code: 'dir-unreadable', error: 'Failed to resolve canonical baked scene cache directory' };
+  }
+  if (!isSafeBakedRootReal(realCacheDir, validateOpts)) return { ok: false, code: 'blocked-sensitive-path', error: 'Resolved baked scene cache directory is in a blocked location' };
   return { ok: true, realCacheDir };
 }
 
@@ -211,21 +274,23 @@ export function createMediaStreamController(ctx) {
   let activeFile = null;
   const activeSockets = new Set();
 
-  // 温和停用当前外置媒体：保留单实例监听端口与在途连接自然收尾，避免切内置壁纸时暴力 sock.destroy() 引发客户端误掉兜底
-  function deactivateMedia() {
-    activeFile = null;
-  }
+  const rawPathCache = createBoundedTtlCache(MEDIA_VERIFY_CACHE_MAX, MEDIA_VERIFY_CACHE_TTL_MS);
+  const streamVerifyCache = createBoundedTtlCache(MEDIA_VERIFY_CACHE_MAX, MEDIA_VERIFY_CACHE_TTL_MS);
+  const steamVerifyCache = createBoundedTtlCache(MEDIA_VERIFY_CACHE_MAX, MEDIA_VERIFY_CACHE_TTL_MS);
+
+  const pathCacheAdapter = {
+    getPath: (resolved, opts) => rawPathCache.get(`${resolved}\0${buildExtraBlockedKey(opts)}`),
+    setPath: (resolved, opts, entry) => rawPathCache.set(`${resolved}\0${buildExtraBlockedKey(opts)}`, entry),
+    deletePath: (resolved) => rawPathCache.deleteByPrefix(`${resolved}\0`),
+  };
+  const clearVerifyCaches = () => { rawPathCache.clear(); streamVerifyCache.clear(); steamVerifyCache.clear(); };
+  const deactivateMedia = () => { activeFile = null; }; // 温和停用当前外置媒体：保留监听与在途连接自然收尾
 
   function stopServerSync() {
     const srv = server;
-    server = null;
-    serverPort = 0;
-    token = '';
-    activeFile = null;
-    serverStartingPromise = null;
-    for (const sock of activeSockets) {
-      try { sock.destroy(); } catch {}
-    }
+    server = null; serverPort = 0; token = ''; activeFile = null; serverStartingPromise = null;
+    clearVerifyCaches();
+    for (const sock of activeSockets) { try { sock.destroy(); } catch {} }
     activeSockets.clear();
     if (!srv) return Promise.resolve();
     return new Promise((resolve) => {
@@ -234,153 +299,202 @@ export function createMediaStreamController(ctx) {
     });
   }
 
-  function streamVerifiedMedia(req, res, targetMeta, extraHeaders = {}) {
+  async function resolveAuthorizedSteamItemAsync(steamCache, authorizedRoot, workshopId, validateOpts = {}) {
+    const idStr = String(workshopId || '').trim();
+    if (!WORKSHOP_ID_RE.test(idStr)) return { ok: false, status: 400, error: 'Invalid workshop ID' };
+    if (!authorizedRoot || typeof authorizedRoot !== 'string') return { ok: false, status: 403, error: 'Steam workshop library not authorized' };
+    const trimmedRoot = authorizedRoot.trim();
+    if (!trimmedRoot || trimmedRoot.length > 4096 || CONTROL_CHAR_RE.test(trimmedRoot) || URL_SCHEME_RE.test(trimmedRoot) || isUncOrDevicePath(trimmedRoot)) {
+      return { ok: false, status: 403, error: 'Steam workshop path is invalid or blocked' };
+    }
+    const expandedRoot = expandLeadingTilde(trimmedRoot);
+    const resolvedRoot = path.resolve(expandedRoot);
+    if (isUncOrDevicePath(expandedRoot) || isUncOrDevicePath(resolvedRoot) || hasRedlineSegment(resolvedRoot) || isSensitiveDirectoryPath(trimmedRoot, validateOpts) || isSensitiveDirectoryPath(expandedRoot, validateOpts) || isSensitiveDirectoryPath(resolvedRoot, validateOpts)) {
+      return { ok: false, status: 403, error: 'Access to sensitive or protected directories is forbidden' };
+    }
+    const cacheKey = `${resolvedRoot}\0${idStr}\0${buildExtraBlockedKey(validateOpts)}`;
+    const cached = steamVerifyCache.get(cacheKey);
+    if (cached && steamCache && cached.steamCacheRef === steamCache && cached.steamCacheRoot === steamCache.root && steamCache.internalMap?.get?.(idStr) === cached.internal) {
+      const [rLst, iLst] = await Promise.all([
+        fs.promises.lstat(resolvedRoot, { bigint: true }).catch(() => null),
+        fs.promises.lstat(path.join(cached.realRoot, idStr), { bigint: true }).catch(() => null),
+      ]);
+      if (rLst && !rLst.isSymbolicLink() && rLst.isDirectory() && iLst && !iLst.isSymbolicLink() && iLst.isDirectory() && rLst.ino === cached.rootIno && rLst.dev === cached.rootDev && iLst.ino === cached.itemIno && iLst.dev === cached.itemDev) {
+        return { ok: true, internal: cached.internal, itemRealDir: cached.itemRealDir };
+      }
+      steamVerifyCache.delete(cacheKey);
+    }
+    let rootLst, realRoot;
+    try {
+      rootLst = await fs.promises.lstat(resolvedRoot, { bigint: true });
+      if (rootLst.isSymbolicLink() || !rootLst.isDirectory()) return resolveAuthorizedSteamItem(steamCache, authorizedRoot, workshopId, validateOpts);
+      realRoot = await realpathNativeCleanAsync(resolvedRoot);
+    } catch { return resolveAuthorizedSteamItem(steamCache, authorizedRoot, workshopId, validateOpts); }
+    if (isUncOrDevicePath(realRoot) || hasWindowsShortNameSegment(realRoot) || hasRedlineSegment(realRoot) || isSensitiveDirectoryPath(realRoot, validateOpts)) {
+      return { ok: false, status: 403, error: 'Resolved Steam root escapes into a protected directory' };
+    }
+    const expectedItemPath = path.join(realRoot, idStr);
+    let itemLst, itemRealDir;
+    try {
+      itemLst = await fs.promises.lstat(expectedItemPath, { bigint: true });
+      if (itemLst.isSymbolicLink() || !itemLst.isDirectory()) return { ok: false, status: 404, error: 'Workshop item not found' };
+      itemRealDir = await realpathNativeCleanAsync(expectedItemPath);
+    } catch { return { ok: false, status: 404, error: 'Workshop item not found' }; }
+    if (!isStrictlyWithinDir(itemRealDir, realRoot)) return { ok: false, status: 403, error: 'Workshop item escapes authorized root' };
+    if (steamCache && steamCache.root === realRoot && steamCache.internalMap?.has?.(idStr)) {
+      const internal = steamCache.internalMap.get(idStr);
+      if (internal && normalizeCmpPath(internal.itemRealDir) === normalizeCmpPath(itemRealDir)) {
+        steamVerifyCache.set(cacheKey, { realRoot, rootIno: rootLst.ino, rootDev: rootLst.dev, itemRealDir, itemIno: itemLst.ino, itemDev: itemLst.dev, steamCacheRef: steamCache, steamCacheRoot: steamCache.root, internal });
+        return { ok: true, internal, itemRealDir };
+      }
+    }
+    return resolveAuthorizedSteamItem(steamCache, authorizedRoot, workshopId, validateOpts);
+  }
+
+  function pipeReadStreamFromHandle(req, res, fh, start, end, baseHeaders) {
+    const stream = fh.createReadStream({ autoClose: true, start, end });
+    stream.on('error', () => {
+      if (!res.headersSent) res.writeHead(500, { ...baseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end();
+    });
+    res.on('close', () => { if (!res.writableEnded) { try { stream.destroy(); } catch {} } });
+    stream.pipe(res);
+  }
+
+  async function streamVerifiedMedia(req, res, targetMeta, extraHeaders = {}, internalOpts = null) {
     const validateOpts = ctx.validateOpts || {};
     const method = String(req.method || 'GET').toUpperCase();
-    const baseHeaders = {
-      'Cache-Control': 'no-store, no-cache, must-revalidate',
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'none'; sandbox",
-      'Accept-Ranges': 'bytes',
-      ...extraHeaders,
-    };
-
-    const sendPlain = (code, msg, extra = {}) => {
-      res.writeHead(code, { ...baseHeaders, ...extra, 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end(msg);
-    };
-
-    if (method !== 'GET' && method !== 'HEAD') {
-      return sendPlain(405, 'Method Not Allowed', { Allow: 'GET, HEAD' });
-    }
-    if (!targetMeta || !targetMeta.realPath) {
-      return sendPlain(404, 'Not Found');
-    }
+    const baseHeaders = { 'Cache-Control': 'no-store, no-cache, must-revalidate', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Accept-Ranges': 'bytes', ...extraHeaders };
+    const sendPlain = (code, msg, extra = {}) => { if (!res.headersSent) res.writeHead(code, { ...baseHeaders, ...extra, 'Content-Type': 'text/plain; charset=utf-8' }); res.end(msg); };
+    if (method !== 'GET' && method !== 'HEAD') return sendPlain(405, 'Method Not Allowed', { Allow: 'GET, HEAD' });
+    if (!targetMeta || !targetMeta.realPath) return sendPlain(404, 'Not Found');
 
     const targetRealPath = targetMeta.realPath;
-    const isBakedSceneVideo = Boolean(targetMeta.isBakedSceneVideo);
+    const isBaked = Boolean(targetMeta.isBakedSceneVideo);
     const targetExt = (targetMeta.ext || path.extname(targetRealPath)).toLowerCase();
-    const targetMime = isBakedSceneVideo ? 'video/mp4' : targetMeta.mimeType;
+    const targetMime = isBaked ? 'video/mp4' : targetMeta.mimeType;
     const expectedRootDir = targetMeta.expectedRootDir || '';
-    let bakedRealRoot = '';
-    if (isBakedSceneVideo) {
-      if (targetExt !== '.mp4' || path.extname(targetRealPath).toLowerCase() !== '.mp4') {
-        return sendPlain(403, 'Invalid target');
-      }
-      const rootRes = resolveValidatedBakedCacheRootSync(targetMeta.renderedCacheDir || expectedRootDir, validateOpts);
-      if (!rootRes.ok) return sendPlain(403, 'Invalid target');
-      bakedRealRoot = rootRes.realCacheDir;
-      if (hasSymlinkInChain(targetRealPath, bakedRealRoot)) return sendPlain(403, 'Invalid target');
-    }
-    const defaultMaxBytes = isBakedSceneVideo || targetMeta.mediaType === 'video'
-      ? validateOpts.maxVideoBytes || MAX_VIDEO_FILE_BYTES
-      : validateOpts.maxImageBytes || MAX_IMAGE_FILE_BYTES;
-    const maxBytes =
-      Number.isFinite(Number(targetMeta.maxBytes)) && Number(targetMeta.maxBytes) > 0
-        ? Math.min(defaultMaxBytes, Number(targetMeta.maxBytes))
-        : defaultMaxBytes;
+    const bakedDirInput = targetMeta.renderedCacheDir || expectedRootDir;
+    const defaultMax = isBaked || targetMeta.mediaType === 'video' ? validateOpts.maxVideoBytes || MAX_VIDEO_FILE_BYTES : validateOpts.maxImageBytes || MAX_IMAGE_FILE_BYTES;
+    const maxBytes = Number.isFinite(Number(targetMeta.maxBytes)) && Number(targetMeta.maxBytes) > 0 ? Math.min(defaultMax, Number(targetMeta.maxBytes)) : defaultMax;
+    const cacheableThumb = targetMeta.enableEtagCache === true;
+    const streamCacheKey = `${targetRealPath}\0${isBaked ? '1' : '0'}\0${isBaked ? bakedDirInput : expectedRootDir}\0${targetExt}\0${buildExtraBlockedKey(validateOpts)}`;
+    const parentDir = path.dirname(targetRealPath);
 
-    let fd = null;
-    let streamOwnsFd = false;
-    const closeFdQuietly = () => {
-      if (fd !== null && !streamOwnsFd) {
-        const toClose = fd;
-        fd = null;
-        try { fs.closeSync(toClose); } catch {}
-      }
+    let bakedRealRoot = '';
+    const isPathSafe = (p) =>
+      p === targetRealPath && !isUncOrDevicePath(p) && !hasWindowsShortNameSegment(p) && !hasRedlineSegment(p) &&
+      (isBaked
+        ? !isSystemOrBlockedSubpath(p, validateOpts) && path.extname(p).toLowerCase() === '.mp4' && Boolean(bakedRealRoot && isStrictlyWithinDir(p, bakedRealRoot))
+        : !isSensitiveSystemOrCredentialPath(p, validateOpts) && (!expectedRootDir || isStrictlyWithinDir(p, expectedRootDir)));
+    const maybeReply304 = (etag) => {
+      if (!cacheableThumb) return false;
+      baseHeaders['Cache-Control'] = 'private, max-age=300';
+      baseHeaders.ETag = etag;
+      if (!etagMatchesHeader(req.headers?.['if-none-match'], etag)) return false;
+      res.writeHead(304, baseHeaders);
+      res.end();
+      return true;
     };
 
+    let fh = null;
+    let streamOwnsFh = false;
     try {
-      const lst = fs.lstatSync(targetRealPath);
-      if (lst.isSymbolicLink() || !lst.isFile()) return sendPlain(403, 'Invalid target');
+      let fileSize = 0;
+      let expectedStat = (!isBaked && internalOpts?.preverifiedStat) || null;
+      let etag = expectedStat ? formatMediaEtag(expectedStat) : '';
 
-      const isPathSafe = (p) =>
-        p === targetRealPath &&
-        !isUncOrDevicePath(p) &&
-        !hasWindowsShortNameSegment(p) &&
-        !hasRedlineSegment(p) &&
-        (isBakedSceneVideo
-          ? !isSystemOrBlockedSubpath(p, validateOpts) &&
-            path.extname(p).toLowerCase() === '.mp4' &&
-            Boolean(bakedRealRoot && isStrictlyWithinDir(p, bakedRealRoot)) &&
-            !hasSymlinkInChain(p, bakedRealRoot)
-          : !isSensitiveSystemOrCredentialPath(p, validateOpts) && (!expectedRootDir || isStrictlyWithinDir(p, expectedRootDir)));
-
-      if (!isPathSafe(realpathNativeCleanSync(targetRealPath))) return sendPlain(403, 'Invalid target');
-      fd = fs.openSync(targetRealPath, 'r');
-      if (!isPathSafe(realpathNativeCleanSync(targetRealPath))) return sendPlain(403, 'Invalid target');
-
-      const stat = fs.fstatSync(fd);
-      if (!stat.isFile()) return sendPlain(403, 'Invalid target');
-      if (lst.ino && stat.ino && (lst.ino !== stat.ino || lst.dev !== stat.dev)) return sendPlain(403, 'Invalid target');
-
-      const fileSize = stat.size;
-      if (fileSize <= 0) return sendPlain(404, 'Empty file');
-      if (fileSize > maxBytes) return sendPlain(413, 'Payload Too Large');
-
-      const cacheableThumb = targetMeta.enableEtagCache === true;
-      const etag = cacheableThumb ? `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"` : '';
-      if (cacheableThumb) {
-        baseHeaders['Cache-Control'] = 'private, max-age=300';
-        baseHeaders.ETag = etag;
-        if (req.headers?.['if-none-match'] === etag) {
-          res.writeHead(304, baseHeaders);
-          res.end();
-          return;
+      // 热路径：未携带同请求 preverifiedStat 时查有界短 TTL 缓存并异步 lstat 核实文件/父/根目录未替换
+      if (!expectedStat) {
+        const cached = streamVerifyCache.get(streamCacheKey);
+        if (cached) {
+          if (isBaked) bakedRealRoot = cached.bakedRealRoot || '';
+          const [lst, pLst, rLst] = await Promise.all([
+            fs.promises.lstat(targetRealPath, { bigint: true }).catch(() => null),
+            fs.promises.lstat(parentDir, { bigint: true }).catch(() => null),
+            isBaked && cached.bakedRealRoot ? fs.promises.lstat(cached.bakedRealRoot, { bigint: true }).catch(() => null) : Promise.resolve(null),
+          ]);
+          const bakedOk = !isBaked || (rLst && !rLst.isSymbolicLink() && rLst.isDirectory() && rLst.ino === cached.rootIno && rLst.dev === cached.rootDev);
+          if (lst && !lst.isSymbolicLink() && lst.isFile() && pLst && !pLst.isSymbolicLink() && pLst.isDirectory() && pLst.ino === cached.parentIno && pLst.dev === cached.parentDev && bakedOk && isSameStatIdentity(lst, cached.stat) && isPathSafe(targetRealPath)) {
+            expectedStat = cached.stat;
+            etag = cached.etag;
+          } else {
+            streamVerifyCache.delete(streamCacheKey);
+            if (lst && (lst.isSymbolicLink() || !lst.isFile())) return sendPlain(403, 'Invalid target');
+          }
         }
       }
 
-      const hdr = Buffer.alloc(64);
-      const bytesRead = fs.readSync(fd, hdr, 0, hdr.length, 0);
-      if (!verifyMediaMagicBytes(targetExt, hdr, bytesRead)) return sendPlain(403, 'Invalid media signature');
+      if (expectedStat) {
+        if (!isPathSafe(targetRealPath)) return sendPlain(403, 'Invalid target');
+        fileSize = Number(expectedStat.size);
+        if (fileSize <= 0) return sendPlain(404, 'Empty file');
+        if (fileSize > maxBytes) return sendPlain(413, 'Payload Too Large');
+        if (maybeReply304(etag)) return; // 命中 304 时 0 open / 0 read / 0 同步 syscall
+        fh = await fs.promises.open(targetRealPath, OPEN_NOFOLLOW_RDONLY);
+        const stat = await fh.stat({ bigint: true });
+        if (!stat.isFile() || !isSameStatIdentity(stat, expectedStat)) {
+          streamVerifyCache.delete(streamCacheKey);
+          if (internalOpts?.preverifiedStat) rawPathCache.clear();
+          return sendPlain(403, 'Invalid target');
+        }
+        fileSize = Number(stat.size);
+      } else {
+        // 冷路径：完整执行异步安全链、realpath×2、open(O_NOFOLLOW)、fstat 与 64B 魔数核验
+        let bakedRootRes = null;
+        if (isBaked) {
+          if (targetExt !== '.mp4' || path.extname(targetRealPath).toLowerCase() !== '.mp4') return sendPlain(403, 'Invalid target');
+          bakedRootRes = await resolveValidatedBakedCacheRootAsync(bakedDirInput, validateOpts);
+          if (!bakedRootRes.ok) return sendPlain(403, 'Invalid target');
+          bakedRealRoot = bakedRootRes.realCacheDir;
+          if (await hasSymlinkInChainAsync(targetRealPath, bakedRealRoot)) return sendPlain(403, 'Invalid target');
+        }
+        const [lst, pLst] = await Promise.all([
+          fs.promises.lstat(targetRealPath, { bigint: true }),
+          fs.promises.lstat(parentDir, { bigint: true }).catch(() => null),
+        ]);
+        if (lst.isSymbolicLink() || !lst.isFile()) return sendPlain(403, 'Invalid target');
+        const rp1 = await realpathNativeCleanAsync(targetRealPath);
+        if (!isPathSafe(rp1) || (isBaked && await hasSymlinkInChainAsync(rp1, bakedRealRoot))) return sendPlain(403, 'Invalid target');
+        fh = await fs.promises.open(targetRealPath, OPEN_NOFOLLOW_RDONLY);
+        if (!isPathSafe(await realpathNativeCleanAsync(targetRealPath))) return sendPlain(403, 'Invalid target');
+        const stat = await fh.stat({ bigint: true });
+        if (!stat.isFile() || (lst.ino && stat.ino && (lst.ino !== stat.ino || lst.dev !== stat.dev))) return sendPlain(403, 'Invalid target');
+        fileSize = Number(stat.size);
+        if (fileSize <= 0) return sendPlain(404, 'Empty file');
+        if (fileSize > maxBytes) return sendPlain(413, 'Payload Too Large');
+        const hdr = Buffer.alloc(64);
+        const { bytesRead } = await fh.read(hdr, 0, hdr.length, 0);
+        if (!verifyMediaMagicBytes(targetExt, hdr, bytesRead)) return sendPlain(403, 'Invalid media signature');
+        const statId = captureStatIdentity(stat);
+        etag = formatMediaEtag(statId);
+        if (pLst && !pLst.isSymbolicLink() && pLst.isDirectory()) {
+          streamVerifyCache.set(streamCacheKey, { realPath: targetRealPath, ext: targetExt, mimeType: targetMime, stat: statId, etag, parentIno: pLst.ino, parentDev: pLst.dev, bakedRealRoot: isBaked ? bakedRealRoot : '', rootIno: bakedRootRes ? bakedRootRes.rootIno : 0n, rootDev: bakedRootRes ? bakedRootRes.rootDev : 0n });
+        }
+        if (maybeReply304(etag)) return;
+      }
 
-      let start = 0;
-      let end = fileSize - 1;
+      if (fileSize <= 0) return sendPlain(404, 'Empty file');
+      if (fileSize > maxBytes) return sendPlain(413, 'Payload Too Large');
+      let start = 0, end = fileSize - 1;
       const rangeHeader = req.headers?.range;
       if (typeof rangeHeader === 'string' && rangeHeader.trim()) {
         const parsed = parseSingleByteRange(rangeHeader, fileSize);
-        if (!parsed || parsed.invalid) {
-          return sendPlain(416, 'Range Not Satisfiable', { 'Content-Range': `bytes */${fileSize}` });
-        }
-        start = parsed.start;
-        end = parsed.end;
-        res.writeHead(206, {
-          ...baseHeaders,
-          'Content-Type': targetMime,
-          'Content-Range': `bytes ${start}-${end}/${fileSize}`,
-          'Content-Length': String(end - start + 1),
-        });
+        if (!parsed || parsed.invalid) return sendPlain(416, 'Range Not Satisfiable', { 'Content-Range': `bytes */${fileSize}` });
+        start = parsed.start; end = parsed.end;
+        res.writeHead(206, { ...baseHeaders, 'Content-Type': targetMime, 'Content-Range': `bytes ${start}-${end}/${fileSize}`, 'Content-Length': String(end - start + 1) });
       } else {
-        res.writeHead(200, {
-          ...baseHeaders,
-          'Content-Type': targetMime,
-          'Content-Length': String(fileSize),
-        });
+        res.writeHead(200, { ...baseHeaders, 'Content-Type': targetMime, 'Content-Length': String(fileSize) });
       }
-
-      if (method === 'HEAD') {
-        res.end();
-        return;
-      }
-
-      const stream = fs.createReadStream('', { fd, autoClose: true, start, end });
-      streamOwnsFd = true;
-      stream.on('error', () => {
-        if (!res.headersSent) res.writeHead(500, { ...baseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end();
-      });
-      res.on('close', () => {
-        try { stream.destroy(); } catch {}
-      });
-      stream.pipe(res);
+      if (method === 'HEAD') { res.end(); return; }
+      streamOwnsFh = true;
+      pipeReadStreamFromHandle(req, res, fh, start, end, baseHeaders);
     } catch (err) {
-      if (!res.headersSent) {
-        const statusCode = err && err.code === 'ENOENT' ? 404 : 403;
-        res.writeHead(statusCode, { ...baseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
-      }
+      streamVerifyCache.delete(streamCacheKey);
+      if (!res.headersSent) res.writeHead(err && err.code === 'ENOENT' ? 404 : 403, { ...baseHeaders, 'Content-Type': 'text/plain; charset=utf-8' });
       res.end(err && err.code === 'ENOENT' ? 'Not Found' : 'Invalid target');
     } finally {
-      closeFdQuietly();
+      if (fh && !streamOwnsFh) { const toClose = fh; fh = null; try { await toClose.close(); } catch {} }
     }
   }
 
@@ -443,7 +557,10 @@ export function createMediaStreamController(ctx) {
       targetMeta = compMeta;
     }
 
-    streamVerifiedMedia(req, res, targetMeta, baseHeaders);
+    void streamVerifiedMedia(req, res, targetMeta, baseHeaders).catch(() => {
+      if (!res.headersSent) deny(500, 'Internal error');
+      else res.end();
+    });
   }
 
   async function ensureMediaServer(rotateToken = false) {
@@ -517,33 +634,48 @@ export function createMediaStreamController(ctx) {
   }
 
   function serveSteamThumb(req, res, workshopId, extraHeaders = {}) {
-    const resolved = resolveAuthorizedSteamItem(ctx.getSteamCache(), ctx.getSteamAuthorizedRoot(), workshopId, ctx.validateOpts);
-    if (!resolved.ok) return sendRouteError(res, resolved.status || 404, resolved.error || 'Not Found', extraHeaders);
-    const preview = resolved.internal.preview;
-    if (!preview || !preview.realPath) return sendRouteError(res, 404, 'Preview not found', extraHeaders);
-    streamVerifiedMedia(req, res, { ...preview, expectedRootDir: resolved.itemRealDir, enableEtagCache: true }, extraHeaders);
+    return (async () => {
+      const resolved = await resolveAuthorizedSteamItemAsync(ctx.getSteamCache(), ctx.getSteamAuthorizedRoot(), workshopId, ctx.validateOpts);
+      if (!resolved.ok) return sendRouteError(res, resolved.status || 404, resolved.error || 'Not Found', extraHeaders);
+      const preview = resolved.internal.preview;
+      if (!preview || !preview.realPath) return sendRouteError(res, 404, 'Preview not found', extraHeaders);
+      return streamVerifiedMedia(req, res, { ...preview, expectedRootDir: resolved.itemRealDir, enableEtagCache: true }, extraHeaders);
+    })().catch(() => {
+      if (!res.headersSent) sendRouteError(res, 500, 'Internal error', extraHeaders);
+      else res.end();
+    });
   }
 
   function serveSteamVideo(req, res, workshopId, extraHeaders = {}) {
-    const resolved = resolveAuthorizedSteamItem(ctx.getSteamCache(), ctx.getSteamAuthorizedRoot(), workshopId, ctx.validateOpts);
-    if (!resolved.ok) return sendRouteError(res, resolved.status || 404, resolved.error || 'Not Found', extraHeaders);
-    const video = resolved.internal.video;
-    if (resolved.internal.type !== 'video' || !video || !video.realPath) {
-      return sendRouteError(res, 404, 'Video not found', extraHeaders);
-    }
-    streamVerifiedMedia(req, res, { ...video, expectedRootDir: resolved.itemRealDir }, extraHeaders);
+    return (async () => {
+      const resolved = await resolveAuthorizedSteamItemAsync(ctx.getSteamCache(), ctx.getSteamAuthorizedRoot(), workshopId, ctx.validateOpts);
+      if (!resolved.ok) return sendRouteError(res, resolved.status || 404, resolved.error || 'Not Found', extraHeaders);
+      const video = resolved.internal.video;
+      if (resolved.internal.type !== 'video' || !video || !video.realPath) {
+        return sendRouteError(res, 404, 'Video not found', extraHeaders);
+      }
+      return streamVerifiedMedia(req, res, { ...video, expectedRootDir: resolved.itemRealDir }, extraHeaders);
+    })().catch(() => {
+      if (!res.headersSent) sendRouteError(res, 500, 'Internal error', extraHeaders);
+      else res.end();
+    });
   }
+
+  const serveLocalMediaAsync = (req, res, filePath, extraHeaders = {}) =>
+    validateWallpaperMediaPathAsync(filePath, ctx.validateOpts, pathCacheAdapter)
+      .then((checked) => {
+        if (!checked.ok) return sendRouteError(res, checked.code === 'file-not-found' ? 404 : 403, checked.error || 'Invalid media', extraHeaders);
+        const { _preverifiedStat, ...publicMeta } = checked;
+        return streamVerifiedMedia(req, res, publicMeta, extraHeaders, { preverifiedStat: _preverifiedStat });
+      })
+      .catch(() => { if (!res.headersSent) sendRouteError(res, 500, 'Internal error', extraHeaders); else res.end(); });
 
   function serveRecentMedia(req, res, assetId, extraHeaders = {}) {
     const idStr = String(assetId || '').trim();
     if (!RECENT_ID_RE.test(idStr)) return sendRouteError(res, 400, 'Invalid asset ID', extraHeaders);
     const item = (ctx.getRecentList() || []).find((r) => r.id === idStr);
     if (!item || !item.path) return sendRouteError(res, 404, 'Recent media not found', extraHeaders);
-    const checked = validateWallpaperMediaPath(item.path, ctx.validateOpts);
-    if (!checked.ok) {
-      return sendRouteError(res, checked.code === 'file-not-found' ? 404 : 403, checked.error || 'Invalid media', extraHeaders);
-    }
-    streamVerifiedMedia(req, res, checked, extraHeaders);
+    return serveLocalMediaAsync(req, res, item.path, extraHeaders);
   }
 
   function serveSlotPreview(req, res, slotName, extraHeaders = {}) {
@@ -552,13 +684,7 @@ export function createMediaStreamController(ctx) {
     const src = typeof ctx.getSlotSource === 'function' ? ctx.getSlotSource(raw) : null;
     if (!src || typeof src !== 'object') return sendRouteError(res, 404, 'Slot preview not found', extraHeaders);
     if (src.kind === 'steam' && src.steamId) return serveSteamThumb(req, res, String(src.steamId), extraHeaders);
-    if (src.kind === 'local' && src.path) {
-      const checked = validateWallpaperMediaPath(src.path, ctx.validateOpts);
-      if (!checked.ok) {
-        return sendRouteError(res, checked.code === 'file-not-found' ? 404 : 403, checked.error || 'Invalid media', extraHeaders);
-      }
-      return streamVerifiedMedia(req, res, checked, extraHeaders);
-    }
+    if (src.kind === 'local' && src.path) return serveLocalMediaAsync(req, res, src.path, extraHeaders);
     return sendRouteError(res, 404, 'Slot preview not available', extraHeaders);
   }
 
