@@ -1,4 +1,4 @@
-// 本地 transcript.jsonl 增量全量补漏对账模块（纯文件流式扫描，严格遵循 Law 7b 零宿主 SQLite 接触）
+// 本地 transcript.jsonl 增量全量对账模块（纯文件流式扫描，严格遵循 Law 7b 零宿主 SQLite 接触）
 import path from 'node:path';
 import { readdir, lstat } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -28,7 +28,8 @@ function recordTokenTotal(rec) {
   return sum;
 }
 
-const makeReconcileSig = (size, mtimeMs, rec) => `${size}:${Math.trunc(mtimeMs)}:${toNonNeg(rec?.calls)}:${recordTokenTotal(rec)}`;
+const makeReconcileSig = (size, mtimeMs, rec) =>
+  `${size}:${Math.trunc(mtimeMs)}:${toNonNeg(rec?.calls)}:${recordTokenTotal(rec)}:${Object.keys(rec?.days || {}).length}`;
 
 async function lstatDirSafe(dirPath) {
   try {
@@ -72,41 +73,23 @@ function cloneDay(src) {
   };
 }
 
-function findDominantNamedModel(daysObj, preferredDayKey = '') {
-  const tryDay = (day) => {
-    let best = '';
-    let bestTok = -1;
-    for (const [mk, mv] of Object.entries(day?.models || {})) {
-      if (!isNamedModel(mk)) continue;
-      const tot = toNonNeg(mv?.total) || (toNonNeg(mv?.input) + toNonNeg(mv?.cacheRead) + toNonNeg(mv?.cacheWrite) + toNonNeg(mv?.output));
-      if (tot > bestTok) {
-        bestTok = tot;
-        best = mk;
+function collectNamedModelWeights(daysObj, preferredDayKey = '') {
+  const collect = (daysList) => {
+    const weights = new Map();
+    for (const day of daysList) {
+      for (const [mk, mv] of Object.entries(day?.models || {})) {
+        if (!isNamedModel(mk) || !mv) continue;
+        const tok = toNonNeg(mv.total) || (toNonNeg(mv.input) + toNonNeg(mv.cacheRead) + toNonNeg(mv.cacheWrite) + toNonNeg(mv.output));
+        if (tok > 0) weights.set(mk, (weights.get(mk) || 0) + tok);
       }
     }
-    return best;
+    return [...weights.entries()].sort((a, b) => b[1] - a[1]);
   };
   if (preferredDayKey && daysObj?.[preferredDayKey]) {
-    const hit = tryDay(daysObj[preferredDayKey]);
-    if (hit) return hit;
+    const dayWeights = collect([daysObj[preferredDayKey]]);
+    if (dayWeights.length > 0) return dayWeights;
   }
-  const totals = new Map();
-  for (const day of Object.values(daysObj || {})) {
-    for (const [mk, mv] of Object.entries(day?.models || {})) {
-      if (!isNamedModel(mk)) continue;
-      const tot = toNonNeg(mv?.total) || (toNonNeg(mv?.input) + toNonNeg(mv?.cacheRead) + toNonNeg(mv?.cacheWrite) + toNonNeg(mv?.output));
-      totals.set(mk, (totals.get(mk) || 0) + tot);
-    }
-  }
-  let best = '';
-  let bestTok = -1;
-  for (const [mk, tot] of totals.entries()) {
-    if (tot > bestTok) {
-      bestTok = tot;
-      best = mk;
-    }
-  }
-  return best;
+  return collect(Object.values(daysObj || {}));
 }
 
 function addModelBucket(models, key, dIn, dCR, dCW, dOut, dCalls) {
@@ -121,122 +104,145 @@ function addModelBucket(models, key, dIn, dCR, dCW, dOut, dCalls) {
   cur.calls += dCalls;
 }
 
-// 仅在 transcript.jsonl 拥有更高单日用量或调用数时向上补齐缺口（含 CHECKPOINT 自动压缩步与重会话冻结差额），
-// 同时保留 LS 已解析的精确模型名，避免被无模型标签的压缩步污染为 unknown。
-export function mergeTranscriptDeficit(existingRec, txRec, normModelFn = null) {
+function distributeUnknownToModels(models, unk, weights) {
+  if (!unk || !weights.length) return;
+  if (weights.length === 1) {
+    addModelBucket(models, weights[0][0], unk.input, unk.cacheRead, unk.cacheWrite, unk.output, unk.calls);
+    return;
+  }
+  const sumW = weights.reduce((acc, [, w]) => acc + w, 0);
+  if (sumW <= 0) {
+    addModelBucket(models, weights[0][0], unk.input, unk.cacheRead, unk.cacheWrite, unk.output, unk.calls);
+    return;
+  }
+  const rem = { input: unk.input, cacheRead: unk.cacheRead, cacheWrite: unk.cacheWrite, output: unk.output, calls: unk.calls };
+  for (let i = 1; i < weights.length; i += 1) {
+    const [mk, w] = weights[i];
+    const ratio = w / sumW;
+    const pIn = Math.floor(unk.input * ratio);
+    const pCR = Math.floor(unk.cacheRead * ratio);
+    const pCW = Math.floor(unk.cacheWrite * ratio);
+    const pOut = Math.floor(unk.output * ratio);
+    const pCalls = Math.floor(unk.calls * ratio);
+    rem.input -= pIn;
+    rem.cacheRead -= pCR;
+    rem.cacheWrite -= pCW;
+    rem.output -= pOut;
+    rem.calls -= pCalls;
+    addModelBucket(models, mk, pIn, pCR, pCW, pOut, pCalls);
+  }
+  addModelBucket(models, weights[0][0], rem.input, rem.cacheRead, rem.cacheWrite, rem.output, rem.calls);
+}
+
+function daysStructEqual(a, b) {
+  const ak = Object.keys(a || {}).sort();
+  const bk = Object.keys(b || {}).sort();
+  if (ak.length !== bk.length) return false;
+  for (let i = 0; i < ak.length; i += 1) {
+    if (ak[i] !== bk[i]) return false;
+    const da = a[ak[i]];
+    const db = b[bk[i]];
+    if (!da || !db) return false;
+    if (
+      toNonNeg(da.input) !== toNonNeg(db.input) ||
+      toNonNeg(da.output) !== toNonNeg(db.output) ||
+      toNonNeg(da.cacheRead) !== toNonNeg(db.cacheRead) ||
+      toNonNeg(da.cacheWrite) !== toNonNeg(db.cacheWrite) ||
+      toNonNeg(da.total) !== toNonNeg(db.total) ||
+      toNonNeg(da.calls) !== toNonNeg(db.calls)
+    ) return false;
+    const am = Object.keys(da.models || {}).sort();
+    const bm = Object.keys(db.models || {}).sort();
+    if (am.length !== bm.length) return false;
+    for (let j = 0; j < am.length; j += 1) {
+      if (am[j] !== bm[j]) return false;
+      const ma = da.models[am[j]];
+      const mb = db.models[bm[j]];
+      if (
+        toNonNeg(ma?.total) !== toNonNeg(mb?.total) ||
+        toNonNeg(ma?.calls) !== toNonNeg(mb?.calls) ||
+        toNonNeg(ma?.cacheRead) !== toNonNeg(mb?.cacheRead)
+      ) return false;
+    }
+  }
+  return true;
+}
+
+// 以本地 transcript.jsonl 的精确逐日时间戳与全量调用（含 CHECKPOINT 压缩步）为准，
+// 避免与 LS 插值平摊日期按天叠加导致双算；同时将无模型标签步归因至当日/本会话具名模型或既有 LS 模型分布。
+export function mergeTranscriptDeficit(existingRec, txRec) {
   if (!txRec?.days || typeof txRec.days !== 'object') return { changed: false, record: existingRec };
-  if (!existingRec?.days || typeof existingRec.days !== 'object' || Object.keys(existingRec.days).length === 0) {
-    return { changed: true, record: txRec };
-  }
+  const txDaysKeys = Object.keys(txRec.days);
+  if (txDaysKeys.length === 0) return { changed: false, record: existingRec };
 
-  const norm = typeof normModelFn === 'function' ? (m) => normModelFn(m) : (m) => String(m || '').trim();
+  const txSessionWeights = collectNamedModelWeights(txRec.days);
+  const exSessionWeights = collectNamedModelWeights(existingRec?.days);
   const nextDays = {};
-  for (const [dk, dv] of Object.entries(existingRec.days)) {
-    if (dv && typeof dv === 'object') nextDays[dk] = cloneDay(dv);
-  }
-
-  let changed = false;
-  for (const [dk, txDay] of Object.entries(txRec.days)) {
-    if (!txDay || typeof txDay !== 'object') continue;
-    const txIn = toNonNeg(txDay.input);
-    const txCR = toNonNeg(txDay.cacheRead);
-    const txCW = toNonNeg(txDay.cacheWrite);
-    const txOut = toNonNeg(txDay.output);
-    const txTot = toNonNeg(txDay.total) || (txIn + txCR + txCW + txOut);
-    const txCalls = toNonNeg(txDay.calls);
-    if (txTot <= 0 && txCalls <= 0) continue;
-
-    if (!nextDays[dk]) {
-      const cloned = cloneDay(txDay);
-      const fallbackModel = findDominantNamedModel(nextDays);
-      if (fallbackModel && cloned.models.unknown) {
-        const unk = cloned.models.unknown;
-        delete cloned.models.unknown;
-        addModelBucket(cloned.models, fallbackModel, unk.input, unk.cacheRead, unk.cacheWrite, unk.output, unk.calls);
-      }
-      nextDays[dk] = cloned;
-      changed = true;
-      continue;
-    }
-
-    const day = nextDays[dk];
-    const dIn = Math.max(0, txIn - day.input);
-    const dCR = Math.max(0, txCR - day.cacheRead);
-    const dCW = Math.max(0, txCW - day.cacheWrite);
-    const dOut = Math.max(0, txOut - day.output);
-    const dCalls = Math.max(0, txCalls - day.calls);
-    const dTot = dIn + dCR + dCW + dOut;
-    if (dTot <= 0 && dCalls <= 0) continue;
-
-    day.input += dIn;
-    day.cacheRead += dCR;
-    day.cacheWrite += dCW;
-    day.output += dOut;
-    day.total += dTot;
-    day.calls += dCalls;
-    if (Array.isArray(txDay.hours)) {
-      for (let h = 0; h < 24; h += 1) {
-        const th = toNonNeg(txDay.hours[h]);
-        if (th > day.hours[h]) day.hours[h] = th;
-      }
-    }
-
-    // 优先把差额归因到具名模型，未具名压缩步差额归入当日/本会话主模型
-    const existingByNorm = new Map();
-    for (const [mk, mv] of Object.entries(day.models)) {
-      if (!isNamedModel(mk)) continue;
-      const nk = norm(mk);
-      const prev = existingByNorm.get(nk) || { key: mk, input: 0, cacheRead: 0, cacheWrite: 0, output: 0, calls: 0 };
-      prev.input += toNonNeg(mv.input);
-      prev.cacheRead += toNonNeg(mv.cacheRead);
-      prev.cacheWrite += toNonNeg(mv.cacheWrite);
-      prev.output += toNonNeg(mv.output);
-      prev.calls += toNonNeg(mv.calls);
-      existingByNorm.set(nk, prev);
-    }
-
-    let remIn = dIn;
-    let remCR = dCR;
-    let remCW = dCW;
-    let remOut = dOut;
-    let remCalls = dCalls;
-
-    for (const [tmk, tmv] of Object.entries(txDay.models || {})) {
-      if (!isNamedModel(tmk) || !tmv) continue;
-      const nk = norm(tmk);
-      const ex = existingByNorm.get(nk);
-      const mIn = Math.min(remIn, Math.max(0, toNonNeg(tmv.input) - (ex?.input || 0)));
-      const mCR = Math.min(remCR, Math.max(0, toNonNeg(tmv.cacheRead) - (ex?.cacheRead || 0)));
-      const mCW = Math.min(remCW, Math.max(0, toNonNeg(tmv.cacheWrite) - (ex?.cacheWrite || 0)));
-      const mOut = Math.min(remOut, Math.max(0, toNonNeg(tmv.output) - (ex?.output || 0)));
-      const mCalls = Math.min(remCalls, Math.max(0, toNonNeg(tmv.calls) - (ex?.calls || 0)));
-      if (mIn + mCR + mCW + mOut > 0 || mCalls > 0) {
-        const targetKey = ex?.key || tmk;
-        addModelBucket(day.models, targetKey, mIn, mCR, mCW, mOut, mCalls);
-        remIn -= mIn;
-        remCR -= mCR;
-        remCW -= mCW;
-        remOut -= mOut;
-        remCalls -= mCalls;
-      }
-    }
-
-    if (remIn + remCR + remCW + remOut > 0 || remCalls > 0) {
-      const fallbackModel = findDominantNamedModel(nextDays, dk) || 'unknown';
-      addModelBucket(day.models, fallbackModel, remIn, remCR, remCW, remOut, remCalls);
-    }
-    changed = true;
-  }
-
-  if (!changed) return { changed: false, record: existingRec };
-
   let totalCalls = 0;
-  for (const d of Object.values(nextDays)) totalCalls += toNonNeg(d.calls);
+  let totalTokens = 0;
+
+  for (const dk of txDaysKeys) {
+    const rawDay = txRec.days[dk];
+    if (!rawDay || typeof rawDay !== 'object') continue;
+    const day = cloneDay(rawDay);
+    const dayTot = day.total || (day.input + day.cacheRead + day.cacheWrite + day.output);
+    if (dayTot <= 0 && day.calls <= 0) continue;
+    day.total = dayTot;
+
+    // 汇总该日所有未具名模型桶，优先归入当日具名主模型，其次本会话具名模型，再次 LS 既有模型分布
+    const unk = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0 };
+    const unkKeys = [];
+    for (const [mk, mv] of Object.entries(day.models)) {
+      if (!isNamedModel(mk)) {
+        unkKeys.push(mk);
+        unk.input += toNonNeg(mv.input);
+        unk.output += toNonNeg(mv.output);
+        unk.cacheRead += toNonNeg(mv.cacheRead);
+        unk.cacheWrite += toNonNeg(mv.cacheWrite);
+        unk.calls += toNonNeg(mv.calls);
+      }
+    }
+    if (unkKeys.length > 0) {
+      const dayNamed = collectNamedModelWeights({ [dk]: day }, dk);
+      const weights = dayNamed.length > 0
+        ? [dayNamed[0]]
+        : txSessionWeights.length > 0
+          ? [txSessionWeights[0]]
+          : collectNamedModelWeights(existingRec?.days, dk).length > 0
+            ? collectNamedModelWeights(existingRec?.days, dk)
+            : exSessionWeights;
+      if (weights.length > 0) {
+        for (const uk of unkKeys) delete day.models[uk];
+        distributeUnknownToModels(day.models, unk, weights);
+      }
+    }
+
+    nextDays[dk] = day;
+    totalCalls += day.calls;
+    totalTokens += day.total;
+  }
+
+  if (totalTokens <= 0 && totalCalls <= 0) return { changed: false, record: existingRec };
+
+  if (
+    existingRec?.days &&
+    daysStructEqual(existingRec.days, nextDays) &&
+    toNonNeg(existingRec.calls) === totalCalls
+  ) {
+    return { changed: false, record: existingRec };
+  }
+
+  const base = existingRec && typeof existingRec === 'object' ? existingRec : txRec;
   const merged = {
-    ...existingRec,
-    stepCount: Math.max(toNonNeg(existingRec.stepCount), toNonNeg(txRec.stepCount)),
-    lastModifiedSec: Math.max(toNonNeg(existingRec.lastModifiedSec), toNonNeg(txRec.lastModifiedSec)),
-    calls: Math.max(totalCalls, toNonNeg(existingRec.calls), toNonNeg(txRec.calls)),
+    ...base,
+    cascadeId: String(base.cascadeId || txRec.cascadeId || ''),
+    stepCount: Math.max(toNonNeg(base.stepCount), toNonNeg(txRec.stepCount)),
+    lastModifiedSec: Math.max(toNonNeg(base.lastModifiedSec), toNonNeg(txRec.lastModifiedSec)),
+    gmCount: Math.max(totalCalls, toNonNeg(txRec.gmCount)),
+    subagent: Boolean(base.subagent ?? txRec.subagent),
+    workspace: String(base.workspace || txRec.workspace || ''),
+    parentId: String(base.parentId || txRec.parentId || ''),
+    calls: totalCalls,
     days: nextDays,
   };
   return { changed: true, record: merged };
@@ -300,7 +306,6 @@ export async function reconcileLocalTranscriptUsage(tel, diskCache, opts = {}) {
     }
 
     let updated = 0;
-    const normModelFn = typeof opts.usageCore?.normRollupModel === 'function' ? opts.usageCore.normRollupModel : null;
     for (let i = 0; i < pending.length; i += RECONCILE_CONCURRENCY) {
       const batch = pending.slice(i, i + RECONCILE_CONCURRENCY);
       await Promise.all(
@@ -318,10 +323,15 @@ export async function reconcileLocalTranscriptUsage(tel, diskCache, opts = {}) {
               maxFileBytes: RECONCILE_MAX_TRANSCRIPT_BYTES,
               maxLineBytes: RECONCILE_MAX_LINE_BYTES,
             });
-            sigMap.set(item.id, item.sig);
-            if (!txRec?.days || Object.keys(txRec.days).length === 0) return;
-            const { changed, record } = mergeTranscriptDeficit(exRec, txRec, normModelFn);
-            if (!changed || !record) return;
+            if (!txRec?.days || Object.keys(txRec.days).length === 0) {
+              sigMap.set(item.id, item.sig);
+              return;
+            }
+            const { changed, record } = mergeTranscriptDeficit(exRec, txRec);
+            if (!changed || !record) {
+              sigMap.set(item.id, item.sig);
+              return;
+            }
             const clean = typeof opts.sanitizeUsageRecord === 'function' ? opts.sanitizeUsageRecord(item.id, record) : record;
             const finalSc = Math.max(toNonNeg(item.existingWrap?.stepCount), toNonNeg(clean.stepCount));
             const finalLm = Math.max(toNonNeg(item.existingWrap?.lastModifiedSec), toNonNeg(clean.lastModifiedSec));

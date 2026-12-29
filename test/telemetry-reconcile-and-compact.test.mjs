@@ -68,7 +68,7 @@ test('mergeTranscriptDeficit recovers missing CHECKPOINT/heavy-transcript tokens
     },
   };
 
-  const { changed, record } = mergeTranscriptDeficit(existing, txRec, usageCore.normRollupModel);
+  const { changed, record } = mergeTranscriptDeficit(existing, txRec);
   assert.equal(changed, true);
   assert.equal(record.calls, 12);
   assert.equal(record.days['2026-12-28'].total, 148000);
@@ -78,9 +78,33 @@ test('mergeTranscriptDeficit recovers missing CHECKPOINT/heavy-transcript tokens
   assert.equal(record.days['2026-12-28'].models['Gemini 4 Neon'].calls, 12);
   assert.equal(record.workspace, 'demo-ws', 'existing workspace metadata must be preserved');
 
-  // Re-running with equal/smaller transcript is a clean no-op
-  const second = mergeTranscriptDeficit(record, txRec, usageCore.normRollupModel);
+  // Re-running with equal transcript is a clean no-op
+  const second = mergeTranscriptDeficit(record, txRec);
   assert.equal(second.changed, false);
+
+  // Smeared multi-day LS cache (e.g. interpolated across 3 days) must be healed to exact transcript days with 0 double-counting
+  const smearedExisting = {
+    ...existing,
+    calls: 12,
+    days: {
+      '2026-11-25': { calls: 4, input: 4000, cacheRead: 40000, cacheWrite: 0, output: 2000, total: 46000, hours: new Array(24).fill(0), models: { 'Gemini 4 Carbon': { calls: 4, input: 4000, cacheRead: 40000, cacheWrite: 0, output: 2000, total: 46000 } } },
+      '2026-11-26': { calls: 4, input: 4000, cacheRead: 40000, cacheWrite: 0, output: 2000, total: 46000, hours: new Array(24).fill(0), models: { 'Gemini 4 Hydrogen': { calls: 4, input: 4000, cacheRead: 40000, cacheWrite: 0, output: 2000, total: 46000 } } },
+      '2026-12-20': { calls: 4, input: 4000, cacheRead: 40000, cacheWrite: 0, output: 2000, total: 46000, hours: new Array(24).fill(0), models: { 'Gemini 4 Carbon': { calls: 4, input: 4000, cacheRead: 40000, cacheWrite: 0, output: 2000, total: 46000 } } },
+    },
+  };
+  const exactTx = {
+    ...txRec,
+    calls: 12,
+    days: {
+      '2026-11-25': { calls: 12, input: 12000, cacheRead: 120000, cacheWrite: 0, output: 6000, total: 138000, hours: new Array(24).fill(0), models: { unknown: { calls: 12, input: 12000, cacheRead: 120000, cacheWrite: 0, output: 6000, total: 138000 } } },
+    },
+  };
+  const healed = mergeTranscriptDeficit(smearedExisting, exactTx);
+  assert.equal(healed.changed, true);
+  assert.deepEqual(Object.keys(healed.record.days), ['2026-11-25'], 'smeared phantom days must be replaced by exact transcript dates');
+  assert.equal(healed.record.days['2026-11-25'].total, 138000, 'must never double-count smeared tokens');
+  assert.equal(healed.record.days['2026-11-25'].models.unknown, undefined, 'unknown-only legacy transcript must inherit existing LS model');
+  assert.equal(healed.record.days['2026-11-25'].models['Gemini 4 Carbon'].total, 138000);
 });
 
 test('reconcileLocalTranscriptUsage scans brain transcripts >64MB-capable path, is idempotent, and respects forkSliced guard', async () => {
