@@ -130,7 +130,8 @@
     const selectedText = readSelectionText(selection, target, win, doc);
     const meta = extractBaseMeta(target, doc, win, env);
 
-    const ce = target.closest?.(COMP_CE) || (target.matches?.(COMP_BOX) ? target.querySelector?.('[contenteditable], textarea') : null);
+    const compBox = target.closest?.(COMP_BOX);
+    const ce = target.closest?.(COMP_CE) || compBox?.querySelector?.('[contenteditable], textarea') || null;
     if (ce) {
       const draftDom = getDraftDom(win, env);
       const rawVal = (ce.tagName === 'TEXTAREA' || ce.tagName === 'INPUT') ? ce.value : ce.textContent;
@@ -402,6 +403,11 @@
     const qa = [];
     const items = [];
     const isFlatKind = ctx.kind === 'diff-chip' || ctx.kind === 'file-chip' || ctx.kind === 'link' || ctx.kind === 'aux-link';
+    const compactLbl = lang === 'zh-CN' ? '/compact 压缩上下文'
+      : lang === 'zh-TW' ? '/compact 壓縮上下文'
+      : lang === 'ja' ? '/compact コンテキスト圧縮'
+      : lang === 'ko' ? '/compact 컨텍스트 압축'
+      : '/compact Compress context';
 
     if (ctx.zone === 'conversation') {
       if (ctx.kind !== 'image' && !isFlatKind) {
@@ -452,6 +458,7 @@
         );
       } else {
         items.push(
+          { id: 'cmdCompact', icon: 'slash', label: compactLbl, run: () => quoteToActiveComposer('', env, doc, win, '/compact ') },
           { id: 'quote', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(copyPayload, env, doc) },
           { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(copyPayload, ctx.target) },
           { id: 'openTurnDiff', label: t('openTurnDiff'), run: () => openTurnAllDiffs(ctx, env) }
@@ -557,11 +564,7 @@
         {
           id: 'cmdCompact',
           icon: 'slash',
-          label: lang === 'zh-CN' ? '/compact 压缩上下文'
-            : lang === 'zh-TW' ? '/compact 壓縮上下文'
-            : lang === 'ja' ? '/compact コンテキスト圧縮'
-            : lang === 'ko' ? '/compact 컨텍스트 압축'
-            : '/compact Compress context',
+          label: compactLbl,
           run: () => pastePlainIntoComposer(ed, '/compact ', env, ctx.savedRange),
         }
       );
@@ -569,7 +572,7 @@
       actMod?.buildAuxZoneMenu?.(ctx, qa, items, { ...actDeps, share, portal, btwTrigger, artApi, copyPayload, lang });
     }
 
-    const quickActions = qa.slice(0, 4), qaSet = new Set(quickActions.map((q) => q.id)), maxItems = isFlatKind && !quickActions.length ? 8 : (ctx.kind === 'aux-image' ? 6 : 5);
+    const quickActions = qa.slice(0, 4), qaSet = new Set(quickActions.map((q) => q.id)), maxItems = isFlatKind && !quickActions.length ? 8 : (ctx.kind === 'aux-image' || ctx.kind === 'message-bubble' ? 6 : 5);
     const boundedItems = items.reduce((acc, it) => {
       if (!it) return acc;
       const n = acc.filter((x) => !x.separator).length;

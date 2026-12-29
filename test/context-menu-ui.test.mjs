@@ -260,7 +260,7 @@ test('2. Unified Ch16 binds capture contextmenu on window, silent Shift passthro
   assert.equal(rail?.getAttribute('data-count'), String(railBtns.length), 'rail must expose data-count matching action count');
   assert.equal(railLbls.length, railBtns.length, 'Every quick-action rail button must render a visible .ag-cs-ctx-rail-lbl');
   assert.ok(railLbls[0].textContent.trim().length > 0, 'Rail button label text must be non-empty');
-  assert.ok(mainItems.length >= 1 && mainItems.length <= 5, `main items=${mainItems.length}`);
+  assert.ok(mainItems.length >= 1 && mainItems.length <= 6, `main items=${mainItems.length}`);
   assert.ok((railBtns.length ? 1 : 0) + mainItems.length <= 7, 'Total rows must stay <= 7');
 
   // A2: forkSubmenu retired & shareCard flattened (0 nested submenu on shareCard; exportMarkdown is direct top-level item)
@@ -782,7 +782,7 @@ test('A1/A2/A3 regression: selection-pill suppression, selection vs plain menu s
       { doc, win, cfg: { language: 'zh-CN' } }
     );
     assert.deepEqual(plainSpec.quickActions.map((q) => q.id), ['copy']);
-    assert.deepEqual(plainSpec.items.map((i) => i.id), ['quote', 'askBtw', 'openTurnDiff', 'shareCard', 'exportMarkdown']);
+    assert.deepEqual(plainSpec.items.map((i) => i.id), ['cmdCompact', 'quote', 'askBtw', 'openTurnDiff', 'shareCard', 'exportMarkdown']);
     assert.equal(plainSpec.items.some((i) => Array.isArray(i.submenu)), false, 'Plain message-bubble menu must have 0 nested submenus');
     assert.ok(stylesMod.ICONS.share && stylesMod.ICONS.markdown, 'share & markdown icons must exist in context-menu-styles');
 

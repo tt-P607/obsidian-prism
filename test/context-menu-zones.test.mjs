@@ -288,7 +288,7 @@ test('4. buildMenuSpec enforces <=4 quickActions, compact limits & 0 Shift foote
       assert.ok(spec.totalRows <= 9, `${ctx.zone}/${ctx.kind} totalRows=${spec.totalRows}`);
     } else {
       assert.ok(spec.quickActions.length <= 4, `${ctx.zone}/${ctx.kind} quickActions=${spec.quickActions.length}`);
-      assert.ok(spec.items.length <= 5, `${ctx.zone}/${ctx.kind} items=${spec.items.length}`);
+      assert.ok(spec.items.length <= (ctx.kind === 'message-bubble' ? 6 : 5), `${ctx.zone}/${ctx.kind} items=${spec.items.length}`);
       assert.ok(spec.totalRows <= 7, `${ctx.zone}/${ctx.kind} totalRows=${spec.totalRows}`);
     }
     assert.equal(spec.hasShiftFooter, false);

@@ -245,7 +245,7 @@ test('usage-core exposes uncachedInput/outputTokens and Home Studio shows cache-
   assert.equal(typeof homeStudioPanel.createHomeStudioPanelController, 'function');
 });
 
-test('composer right-click menu restores direct /compact shortcut and inserts /compact into editor', () => {
+test('composer right-click menu restores direct /compact shortcut and inserts /compact into editor', async () => {
   const sb = { console, setTimeout, clearTimeout, URL };
   sb.globalThis = sb;
   sb.window = sb;
@@ -295,4 +295,21 @@ test('composer right-click menu restores direct /compact shortcut and inserts /c
   assert.equal(/[\u3400-\u9FFF\uF900-\uFAFF]/.test(enCompact.label), false, 'en cmdCompact label must have 0 CJK');
   assert.equal(enCompact.run(), true);
   assert.equal(edEn.value, '/compact ');
+
+  // Plain right-click in conversation area also exposes cmdCompact at top and writes /compact into active composer
+  const edConv = makeEd();
+  const convDoc = {
+    documentElement: { lang: 'zh-CN', getAttribute: () => 'zh-CN' },
+    body: {},
+    querySelector: (sel) => (sel.includes('agent-input-box') ? edConv : null),
+    querySelectorAll: () => [],
+  };
+  const convSpec = zones.buildMenuSpec(
+    { zone: 'conversation', kind: 'message-bubble', selectedText: '', messageText: 'hi', turns: [{ role: 'assistant', text: 'hi' }], target: convDoc.body },
+    { doc: convDoc, cfg: { language: 'zh-CN' } }
+  );
+  assert.equal(convSpec.items[0]?.id, 'cmdCompact');
+  assert.equal(convSpec.items[0]?.label, '/compact 压缩上下文');
+  assert.equal(await convSpec.items[0].run(), true);
+  assert.equal(edConv.value, '/compact ');
 });
