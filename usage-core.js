@@ -13,7 +13,7 @@
     return !lo ? 'en' : /^(?:yue|zh)(?:$|-)/.test(lo) ? (lo[0] === 'z' && /tw|hk|mo|hant/.test(lo) ? 'zh-TW' : 'zh-CN') : /^(?:pt(?:$|-)|portugu[eê]s|portuguese)/.test(lo) ? 'pt-BR' : /^(?:vi(?:$|-)|vietnamese|ti[eế]ng\s*vi[eệ]t)/.test(lo) ? 'vi' : /^(?:ru(?:$|-)|russian|русский)/.test(lo) ? 'ru' : lo.match(/^(en|ja|ko|es|fr|de|tr)(?:$|-)/)?.[1] || 'en';
   };
   const pick8 = (arr, l) => { const i = L8.indexOf(resolveLang(l)); return arr[i >= 0 ? i : 2] ?? arr[2]; };
-  const HOME_RANGES = 'all|0|全部,全部,All,全期間,전체,Todo,Tout,Alle,Tümü,Tất cả,Tudo,Все;30d|30|30 天,30 天,30d,30日間,30일,30d,30j,30T,30 gün,30 ngày,30d,30д;7d|7|7 天,7 天,7d,7日間,7일,7d,7j,7T,7 gün,7 ngày,7d,7д'.split(';').map((s) => {
+  const HOME_RANGES = 'all|0|全部,全部,All,全期間,전체,Todo,Tout,Alle,Tümü,Tất cả,Tudo,Все;30d|30|30天,30天,30d,30日間,30일,30d,30j,30T,30 gün,30 ngày,30d,30д;7d|7|7天,7天,7d,7日間,7일,7d,7j,7T,7 gün,7 ngày,7d,7д;1d|1|今日,今日,Today,今日,오늘,Hoy,Auj.,Heute,Bugün,Hôm nay,Hoje,Сегодня'.split(';').map((s) => {
     const [id, d, ls] = s.split('|'), a = ls.split(',');
     return { id, days: +d, labelZh: a[0], labelEn: a[2], labels: Object.fromEntries(L8.map((k, i) => [k, a[i]])) };
   });
@@ -335,13 +335,13 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
       };
     },
     aggregateUsageRollup: (recs, rId, bPk, zh, nowD, opts = {}) => {
-      const list=isA(recs)?recs:[],rObj=HOME_RANGES.find(r=>r.id===rId)||HOME_RANGES[0],st0=hRngS(rObj.days,nowD),cSt=hRngS(rObj.days&&rObj.days<30?rObj.days:30,nowD);
+      const list=isA(recs)?recs:[],rObj=HOME_RANGES.find(r=>r.id===rId)||HOME_RANGES[0],st0=hRngS(rObj.days,nowD),cSt=hRngS(rObj.days&&rObj.days<30?rObj.days:30,nowD),todayK=hDayK(nowD||new Date()),d7St=hRngS(7,nowD);
       const inR=d=>st0===null||d>=st0,wsF=isS(opts?.workspace)&&opts.workspace&&opts.workspace!=='all'?opts.workspace:'',incA=opts?.includeArchived!==false;
       const bil=opts?.metricMode==='billable',metricMode=bil?'billable':'all';
       const pickTok=o=>{if(!o)return 0;const t=toNum(o.total);return !bil?t:o.input!=null||o.output!=null||o.cacheWrite!=null?mx(0,toNum(o.input)+toNum(o.cacheWrite)+toNum(o.output)):mx(0,t-toNum(o.cacheRead));};
       const byId=new Map();for(const r of list)if(r?.cascadeId)byId.set(r.cascadeId,r);
       const walk=(rec,fn)=>{for(let c=rec,h=0;c&&h<5;h++){const v=fn(c);if(v)return v;if(!c.parentId||eqId(c.parentId,c.cascadeId))break;c=byId.get(c.parentId);}return'';};
-      let totT=0,mT=0,subT=0,totC=0,totIn=0,totCR=0,totUnc=0,totOut=0,hasA=false;
+      let totT=0,mT=0,subT=0,totC=0,totIn=0,totCR=0,totUnc=0,totOut=0,tdT=0,tdC=0,w7T=0,hasA=false;
       const cc=[0,0,0,0],sets=[new Set(),new Set(),new Set(),new Set()],actD=new Set(),hrs=new Array(24).fill(0),mTot={},dTot={},dMod={},wsM={};
       for(let i=0;i<list.length;i++){
         const rec=list[i],ds=rec?.days;if(!ds)continue;
@@ -351,13 +351,15 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
         const wsId=S(walk(rec,c=>c.workspace)||''),okW=!wsF||wsId===wsF;
         if(!isS0&&isA0&&okW)for(const dk in ds){const dd=ds[dk];if(dd&&inR(dk)&&(toNum(dd.total)>0||toNum(dd.calls)>0)){bump(2);break;}}
         if(!incA&&isA0)continue;
-        const wsE=wsId?(wsM[wsId]||={id:wsId,tokens:0,s:new Set(),c:0}):null,cMod=isC&&!isS0?new Set():null;let hitS=false,hitW=false;
+        const wsE=wsId?(wsM[wsId]||={id:wsId,tokens:0,calls:0,s:new Set(),c:0}):null,cMod=isC&&!isS0?new Set():null;let hitS=false,hitW=false;
         for(const dk in ds){
           const day=ds[dk];if(!day)continue;
           const rawDT=toNum(day.total),dT=pickTok(day),dC=toNum(day.calls),okR=inR(dk);
-          if(wsE&&okR){wsE.tokens+=dT;if(!isS0&&(rawDT>0||dC>0))isC?(!hitW&&(wsE.c+=cN,hitW=true)):wsE.s.add(rid);}
+          if(wsE&&okR){wsE.tokens+=dT;wsE.calls+=dC;if(!isS0&&(rawDT>0||dC>0))isC?(!hitW&&(wsE.c+=cN,hitW=true)):wsE.s.add(rid);}
           if(!okW)continue;
           dTot[dk]=(dTot[dk]||0)+dT;
+          if(dk===todayK){tdT+=dT;tdC+=dC;}
+          if(d7St&&dk>=d7St&&dk<=todayK)w7T+=dT;
           if(okR){
             if(rawDT>0||dC>0){if(dk!=='1970-01-01')actD.add(dk);if(!hitS){hitS=true;isS0?bump(3):(bump(0),!isA0&&bump(1));}}
             totT+=dT;isS0?(subT+=dT):(mT+=dT);totC+=dC;
@@ -380,14 +382,14 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
       }
       let bH=0,hS=0;for(let h=0;h<24;h++){hS+=hrs[h];if(hrs[h]>hrs[bH])bH=h;}
       const models=Object.values(mTot).map(({s,c,...m})=>{const inp=m.input+m.cacheRead+m.cacheWrite;return{...m,cacheHitRate:inp>0?m.cacheRead/inp:null,sessions:s.size+c};}).sort((a,b)=>b.tokens-a.tokens||b.calls-a.calls||a.id.localeCompare(b.id));
-      const workspaces=Object.values(wsM).map(w=>({id:w.id,tokens:w.tokens,sessions:w.s.size+w.c})).filter(w=>w.tokens>0||w.sessions>0).sort((a,b)=>b.tokens-a.tokens||a.id.localeCompare(b.id));
+      const workspaces=Object.values(wsM).map(w=>({id:w.id,tokens:w.tokens,calls:w.calls,sessions:w.s.size+w.c})).filter(w=>w.tokens>0||w.sessions>0).sort((a,b)=>b.tokens-a.tokens||a.id.localeCompare(b.id));
       let funBook=null;
       if(totT>0){
         const pk=isN(bPk)&&fin(bPk)?mx(0,mn(0.999999,bPk)):0.07;let idx=mn(HOME_BOOKS.length-1,fl(pk*HOME_BOOKS.length));
         while(idx>=0&&totT<HOME_BOOKS[idx].tokens)idx-=1;
         if(idx>=0){const b=HOME_BOOKS[idx],l=resolveLang(zh);funBook=t8(bil?9:0,l).replace('{c}',fmtHC(mx(1,rd(totT/b.tokens)))).replace('{t}',hBkT(b,l));}
       }
-      return{metricMode,sessions:sets[0].size+cc[0],activeSessions:sets[1].size+cc[1],archivedSessions:sets[2].size+cc[2],hasArchived:hasA,subagentSessions:sets[3].size+cc[3],calls:totC,tokens:totT,mainTokens:mT,subagentTokens:subT,totalInput:totIn,uncachedInput:totUnc,outputTokens:totOut,cacheReadTokens:totCR,cacheHitRate:totIn>0?totCR/totIn:null,activeDays:actD.size,peakHour:hS>0?fmtHH(bH,zh):null,model:models[0]?.id||null,grid:hGrid(dTot,nowD),funBook,models,modelDays:Object.keys(dMod).sort().map(dk=>({date:dk,models:dMod[dk]})),workspaces};
+      return{metricMode,sessions:sets[0].size+cc[0],activeSessions:sets[1].size+cc[1],archivedSessions:sets[2].size+cc[2],hasArchived:hasA,subagentSessions:sets[3].size+cc[3],calls:totC,tokens:totT,mainTokens:mT,subagentTokens:subT,totalInput:totIn,uncachedInput:totUnc,outputTokens:totOut,cacheReadTokens:totCR,cacheHitRate:totIn>0?totCR/totIn:null,todayTokens:tdT,todayCalls:tdC,avg7dTokens:rd(w7T/7),activeDays:actD.size,peakHour:hS>0?fmtHH(bH,zh):null,model:models[0]?.id||null,grid:hGrid(dTot,nowD),funBook,models,modelDays:Object.keys(dMod).sort().map(dk=>({date:dk,models:dMod[dk]})),workspaces};
     },
     homeRangeLabel: (r, l) => ((r = isS(r) ? HOME_RANGES.find((x) => x.id === r) || HOME_RANGES[0] : r) ? (r.labels && (r.labels[resolveLang(l)] ?? r.labels.en)) || r.labelEn || '' : ''),
     formatCompactTokens: (c, l) => { const v = toNum(c), lg = l ? resolveLang(l) : '', u0 = lg === 'zh-CN' ? [[1e8, '亿'], [1e4, '万']] : lg === 'zh-TW' ? [[1e8, '億'], [1e4, '萬']] : [[1e9, 'B'], [1e6, 'M'], [1e3, 'k']]; for (const [b, u] of u0) { const s = rd((v / b) * 10) / 10; if (s >= 1) return s + u; } return S(rd(v)); },

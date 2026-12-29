@@ -74,16 +74,21 @@ ru|Всего|Оплач.|Оплачиваемые токены|Включая �
   const getStoreApi = () => loadRuntimeMod('__agPrismHomeStorage', './src/runtime/home-studio-storage.js');
   const getExpandApi = () => loadRuntimeMod('__agPrismHomeExpand', './src/runtime/home-studio-expand.js');
   const getModelsChartApi = () => loadRuntimeMod('__agPrismHomeModelsChart', './src/runtime/home-studio-models-chart.js');
+  const getViewsApi = () => loadRuntimeMod('__agPrismHomeViews', './src/runtime/home-studio-views.js');
 
   const createHomeStudioPanelController = (cfg) => {
     const { usageCore, storageUsageCacheKey = 'ag-prism:trajRollup.v1', waitTickMs = 120, getHomeLayout, getLang, uiText, getDisplayName, ensureHooks, canMountRealCanvas, setAttrIfChanged, runGuardedMut } = cfg;
     const scOpt = cfg.scopeKey || '', isHostDead = cfg.isDestroyed;
     let disposed = false;
-    const isDestroyed = () => disposed || !!isHostDead?.(), usageRecords = new Map(), replacedGreetings = new Map(), stApi = getStoreApi(), expApi = getExpandApi(), chartApi = getModelsChartApi();
+    const isDestroyed = () => disposed || !!isHostDead?.(), usageRecords = new Map(), replacedGreetings = new Map(), stApi = getStoreApi(), expApi = getExpandApi(), chartApi = getModelsChartApi(), viewsApi = getViewsApi();
     const isColdRec = (id, r) => (stApi ? stApi.isColdId(id, r) : !!r?._cold);
-    let usagePending = null, usageHasData = false, modelsExpanded = false, wasHero = false, localSaveBlocked = false, isExpanded = false, pendingHeroSync = false, lastBridgeOnline = false;
+    let usagePending = null, usageHasData = false, modelsExpanded = false, projectsExpanded = false, wasHero = false, localSaveBlocked = false, isExpanded = false, pendingHeroSync = false, lastBridgeOnline = false;
     let lastUsageFetchAt = 0, lastQuotaFetchAt = 0, lastQuotaFailAt = 0, lastQuotaTabTriggerAt = 0, lastManualRefreshAt = 0, lastQuotaCooldownUntil = 0, lastOfflineWaitAt = 0, quotaEpoch = 0, quotaBindingSeq = 0, usageDataEpoch = 0, deferredUsageTimer = 0, heatTipRaf = 0;
-    let liveQuotaSnap = null, quotaPending = null, cachedAggData = null, panelSeat = null, panelEl = null, panelBody = null, heatTipEl = null, shownHeatCell = null, pendingHeatCell = null, pendingHeatGrid = null;
+    let liveQuotaSnap = null, quotaPending = null, cachedAggData = null, panelSeat = null, panelEl = null, panelBody = null, heatTipEl = null, shownHeatCell = null, pendingHeatCell = null, pendingHeatGrid = null, wsPopEl = null, wsPopCleanup = null;
+    const closeWsPop = () => {
+      if (wsPopCleanup) { try { wsPopCleanup(); } catch {} wsPopCleanup = null; }
+      if (wsPopEl) { try { wsPopEl.remove?.(); } catch {} wsPopEl = null; }
+    };
     let bookPick = 0.07, activeTab = 'overview', activeRange = 'all', activeWorkspace = 'all', includeArchived = true, metricMode = 'all', detectedCurrentWorkspace = '', lastPanelRenderKey = '', cachedAggKey = '', lastReduxSig = '', curScope = 'local', focusedModelId = '', modelsFocusCtl = null, escBound = false;
     const onEscKey = (ev) => {
       if (ev?.key === 'Escape' && focusedModelId) {
@@ -474,7 +479,7 @@ ru|Всего|Оплач.|Оплачиваемые токены|Включая �
     const unmountPanelSeat = () => { if (deferredUsageTimer) deferredUsageTimer = (cT(deferredUsageTimer), 0); parkPanelSeat(); panelSeat = panelEl = panelBody = heatTipEl = null; lastPanelRenderKey = ''; };
     const ensurePanelSeat = () => {
       if (getHomeLayout() !== 'studio') { unmountPanelSeat(); return null; }
-      const d = getDoc(), st = d?.head && d.getElementById(STUDIO_STYLE_ID), css = (chartApi?.MODELS_CHART_CSS || '') + (expApi?.EXPAND_CSS || '') + '.ag-cs-quota-apikey-note{padding:8px 10px;border-radius:6px;border:1px solid var(--_kb);background:var(--_k1);color:var(--muted-foreground);font-size:11.5px;line-height:1.45}';
+      const d = getDoc(), st = d?.head && d.getElementById(STUDIO_STYLE_ID), css = (chartApi?.MODELS_CHART_CSS || '') + (expApi?.EXPAND_CSS || '') + (viewsApi?.VIEWS_CSS || '') + '.ag-cs-quota-apikey-note{padding:8px 10px;border-radius:6px;border:1px solid var(--_kb);background:var(--_k1);color:var(--muted-foreground);font-size:11.5px;line-height:1.45}';
       if (d?.head && (!st || st.textContent !== css)) runGuardedMut(() => { if (st) st.textContent = css; else { const s = mk('style', '', css, { 'data-ag-owned': '1' }); s.id = STUDIO_STYLE_ID; ap(d.head, s); } });
       const home = d?.querySelector('.agy-home');
       if (!home) { parkPanelSeat(); return null; }
@@ -561,10 +566,11 @@ ru|Всего|Оплач.|Оплачиваемые токены|Включая �
       }
       const data = cachedAggData, dm = data.model || '—', wsList = Array.isArray(data.workspaces) ? data.workspaces : [];
       if (activeWorkspace !== 'all' && wsList.length && !wsList.some((w) => w.id === activeWorkspace)) { activeWorkspace = 'all'; return renderHomePanel(true); }
-      const isQuotasTab = activeTab === 'quotas', arch = toNum(data.archivedSessions), hasArch = !!(data.hasArchived || arch > 0);
-      const renderKey = [curScope, lang, ui.tabOverview || '', ui.homeScopeAll || '', activeTab, activeRange, activeWorkspace, +includeArchived, metricMode, +hasArch, +modelsExpanded, +isExpanded, +skeleton, needsQuotaUi() ? `${+!!quotaPending}:${quotaEpoch}` : 0, usageRecords.size, data.sessions, arch, data.calls, data.tokens, data.subagentTokens || 0, data.cacheHitRate?.toFixed(3) ?? '-', data.activeDays, dm].join('|');
+      const isQuotasTab = activeTab === 'quotas', arch = toNum(data.archivedSessions), hasArch = !!(data.hasArchived || arch > 0), rl = viewsApi?.getHsExt?.(lang) || ['Projects', 'Quotas', 'Today', 'Cache Hit', 'New Input', 'Output', 'Activity', 'Less', 'More', 'Filter...', 'Show all {n}', 'Less', 'All', '7d avg', 'calls', 'Current', 'share', 'No data', 'Main', 'Swarm'];
+      const renderKey = [curScope, lang, ui.tabOverview || '', ui.homeScopeAll || '', activeTab, activeRange, activeWorkspace, +includeArchived, metricMode, +hasArch, +modelsExpanded, +projectsExpanded, +isExpanded, +skeleton, needsQuotaUi() ? `${+!!quotaPending}:${quotaEpoch}` : 0, usageRecords.size, data.sessions, arch, data.calls, data.tokens, data.todayTokens || 0, data.subagentTokens || 0, data.cacheHitRate?.toFixed(3) ?? '-', data.activeDays, dm].join('|');
       if (!force && renderKey === lastPanelRenderKey && panel.childElementCount > 0) return;
       lastPanelRenderKey = renderKey;
+      closeWsPop();
 
       const d = getDoc(), ae = d?.activeElement;
       let focusSel = '';
@@ -573,8 +579,8 @@ ru|Всего|Оплач.|Оплачиваемые токены|Включая �
       const clrEl = (e) => { const u = G.__agPrismSvgUtil; if (u) u.mount(e); else if (e.replaceChildren) e.replaceChildren(); else for (let c; (c = e.firstChild || e.children?.[0]); ) e.removeChild ? e.removeChild(c) : (e.children.length = 0); };
       runGuardedMut(() => { clrEl(panel);
       const headLeft = dv(HC + 'head-left'), tabs = dv(HC + 'tabs');
-      for (const [id, k, fbT] of [['overview', 'tabOverview', 'Overview'], ['models', 'tabModels', 'Models'], ['quotas', 'tabQuotas', 'Quotas']]) {
-        ap(tabs, bt(HC + 'tab', ui[k] || fbT, () => {
+      for (const [id, lb] of [['overview', ui.tabOverview || 'Overview'], ['models', ui.tabModels || 'Models'], ['projects', rl[0]], ['quotas', rl[1]]]) {
+        ap(tabs, bt(HC + 'tab', lb, () => {
           activeTab = id;
           if (id !== 'models') { focusedModelId = ''; modelsFocusCtl = null; syncEscListener(false); }
           if (id === 'quotas') warmQuotaSnap();
@@ -588,33 +594,6 @@ ru|Всего|Оплач.|Оплачиваемые токены|Включая �
       const scL = 'homeScopeAll,homeScopeActive,homeScopeActiveCount,homeScopeArchivedCount,homeLocalOnlyTag,homeLocalScopeNote,homeScopeHistoryNote'.split(',').map((k, i) => ui[k] || fb[11 + i]);
       const headRight = dv(HC + 'head-right');
       if (!isQuotasTab) {
-        if (wsList.length) {
-          const sel = mk('select', HC + 'ws-select', { 'data-ag-cs-ws-filter': '1', 'aria-label': ui.workspaceFilterAria || 'Workspace filter' });
-          const addOpt = (v, t) => { const o = mk('option', '', t); o.value = v; ap(sel, o); };
-          addOpt('all', ui.workspaceAll || 'All Projects');
-          for (const ws of wsList) addOpt(ws.id, `${detectedCurrentWorkspace && ws.id === detectedCurrentWorkspace ? '● ' : ''}${ws.id} (${fmtTok(ws.tokens)})`);
-          sel.value = activeWorkspace;
-          sel.addEventListener('change', () => { activeWorkspace = sel.value || 'all'; renderHomePanel(); });
-          ap(headRight, sel);
-        }
-        if (!skeleton && (hasArch || !includeArchived)) {
-          const tTip = `${scL[0]} / ${scL[1]}`, sv = isFn(d?.createElementNS) ? ap(mkSv(d, 'svg', ['viewBox', '0 0 24 24', 'aria-hidden', 'true', 'focusable', 'false']), mkSv(d, 'path', ['d', 'M7 10h14l-4-4m0 8H3l4 4'])) : null;
-          const tg = ap(bt('ag-cs-hs-tg', '', () => { includeArchived = !includeArchived; try { getLs()?.setItem(scopePrefKey, includeArchived ? 'all' : 'active'); } catch {} cachedAggKey = ''; renderHomePanel(true); }, { 'data-ag-scope-toggle': includeArchived ? 'all' : 'active', 'aria-pressed': String(!includeArchived), 'aria-label': tTip }), sv, sp('', includeArchived ? scL[0] : scL[1]));
-          tg.title = scL[6] ? `${tTip} · ${scL[6]}` : tTip;
-          ap(headRight, tg);
-        }
-        const mFb = METRIC_FB[normStudioLang(lang)] || METRIC_FB.en;
-        const metrics = dv(HC + 'metrics', { 'data-ag-token-scope': '1', role: 'group' });
-        for (const [mId, mLbl, mTip] of [['all', mFb[0], mFb[3]], ['billable', mFb[1], mFb[4]]]) {
-          ap(metrics, bt(HC + 'metric', mLbl, () => {
-            if (metricMode === mId) return;
-            metricMode = mId;
-            try { getLs()?.setItem(tokenScopePrefKey, metricMode); } catch {}
-            cachedAggKey = '';
-            renderHomePanel(true);
-          }, { ...dAct('data-metric-mode', mId, metricMode === mId), 'aria-pressed': String(metricMode === mId), title: mTip }));
-        }
-        ap(headRight, metrics);
         const ranges = dv(HC + 'ranges');
         for (const r of usageCore.HOME_RANGES) ap(ranges, bt(HC + 'range', usageCore.homeRangeLabel?.(r, lang) || r.labelEn, () => { activeRange = r.id; renderHomePanel(); }, dAct('data-range', r.id, activeRange === r.id)));
         ap(headRight, ranges);
@@ -628,62 +607,68 @@ ru|Всего|Оплач.|Оплачиваемые токены|Включая �
         }));
       }
       ap(panel, ap(dv(HC + 'panel-head'), headLeft, headRight));
+
+      if (!isQuotasTab) {
+        const subBar = dv(HC + 'subbar'), subTools = dv(HC + 'subtools');
+        if (wsList.length && viewsApi?.renderWorkspacePicker) {
+          ap(subBar, viewsApi.renderWorkspacePicker({
+            doc: d, win: getWin(), wsList, activeWorkspace, detectedCurrentWorkspace, ui, rl, fmtTok, markNoTr, clrEl,
+            getPop: () => wsPopEl,
+            setPop: (el, clean) => { wsPopEl = el; wsPopCleanup = clean; },
+            closeWsPop,
+            onSelect: (id) => { activeWorkspace = id || 'all'; renderHomePanel(true); },
+          }));
+        }
+        const mFb = METRIC_FB[normStudioLang(lang)] || METRIC_FB.en;
+        const metrics = dv(HC + 'metrics', { 'data-ag-token-scope': '1', role: 'group' });
+        for (const [mId, mLbl, mTip] of [['all', mFb[0], mFb[3]], ['billable', mFb[1], mFb[4]]]) {
+          ap(metrics, bt(HC + 'metric', mLbl, () => {
+            if (metricMode === mId) return;
+            metricMode = mId;
+            try { getLs()?.setItem(tokenScopePrefKey, metricMode); } catch {}
+            cachedAggKey = '';
+            renderHomePanel(true);
+          }, { ...dAct('data-metric-mode', mId, metricMode === mId), 'aria-pressed': String(metricMode === mId), title: mTip }));
+        }
+        ap(subTools, metrics);
+        if (!skeleton && (hasArch || !includeArchived)) {
+          const tTip = `${scL[0]} / ${scL[1]}`, sv = isFn(d?.createElementNS) ? ap(mkSv(d, 'svg', ['viewBox', '0 0 24 24', 'aria-hidden', 'true', 'focusable', 'false']), mkSv(d, 'path', ['d', 'M7 10h14l-4-4m0 8H3l4 4'])) : null;
+          const tg = ap(bt('ag-cs-hs-tg', '', () => { includeArchived = !includeArchived; try { getLs()?.setItem(scopePrefKey, includeArchived ? 'all' : 'active'); } catch {} cachedAggKey = ''; renderHomePanel(true); }, { 'data-ag-scope-toggle': includeArchived ? 'all' : 'active', 'aria-pressed': String(!includeArchived), 'aria-label': tTip }), sv, sp('', includeArchived ? scL[0] : scL[1]));
+          tg.title = scL[6] ? `${tTip} · ${scL[6]}` : tTip;
+          ap(subTools, tg);
+        }
+        ap(panel, ap(subBar, subTools));
+      }
       if (isQuotasTab) return renderQuotasView(panel, lang, ui);
 
       const makeLocalNote = () => null;
-      const ac = fmtCnt(toNum(data.activeSessions)), ar = fmtCnt(arch), arSplit = arch > 0 ? `${scL[2]} ${ac} · ${scL[3]} ${ar}` : '', sS = arSplit || (!includeArchived ? scL[1] : ''), stC = HC + 'stat', skA = skeleton ? { 'data-skeleton': '' } : null, fmt = usageCore.homeShortDateFormat(lang);
-      if (activeTab === 'overview') {
-        const cacheVal = isFin(data.cacheHitRate) ? usageCore.fmtPct(data.cacheHitRate * 100, 1) : '—';
-        const cacheTitle = isFin(data.cacheHitRate) ? `${ui.cacheRead || 'Cache'}: ${fmtTok(data.cacheReadTokens || 0)} / ${fmtTok(data.totalInput || 0)}${data.peakHour ? ` · ${data.peakHour}` : ''}` : data.peakHour || '—';
-        const subTok = toNum(data.subagentTokens), subSes = toNum(data.subagentSessions), subPct = data.tokens > 0 && subTok > 0 ? Math.round((subTok / data.tokens) * 100) : 0;
-        const uL = 'subagentsUnit,tokenUnit,swarmBadge'.split(',').map((k, i) => ui[k] || fb[i]);
-        const swarmSub = subTok > 0 ? (isFn(ui.swarmSplitSub) ? ui.swarmSplitSub(100 - subPct, subPct) : ui.swarmSplitFmt ? ui.swarmSplitFmt.replace('{0}', 100 - subPct).replace('{1}', subPct) : `Main ${100 - subPct}% · ${uL[2]} ${subPct}%`) : '';
-        const sT = `${data.sessions}${subSes > 0 ? ` + ${subSes} ${uL[0]}` : ''}${arSplit ? ` (${arSplit})` : ''}`;
-        const sTip = arch > 0 && scL[6] ? `${sT} · ${scL[6]}` : sT;
-        const isCn = lang === 'zh-CN', isTw = lang === 'zh-TW';
-        const tokBreakdown = data.cacheReadTokens > 0
-          ? (isCn ? `新入 ${fmtTok(data.uncachedInput || 0)} + 缓存命中 ${fmtTok(data.cacheReadTokens)} + 输出 ${fmtTok(data.outputTokens || 0)}`
-            : isTw ? `新入 ${fmtTok(data.uncachedInput || 0)} + 快取命中 ${fmtTok(data.cacheReadTokens)} + 輸出 ${fmtTok(data.outputTokens || 0)}`
-            : `In ${fmtTok(data.uncachedInput || 0)} + Cache ${fmtTok(data.cacheReadTokens)} + Out ${fmtTok(data.outputTokens || 0)}`)
-          : '';
-        const cacheTag = metricMode !== 'billable' && data.cacheReadTokens > 0
-          ? (isCn ? `含缓存 ${fmtTok(data.cacheReadTokens)}` : isTw ? `含快取 ${fmtTok(data.cacheReadTokens)}` : `incl. ${fmtTok(data.cacheReadTokens)} cache`)
-          : '';
-        const tokSub = cacheTag || swarmSub || scL[4];
-        const tokTip = `${fmtCnt(data.tokens)} ${uL[1]}${tokBreakdown ? ` (${tokBreakdown})` : ''}${swarmSub ? ` · ${swarmSub}` : ''}`;
-        const stats = dv(stC + 's');
-        for (const [k, lb, vt, tt, stx] of [
-          ['sessions', ui.kpiSessions || 'Sessions', fmtCnt(data.sessions), sTip, sS],
-          ['calls', ui.kpiCalls || 'Messages', fmtCnt(data.calls), data.calls],
-          ['tokens', metricMode === 'billable' ? (METRIC_FB[normStudioLang(lang)] || METRIC_FB.en)[2] : (ui.kpiTokens || 'Total tokens'), fmtTok(data.tokens), tokTip, tokSub],
-          ['days', ui.kpiDays || 'Active days', fmtCnt(data.activeDays), data.activeDays],
-          ['cache', ui.kpiCacheHit || 'Cache Hit Rate', cacheVal, cacheTitle, scL[4]],
-          ['model', ui.kpiFavModel || 'Favorite model', dm, dm],
-        ]) {
-          const cell = dv(stC, { 'data-stat': k, ...skA }), val = sp(stC + '-value', skeleton ? '' : vt), sEl = !skeleton && stx ? sp(stC + '-sub', stx) : null;
-          if (!skeleton) { val.title = tt; if (sEl) sEl.title = tt; }
-          ap(stats, ap(cell, sp(stC + '-label', lb), val, sEl));
-        }
-        const heat = dv(HC + 'heat', { ...skA, 'data-local-only': '1' }), heatFrag = isFn(d?.createDocumentFragment) ? d.createDocumentFragment() : heat;
-        for (const c of data.grid.cells) {
-          const lv = c.level, tip = skeleton ? '' : `${fmtD(fmt, c.date)} — ${fmtTok(c.tokens)} ${uL[1]}`;
-          ap(heatFrag, sp(HC + 'heat-cell', skeleton ? { 'data-level': lv } : { 'data-level': lv, 'data-tip': tip, 'aria-label': tip }));
-        }
-        if (heatFrag !== heat) ap(heat, heatFrag);
-        ap(heat, heatTipEl = markNoTr(sp(HC + 'heat-hint', { 'aria-hidden': 'true' })));
-        heat.addEventListener('mouseover', (ev) => { const t = ev.target?.closest?.('.' + HC + 'heat-cell'); if (t) showHeatTip(t, heat); });
-        heat.addEventListener('mouseleave', hideHeatTip);
-        const funEl = data.funBook ? sp(HC + 'fun', data.funBook) : null, noteEl = makeLocalNote();
+      const ac = fmtCnt(toNum(data.activeSessions)), ar = fmtCnt(arch), arSplit = arch > 0 ? `${scL[2]} ${ac} · ${scL[3]} ${ar}` : '', fmt = usageCore.homeShortDateFormat(lang);
+      if (activeTab === 'overview' && viewsApi?.renderHeroOverview) {
+        const mFb = METRIC_FB[normStudioLang(lang)] || METRIC_FB.en;
+        const { hero, stats, heatWrap } = viewsApi.renderHeroOverview({
+          doc: d, data, ui, fb, scL, rl, lang, metricMode, mFb, dm, skeleton, arch, ar, arSplit,
+          fmtTok, fmtCnt, fmtD, fmt, usageCore, markNoTr,
+          onHeatOver: showHeatTip, onHeatLeave: hideHeatTip, setHeatTipEl: (el) => { heatTipEl = el; },
+          onFocusModel: (mId) => { focusedModelId = mId; activeTab = 'models'; renderHomePanel(true); },
+        });
+        const noteEl = makeLocalNote();
         if (isExpanded && expApi) {
           expApi.renderExpandedOverview({
-            panel, doc: d, mainNodes: [stats, heat, funEl, noteEl], lang, ui, fb, liveQuotaSnap, quotaPending, usageCore,
+            panel, doc: d, mainNodes: [hero, stats, heatWrap, noteEl], lang, ui, fb, liveQuotaSnap, quotaPending, usageCore,
             quotaCooldownSec: quotaCooldownSec(),
             onSyncQuota: syncQuotaNow,
             onInspectQuotas: () => { activeTab = 'quotas'; warmQuotaSnap(); renderHomePanel(); },
           });
           return;
         }
-        ap(panel, stats, heat, funEl, noteEl);
+        ap(panel, hero, stats, heatWrap, noteEl);
+      } else if (activeTab === 'projects' && viewsApi?.renderProjectsView) {
+        ap(panel, viewsApi.renderProjectsView({
+          doc: d, wsList, activeWorkspace, detectedCurrentWorkspace, projectsExpanded, ui, rl, fmtTok,
+          onSelectWorkspace: (id) => { activeWorkspace = id; activeTab = 'overview'; renderHomePanel(true); },
+          onResetWorkspace: () => { activeWorkspace = 'all'; renderHomePanel(true); },
+          onToggleExpand: () => { projectsExpanded = !projectsExpanded; renderHomePanel(true); },
+        }));
       } else {
         const emptyMsg = ui.noModelUsage || 'No model usage data yet';
         const emptyModelsText = !includeArchived && arch > 0 ? `${emptyMsg} (${scL[3]} ${ar})` : emptyMsg;
@@ -704,6 +689,7 @@ ru|Всего|Оплач.|Оплачиваемые токены|Включая �
 
     const dispose = () => {
       if (disposed) return;
+      closeWsPop();
       syncEscListener(false);
       modelsFocusCtl = null;
       focusedModelId = '';

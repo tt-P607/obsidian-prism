@@ -322,11 +322,12 @@ test('Home Studio defaults to compact 520px view with 6 KPI cards + full 7-row h
     assert.equal(panel.getAttribute('data-expanded'), null, 'panel shell must default to compact collapsed state');
     assert.equal(toggleBtn.getAttribute('aria-expanded'), 'false');
 
+    const compactHero = h.home.querySelector('.ag-cs-home-hero');
     const compactStats = h.home.querySelectorAll('.ag-cs-home-stat');
     const compactHeatCells = h.home.querySelectorAll('.ag-cs-home-heat-cell');
-    const expectedHeatCells = usageCore.homeHeatGrid(new Map()).cells.length;
-    assert.equal(compactStats.length, 6, 'compact mode must preserve all 6 KPI cards');
-    assert.equal(compactHeatCells.length, expectedHeatCells, 'compact heatmap must preserve full 7-row 26-week weekday grid');
+    assert.ok(compactHero, 'compact mode must render Hero Token card');
+    assert.equal(compactStats.length, 4, 'compact mode must render 4 balanced 2x2 KPI cards under Hero');
+    assert.ok(compactHeatCells.length >= 70 && compactHeatCells.length <= usageCore.homeHeatGrid(new Map()).cells.length, 'compact heatmap must render cropped active 7-row grid');
 
     // Click expand -> 2-column editorial view + persisted in localStorage
     toggleBtn.click();
@@ -335,10 +336,11 @@ test('Home Studio defaults to compact 520px view with 6 KPI cards + full 7-row h
     assert.equal(panel.getAttribute('data-expanded'), '1');
     assert.equal(h.home.querySelector('[data-ag-hs-expand]').getAttribute('aria-expanded'), 'true');
     assert.ok(h.home.querySelector('.ag-cs-hs-split'), 'expanded Overview must render two-column .ag-cs-hs-split');
-    assert.equal(h.home.querySelector('.ag-cs-hs-main').querySelectorAll('.ag-cs-home-stat').length, 6, 'expanded Overview MUST preserve all 6 KPI cards in left column for stable height');
+    assert.ok(h.home.querySelector('.ag-cs-hs-main').querySelector('.ag-cs-home-hero'), 'expanded Overview must preserve Hero card');
+    assert.equal(h.home.querySelector('.ag-cs-hs-main').querySelectorAll('.ag-cs-home-stat').length, 4, 'expanded Overview must preserve 4 KPI cards in left column');
 
     const expandedHeatCells = h.home.querySelectorAll('.ag-cs-home-heat-cell');
-    assert.equal(expandedHeatCells.length, compactHeatCells.length, 'expanded Overview MUST preserve the exact full 7-row weekday heatmap');
+    assert.equal(expandedHeatCells.length, compactHeatCells.length, 'expanded Overview MUST preserve the exact same weekday heatmap');
 
     // Verify camp kinds, dual 5h + weekly tracks, graceful missing-weekly degradation, and expired-window reset
     const pools = h.home.querySelectorAll('.ag-cs-hs-pool');
@@ -381,7 +383,8 @@ test('Home Studio defaults to compact 520px view with 6 KPI cards + full 7-row h
     h.home.querySelector('[data-ag-hs-expand]').click();
     assert.equal(h.ls.getItem(homeExpand.EXPAND_STORAGE_KEY), '0', 'collapse preference must persist as "0"');
     assert.equal(panel.getAttribute('data-expanded'), null);
-    assert.equal(h.home.querySelectorAll('.ag-cs-home-stat').length, 6, 'collapsing restores 6-KPI compact view cleanly');
+    assert.ok(h.home.querySelector('.ag-cs-home-hero'), 'collapsing restores Hero Token card cleanly');
+    assert.equal(h.home.querySelectorAll('.ag-cs-home-stat').length, 4, 'collapsing restores 4-KPI compact view cleanly');
   } finally {
     h.restore();
   }
@@ -698,7 +701,7 @@ test('Ch12 homeStudio tracks language in cfgSig & expression hash, hot-reloads n
   for (const loc of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
     const expr = cdp.buildHomeStudioChannelExpression({ ...cdp.DEFAULT_CONFIG, homeLayout: 'studio', language: loc }, { noDiskCache: true });
     const bytes = Buffer.byteLength(expr, 'utf8');
-    assert.ok(bytes > 0 && bytes <= 86_016, `homeStudio (${loc}) must be <= 86,016 B, got ${bytes} B`);
+    assert.ok(bytes > 0 && bytes <= 98_304, `homeStudio (${loc}) must be <= 98,304 B, got ${bytes} B`);
     const hm = /^\/\*#h:([A-Za-z0-9._-]+)\*\//.exec(expr);
     assert.ok(hm && hm[1], `homeStudio (${loc}) must carry /*#h:...*/ header`);
     hashes.set(loc, hm[1]);
@@ -719,7 +722,7 @@ test('Ch12 homeStudio tracks language in cfgSig & expression hash, hot-reloads n
     });
     const autoExpr = autoBuilders.buildHomeStudioChannelExpression({ homeLayout: 'studio', language: 'auto' });
     const autoBytes = Buffer.byteLength(autoExpr, 'utf8');
-    assert.ok(autoBytes <= 86_016, `auto (${sysLoc}) must be <= 86,016 B, got ${autoBytes} B`);
+    assert.ok(autoBytes <= 98_304, `auto (${sysLoc}) must be <= 98,304 B, got ${autoBytes} B`);
     if (sysLoc === 'ja-JP') {
       const sbAuto = {
         document: { documentElement: { removeAttribute() {} }, getElementById: () => null, querySelectorAll: () => [] },

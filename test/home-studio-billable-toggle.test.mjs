@@ -339,10 +339,10 @@ test('Home Studio renders monochrome All | Billable toggle across 11 locales, pe
     assert.equal(env.doc.activeElement, billBtn2, 'Focus must be preserved on clicked metric button across re-render');
     assert.equal(env.home.querySelector('[data-stat="tokens"] .ag-cs-home-stat-label').textContent, 'Billable tokens');
     assert.equal(env.home.querySelector('[data-stat="tokens"] .ag-cs-home-stat-value').textContent, '4k');
-    assert.equal(env.home.querySelector('.ag-cs-home-fun'), null, '4k billable tokens (< 7607 min book) hides funBook');
-    // Verify all-mode funBook when >= 7607 tokens, then return to billable mode for Models tab checks
+    assert.equal(env.home.querySelector('.ag-cs-home-fun'), null, 'Redesigned overview omits verbose book-comparison copy');
+    // Verify all-mode segmented breakdown renders cache + input + output segments, then return to billable mode for Models tab checks
     env.home.querySelector('[data-metric-mode="all"]').click();
-    assert.match(env.home.querySelector('.ag-cs-home-fun')?.textContent || '', /used ~1× the tokens in/i);
+    assert.ok(env.home.querySelector('.ag-cs-hero-segbar'), 'All mode renders visual token breakdown bar');
     env.home.querySelector('[data-metric-mode="billable"]').click();
 
     // 3) Models tab updates daily bar tooltip + model split input (3k in = input 2k + cacheWrite 1k, excluding 25k cacheRead)
@@ -412,7 +412,7 @@ test('Home Studio renders monochrome All | Billable toggle across 11 locales, pe
     assert.equal('homeTokenScope' in cdp.CONFIG_SCHEMA, false, 'Billable toggle must occupy 0 B in Ch1 CONFIG_SCHEMA');
     const ch12Expr = cdp.buildHomeStudioChannelExpression({ homeLayout: 'studio', language: 'zh-CN' }, { noDiskCache: true });
     const ch12Bytes = Buffer.byteLength(ch12Expr, 'utf8');
-    assert.ok(ch12Bytes <= 86016, `Ch12 homeStudio must stay <= 86016 B, got ${ch12Bytes}`);
+    assert.ok(ch12Bytes <= 98304, `Ch12 homeStudio must stay <= 98304 B, got ${ch12Bytes}`);
 
     // 8) Blocker #2 regression: compiled Ch12 bundle preserves L8_T[9] billable funBook string
     const ch12Dom = createStudioDom();

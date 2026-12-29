@@ -545,43 +545,36 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
   function readCompiledHomeStudioAssets(opts = null, keepLangs = ['en']) {
     const locTag = `l-${keepLangs.join(',')}`;
     const studioPath = path.join(rootDir, 'home-studio-panel.js');
-    const storagePath = path.join(rootDir, 'src', 'runtime', 'home-studio-storage.js');
-    const expandPath = path.join(rootDir, 'src', 'runtime', 'home-studio-expand.js');
-    const modelsChartPath = path.join(rootDir, 'src', 'runtime', 'home-studio-models-chart.js');
+    if (!fs.existsSync(studioPath)) return { sig: '', minRuntime: '', codeHash: '' };
     const usagePath = path.join(rootDir, 'usage-core.js');
-    if (!fs.existsSync(studioPath)) {
-      return { sig: '', minRuntime: '', codeHash: '' };
-    }
     const hasUsage = fs.existsSync(usagePath);
-    const hasStorage = fs.existsSync(storagePath);
-    const hasExpand = fs.existsSync(expandPath);
-    const hasModelsChart = fs.existsSync(modelsChartPath);
+    const runtimeRels = [
+      ['src/runtime/home-studio-storage.js', false],
+      ['src/runtime/home-studio-expand.js', true],
+      ['src/runtime/home-studio-models-chart.js', true],
+      ['src/runtime/home-studio-views.js', true],
+    ];
     const sigParts = [];
     const fileEntries = [];
     if (hasUsage) {
       sigParts.push(getFileSig(usagePath));
       fileEntries.push({ rel: 'usage-core.js', fullPath: usagePath });
     }
-    if (hasStorage) {
-      sigParts.push(getFileSig(storagePath));
-      fileEntries.push({ rel: 'src/runtime/home-studio-storage.js', fullPath: storagePath });
-    }
-    if (hasExpand) {
-      sigParts.push(getFileSig(expandPath));
-      fileEntries.push({ rel: 'src/runtime/home-studio-expand.js', fullPath: expandPath });
-    }
-    if (hasModelsChart) {
-      sigParts.push(getFileSig(modelsChartPath));
-      fileEntries.push({ rel: 'src/runtime/home-studio-models-chart.js', fullPath: modelsChartPath });
+    const activeRuntimes = [];
+    for (const [rel, minCss] of runtimeRels) {
+      const fp = path.join(rootDir, rel);
+      if (fs.existsSync(fp)) {
+        sigParts.push(getFileSig(fp));
+        fileEntries.push({ rel, fullPath: fp });
+        activeRuntimes.push([fp, minCss]);
+      }
     }
     sigParts.push(getFileSig(studioPath));
     fileEntries.push({ rel: 'home-studio-panel.js', fullPath: studioPath });
     const sig = `${locTag}|${sigParts.join('|')}`;
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('homeStudio');
-    if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
-      return curMem;
-    }
+    if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) return curMem;
     return bundleCache.resolveChannelAssetsWithDiskCache({
       channelName: 'homeStudio',
       sig,
@@ -609,9 +602,10 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
             )
           );
         }
-        if (hasStorage) parts.push(stripNodeCjs(fs.readFileSync(storagePath, 'utf8')));
-        if (hasExpand) parts.push(stripNodeCjs(minifyEmbeddedCssTemplate(fs.readFileSync(expandPath, 'utf8'))));
-        if (hasModelsChart) parts.push(stripNodeCjs(minifyEmbeddedCssTemplate(fs.readFileSync(modelsChartPath, 'utf8'))));
+        for (const [fp, minCss] of activeRuntimes) {
+          const raw = fs.readFileSync(fp, 'utf8');
+          parts.push(stripNodeCjs(minCss ? minifyEmbeddedCssTemplate(raw) : raw));
+        }
         let studioSrc = stripNodeCjs(minifyEmbeddedCssTemplate(fs.readFileSync(studioPath, 'utf8')))
           .replace(
             "const loadRuntimeMod = (key, relPath) => G[key] || (typeof require === 'function' ? (() => { try { return require(relPath); } catch { return null; } })() : null);",

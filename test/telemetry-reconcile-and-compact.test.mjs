@@ -242,12 +242,19 @@ test('usage-core exposes uncachedInput/outputTokens and Home Studio shows cache-
   assert.equal(usageCore.formatCompactTokens(19596585070, 'zh-TW'), '196億');
   assert.equal(usageCore.formatCompactTokens(19596585070, 'en'), '19.6B');
   assert.equal(usageCore.formatCompactTokens(19596585070), '19.6B');
+  assert.equal(agg.todayTokens, 50000);
+  assert.equal(agg.todayCalls, 2);
+  assert.ok(usageCore.HOME_RANGES.some((r) => r.id === '1d' && r.labels['zh-CN'] === '今日'));
+  const dayAgg = usageCore.aggregateUsageRollup([rec], '1d', 0, 'zh-CN', now, { metricMode: 'all' });
+  assert.equal(dayAgg.tokens, 50000);
 
-  // Verify panel source includes zh-CN / zh-TW / en cache breakdown branches without leaking CJK into en
+  // Verify panel & views module render custom glass project picker, hero breakdown bar, and Projects tab with 0 native <select>
   const panelSrc = fs.readFileSync(path.join(ROOT, 'home-studio-panel.js'), 'utf8');
-  assert.match(panelSrc, /含缓存 \$\{fmtTok\(data\.cacheReadTokens\)\}/);
-  assert.match(panelSrc, /含快取 \$\{fmtTok\(data\.cacheReadTokens\)\}/);
-  assert.match(panelSrc, /incl\. \$\{fmtTok\(data\.cacheReadTokens\)\} cache/);
+  const viewsSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'home-studio-views.js'), 'utf8');
+  assert.equal(panelSrc.includes("mk('select', HC + 'ws-select'"), false, 'must replace native <select> with custom glass picker');
+  assert.match(viewsSrc, /ag-cs-ws-pop/);
+  assert.match(viewsSrc, /ag-cs-hero-segbar/);
+  assert.match(viewsSrc, /renderProjectsView/);
   assert.equal(typeof homeStudioPanel.createHomeStudioPanelController, 'function');
 });
 

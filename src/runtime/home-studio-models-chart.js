@@ -381,34 +381,14 @@
 
     ap(wrap, focusBar);
 
-    const rowCap = usageCore.HOME_MODEL_ROWS;
-    const shown = modelsExpanded ? models : models.slice(0, rowCap);
-    const mC = HC + 'model';
-    const listEl = dv(mC + 's');
+    const rowCap = usageCore.HOME_MODEL_ROWS, shown = modelsExpanded ? models : models.slice(0, rowCap), mC = HC + 'model', listEl = dv(mC + 's');
     for (const m of shown) {
       const row = dv(mC, { 'data-model-id': m.id });
       const inp = data.metricMode === 'billable' ? (m.input || 0) + (m.cacheWrite || 0) : (m.input || 0) + (m.cacheRead || 0) + (m.cacheWrite || 0);
-      const isCnM = lang === 'zh-CN', isTwM = lang === 'zh-TW';
-      const brk = (m.cacheRead || 0) > 0
-        ? (isCnM ? ` · 总计 ${fmtTok(m.tokens)} (新入 ${fmtTok(m.input || 0)} + 缓存 ${fmtTok(m.cacheRead || 0)} + 输出 ${fmtTok(m.output || 0)})`
-          : isTwM ? ` · 總計 ${fmtTok(m.tokens)} (新入 ${fmtTok(m.input || 0)} + 快取 ${fmtTok(m.cacheRead || 0)} + 輸出 ${fmtTok(m.output || 0)})`
-          : ` · ${fmtTok(m.tokens)} (In ${fmtTok(m.input || 0)} + Cache ${fmtTok(m.cacheRead || 0)} + Out ${fmtTok(m.output || 0)})`)
-        : '';
+      const brk = (m.cacheRead || 0) > 0 ? (lang === 'zh-CN' ? ` · 总计 ${fmtTok(m.tokens)} (新入 ${fmtTok(m.input || 0)} + 缓存 ${fmtTok(m.cacheRead || 0)} + 输出 ${fmtTok(m.output || 0)})` : lang === 'zh-TW' ? ` · 總計 ${fmtTok(m.tokens)} (新入 ${fmtTok(m.input || 0)} + 快取 ${fmtTok(m.cacheRead || 0)} + 輸出 ${fmtTok(m.output || 0)})` : ` · ${fmtTok(m.tokens)} (In ${fmtTok(m.input || 0)} + Cache ${fmtTok(m.cacheRead || 0)} + Out ${fmtTok(m.output || 0)})`) : '';
       row.title = `${m.id}${brk} · ${m.sessions} ${ui.sessionsUnit || 'sessions'}${m.tokens > 0 && m.subagentTokens > 0 ? ` · ${ui.swarmBadge || fb[2]} ${Math.round((m.subagentTokens / m.tokens) * 100)}%` : ''}`;
-      ap(
-        listEl,
-        ap(
-          row,
-          applyModelSwatchColor(sp(mC + '-swatch'), mcOf(m.id), lightNow),
-          sp(mC + '-name', m.id),
-          sp(mC + '-split', `${fmtTok(inp)} ${ui.tokensInShort || fb[3]} · ${fmtTok(m.output || 0)} ${ui.tokensOutShort || fb[4]}${isFin(m.cacheHitRate) ? ` · ${Math.round(m.cacheHitRate * 100)}% ${ui.cacheShort || 'Cache'}` : ''}`),
-          sp(mC + '-share', totalAll > 0 ? (Math.round((m.tokens / totalAll) * 1000) / 10).toFixed(1) + '%' : '—')
-        )
-      );
-      row.addEventListener('click', (ev) => {
-        ev?.stopPropagation?.();
-        setFocus(m.id);
-      });
+      ap(listEl, ap(row, applyModelSwatchColor(sp(mC + '-swatch'), mcOf(m.id), lightNow), sp(mC + '-name', m.id), sp(mC + '-split', `${fmtTok(inp)} ${ui.tokensInShort || fb[3]} · ${fmtTok(m.output || 0)} ${ui.tokensOutShort || fb[4]}${isFin(m.cacheHitRate) ? ` · ${Math.round(m.cacheHitRate * 100)}% ${ui.cacheShort || 'Cache'}` : ''}`), sp(mC + '-share', totalAll > 0 ? (Math.round((m.tokens / totalAll) * 1000) / 10).toFixed(1) + '%' : '—')));
+      row.addEventListener('click', (ev) => { ev?.stopPropagation?.(); setFocus(m.id); });
       interactiveTargets.push(row);
     }
 

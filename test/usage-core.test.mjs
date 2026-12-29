@@ -4343,8 +4343,8 @@ test('Home Studio labels retained session usage as history across all 9 locales 
       assert.equal(saved[archMain.cascadeId]?.archived, true, `Deleted conversation must be stamped archived: true (${lang})`);
 
       ctl.renderHomePanel(true);
-      const tg1 = dom.doc.querySelector('.ag-cs-home-head-right [data-ag-scope-toggle]');
-      assert.ok(tg1, `Scope toggle must render inside .ag-cs-home-head-right (${lang})`);
+      const tg1 = dom.doc.querySelector('.ag-cs-home-subbar [data-ag-scope-toggle]');
+      assert.ok(tg1, `Scope toggle must render inside .ag-cs-home-subbar (${lang})`);
       assert.equal(tg1.getAttribute('aria-pressed'), 'false');
       assert.equal(tg1.textContent, exp.all, `Cumulative toggle label mismatch for ${lang}`);
       assert.equal(tg1.title, `${exp.all} / ${exp.active} · ${exp.hint}`, `Toggle tooltip must include localized history explanation (${lang})`);
@@ -4363,8 +4363,8 @@ test('Home Studio labels retained session usage as history across all 9 locales 
       const sub1 = dom.doc.querySelector('[data-stat="sessions"] .ag-cs-home-stat-sub');
       assert.equal(val1?.textContent, '2');
       assert.equal(sub1?.tagName, 'SPAN', 'Sessions KPI subtitle must be a static <span>');
-      assert.equal(sub1?.textContent, `${exp.kA} 1 · ${exp.kH} 1`, `Sessions breakdown subtitle mismatch for ${lang}`);
-      assert.ok(sub1.title.includes(sub1.textContent) && sub1.title.includes(exp.hint), `Sessions subtitle tooltip must include history label and explanation (${lang})`);
+      assert.ok(sub1?.textContent.includes(`${exp.kH} 1`), `Sessions breakdown subtitle must include history count (${lang})`);
+      assert.ok(sub1.title.includes(`${exp.kA} 1 · ${exp.kH} 1`) && sub1.title.includes(exp.hint), `Sessions subtitle tooltip must include history label and explanation (${lang})`);
       assert.equal(val1.title, sub1.title, `Sessions KPI value tooltip must match subtitle tooltip (${lang})`);
       if (NON_CJK.has(lang)) {
         assert.equal(HAN_RE.test(tg1.textContent), false, `Toggle text must have zero Han chars in ${lang}`);
@@ -4376,7 +4376,7 @@ test('Home Studio labels retained session usage as history across all 9 locales 
 
       tg1.focus();
       tg1.click();
-      const tg2 = dom.doc.querySelector('.ag-cs-home-head-right [data-ag-scope-toggle]');
+      const tg2 = dom.doc.querySelector('.ag-cs-home-subbar [data-ag-scope-toggle]');
       assert.equal(tg2?.getAttribute('aria-pressed'), 'true');
       assert.equal(tg2?.textContent, exp.active, `Active-only toggle label mismatch for ${lang}`);
       assert.equal(dom.doc.querySelector('[data-stat="sessions"] .ag-cs-home-stat-value')?.textContent, '1');
@@ -4386,13 +4386,13 @@ test('Home Studio labels retained session usage as history across all 9 locales 
 
       const modelsTab = dom.doc.querySelector('[data-tab="models"]');
       modelsTab.click();
-      const tgModels = dom.doc.querySelector('.ag-cs-home-head-right [data-ag-scope-toggle]');
+      const tgModels = dom.doc.querySelector('.ag-cs-home-subbar [data-ag-scope-toggle]');
       assert.ok(tgModels, `Scope toggle must stay visible on Models tab (${lang})`);
       assert.equal(tgModels.getAttribute('aria-pressed'), 'true');
 
       const quotasTab = dom.doc.querySelector('[data-tab="quotas"]');
       quotasTab.click();
-      assert.equal(dom.doc.querySelector('.ag-cs-home-head-right [data-ag-scope-toggle]'), null, 'Quotas tab must not render session scope toggle');
+      assert.equal(dom.doc.querySelector('.ag-cs-home-subbar [data-ag-scope-toggle]'), null, 'Quotas tab must not render session scope toggle');
     }
 
     // 3) Static source redlines & preserved exports
