@@ -430,11 +430,11 @@
     const qa = [];
     const items = [];
     const isFlatKind = ctx.kind === 'diff-chip' || ctx.kind === 'file-chip' || ctx.kind === 'link' || ctx.kind === 'aux-link';
-    const compactLbl = lang === 'zh-CN' ? '/compact 压缩上下文'
-      : lang === 'zh-TW' ? '/compact 壓縮上下文'
-      : lang === 'ja' ? '/compact コンテキスト圧縮'
-      : lang === 'ko' ? '/compact 컨텍스트 압축'
-      : '/compact Compress context';
+    const compactLbl = lang === 'zh-CN' ? '压缩上下文'
+      : lang === 'zh-TW' ? '壓縮上下文'
+      : lang === 'ja' ? 'コンテキスト圧縮'
+      : lang === 'ko' ? '컨텍스트 압축'
+      : 'Compress context';
 
     if (ctx.zone === 'conversation') {
       if (ctx.kind !== 'image' && !isFlatKind) {

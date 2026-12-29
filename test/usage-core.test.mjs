@@ -2591,7 +2591,7 @@ test('v1.0.7-beta.2 regression: Home Studio handles Protobuf BigInt timestamps i
     await assert.doesNotReject(() => ctl.refreshUsageRollup(true));
     assert.equal(dom.doc.querySelectorAll('[data-skeleton]').length, 0, 'BigInt timestamps must not leave overview stuck in skeleton state');
     const tokVal = dom.doc.querySelector('[data-stat="tokens"] .ag-cs-home-stat-value');
-    assert.equal(tokVal?.textContent, '25k', 'Overview must render aggregated token count after BigInt summary resolution');
+    assert.equal(tokVal?.textContent, '2.5万', 'Overview must render aggregated token count after BigInt summary resolution');
     ctl.flushUsageCacheNow();
     assert.ok(JSON.parse(storeMem.get('test:bigint:v1') || '{}')[cid], 'Flushed cache must contain record');
 
@@ -4595,12 +4595,8 @@ test('PR #49: Home Studio clarifies local-sessions-only scope across all 8 langu
       const tokVal = dom.doc.querySelector('[data-stat="tokens"] .ag-cs-home-stat-value');
       assert.ok(tokSub && tokVal, `Tokens stat subtext and value must render (${lang})`);
       assert.equal(tokVal.title.includes(expNote), false, `Tokens tooltip must omit verbose local/cloud disclaimer (${lang})`);
-      if (withSubagent) {
-        const expSubPct = withArchived ? 47 : 50;
-        assert.equal(tokSub.textContent, ui.swarmSplitSub(100 - expSubPct, expSubPct), 'Tokens subtext must preserve swarm split when subagent tokens exist');
-      } else {
-        assert.equal(tokSub.textContent, expTag, `Tokens subtext must show local-only tag (${lang})`);
-      }
+      const expCacheRe = lang === 'zh-CN' ? /^含缓存 / : lang === 'zh-TW' ? /^含快取 / : /^incl\. .* cache$/;
+      assert.match(tokSub.textContent, expCacheRe, `Tokens subtext must show cache-inclusive tag (${lang})`);
 
       const cacheSub = dom.doc.querySelector('[data-stat="cache"] .ag-cs-home-stat-sub');
       const cacheVal = dom.doc.querySelector('[data-stat="cache"] .ag-cs-home-stat-value');

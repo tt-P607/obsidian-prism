@@ -390,7 +390,7 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
       return{metricMode,sessions:sets[0].size+cc[0],activeSessions:sets[1].size+cc[1],archivedSessions:sets[2].size+cc[2],hasArchived:hasA,subagentSessions:sets[3].size+cc[3],calls:totC,tokens:totT,mainTokens:mT,subagentTokens:subT,totalInput:totIn,uncachedInput:totUnc,outputTokens:totOut,cacheReadTokens:totCR,cacheHitRate:totIn>0?totCR/totIn:null,activeDays:actD.size,peakHour:hS>0?fmtHH(bH,zh):null,model:models[0]?.id||null,grid:hGrid(dTot,nowD),funBook,models,modelDays:Object.keys(dMod).sort().map(dk=>({date:dk,models:dMod[dk]})),workspaces};
     },
     homeRangeLabel: (r, l) => ((r = isS(r) ? HOME_RANGES.find((x) => x.id === r) || HOME_RANGES[0] : r) ? (r.labels && (r.labels[resolveLang(l)] ?? r.labels.en)) || r.labelEn || '' : ''),
-    formatCompactTokens: (c) => { const v = toNum(c); for (const [b, u] of [[1e9, 'B'], [1e6, 'M'], [1e3, 'k']]) { const s = rd((v / b) * 10) / 10; if (s >= 1) return s + u; } return S(rd(v)); },
+    formatCompactTokens: (c, l) => { const v = toNum(c), lg = l ? resolveLang(l) : '', u0 = lg === 'zh-CN' ? [[1e8, '亿'], [1e4, '万']] : lg === 'zh-TW' ? [[1e8, '億'], [1e4, '萬']] : [[1e9, 'B'], [1e6, 'M'], [1e3, 'k']]; for (const [b, u] of u0) { const s = rd((v / b) * 10) / 10; if (s >= 1) return s + u; } return S(rd(v)); },
     homeShortDateFormat: (l) => new Intl.DateTimeFormat(pick8('zh-CN,zh-TW,en-US,ja-JP,ko-KR,es-ES,fr-FR,de-DE,tr-TR,vi-VN,pt-BR,ru-RU'.split(','), l), { month: 'short', day: 'numeric' }),
     homeShortDate: (f, d) => { const p = S(d || '').split('-'); return p.length === 3 ? f.format(new Date(+p[0], +p[1] - 1, +p[2])) : S(d || ''); },
     quotaGroupLabel: (g, l) => Q_KIND_LBL[quotaGroupKind(g)] || S(g?.name || g?.id || '').trim() || t8(3, l),

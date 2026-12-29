@@ -236,6 +236,12 @@ test('usage-core exposes uncachedInput/outputTokens and Home Studio shows cache-
   assert.equal(agg.uncachedInput, 3000);
   assert.equal(agg.cacheReadTokens, 45000);
   assert.equal(agg.outputTokens, 2000);
+  assert.equal(usageCore.formatCompactTokens(19596585070, 'zh-CN'), '196亿');
+  assert.equal(usageCore.formatCompactTokens(17877324743, 'zh-CN'), '178.8亿');
+  assert.equal(usageCore.formatCompactTokens(45200, 'zh-CN'), '4.5万');
+  assert.equal(usageCore.formatCompactTokens(19596585070, 'zh-TW'), '196億');
+  assert.equal(usageCore.formatCompactTokens(19596585070, 'en'), '19.6B');
+  assert.equal(usageCore.formatCompactTokens(19596585070), '19.6B');
 
   // Verify panel source includes zh-CN / zh-TW / en cache breakdown branches without leaking CJK into en
   const panelSrc = fs.readFileSync(path.join(ROOT, 'home-studio-panel.js'), 'utf8');
@@ -291,7 +297,7 @@ test('composer right-click menu restores direct /compact shortcut and inserts /c
   );
   const zhCompact = zhSpec.items.find((it) => it.id === 'cmdCompact');
   assert.ok(zhCompact, 'zh-CN composer menu must include cmdCompact');
-  assert.equal(zhCompact.label, '/compact 压缩上下文');
+  assert.equal(zhCompact.label, '压缩上下文');
   assert.equal(inferIcon(zhCompact.id, zhCompact.icon, ICONS), 'slash');
   assert.equal(await zhCompact.run(), true);
   assert.equal(zhPicked, 1, 'cmdCompact must select native /compact typeahead option');
@@ -304,7 +310,7 @@ test('composer right-click menu restores direct /compact shortcut and inserts /c
   );
   const enCompact = enSpec.items.find((it) => it.id === 'cmdCompact');
   assert.ok(enCompact, 'en composer menu must include cmdCompact');
-  assert.equal(enCompact.label, '/compact Compress context');
+  assert.equal(enCompact.label, 'Compress context');
   assert.equal(/[\u3400-\u9FFF\uF900-\uFAFF]/.test(enCompact.label), false, 'en cmdCompact label must have 0 CJK');
   assert.equal(await enCompact.run(), true);
   assert.equal(edEn.value, '/compact');
@@ -328,7 +334,7 @@ test('composer right-click menu restores direct /compact shortcut and inserts /c
     { doc: convDoc, cfg: { language: 'zh-CN' }, slashPollMs: 1, slashMaxTries: 3 }
   );
   assert.equal(convSpec.items[0]?.id, 'cmdCompact');
-  assert.equal(convSpec.items[0]?.label, '/compact 压缩上下文');
+  assert.equal(convSpec.items[0]?.label, '压缩上下文');
   assert.equal(await convSpec.items[0].run(), true);
   assert.equal(convPicked, 1);
   assert.equal(edConv.value, '[pill:compact] ');

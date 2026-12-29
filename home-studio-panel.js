@@ -52,8 +52,8 @@ pt-BR|subagentes|tokens||entr.|saída|Cota Baixa|Acabando|Saudável|O que vem a 
 ru|субагентов|токенов||вх.|исх.|Мало квоты|На исходе|В норме|Что дальше|||Все|Текущие|Активные|История|Только локально|Учитываются только локально сохранённые сессии (без облака)|Включает удалённые и архивные сессии для непрерывности общей статистики|Используется локальный Gemini API Key — облачные квоты моделей недоступны`.split('\n').map((s) => { const [lang, ...a] = s.split('|'); a[2] ||= 'Swarm'; a[9] ||= ', '; a[10] ||= '?'; return [lang, a]; })
   );
   const METRIC_FB = Object.fromEntries(
-    `zh-CN|总计|计费|不含缓存 Token|统计完整真实消耗（新输入 + 缓存命中 + 输出；缓存读取同样计入额度）|仅统计未命中缓存的新输入与输出（不含缓存读取）
-zh-TW|總計|計費|不含快取 Token|統計完整真實消耗（新輸入 + 快取命中 + 輸出；快取讀取同樣計入額度）|僅統計未命中快取的新輸入與輸出（不含快取讀取）
+    `zh-CN|含缓存|不含缓存|不含缓存 Token|统计完整真实消耗（新输入 + 缓存命中 + 输出；缓存读取同样计入额度）|仅统计未命中缓存的新输入与输出（不含缓存读取）
+zh-TW|含快取|不含快取|不含快取 Token|統計完整真實消耗（新輸入 + 快取命中 + 輸出；快取讀取同樣計入額度）|僅統計未命中快取的新輸入與輸出（不含快取讀取）
 en|Total|Billable|Billable tokens|Includes all tokens (input + cache read + output; cache reads also consume quota)|Excludes cache reads (new input + output only)
 ja|合計|課金|課金トークン|キャッシュ読込を含む総トークン|無料のキャッシュ読込を除外
 ko|합계|과금|과금 토큰|캐시 읽기 포함 전체 토큰|무료 캐시 읽기 제외
@@ -505,7 +505,7 @@ ru|Всего|Оплач.|Оплачиваемые токены|Включая �
 
     const quotaCooldownSec = () => Math.max(0, Math.ceil((lastQuotaCooldownUntil - Date.now()) / 1000));
     const renderQuotasView = (panel, lang, ui) => {
-      const fmtTok = usageCore.formatCompactTokens, qWin = usageCore.quotaWindows, wrap = dv(QC + 'wrap', isDegradedQuota(liveQuotaSnap) ? { 'data-quota-stale': '1' } : null);
+      const fmtTok = (n) => usageCore.formatCompactTokens(n, lang), qWin = usageCore.quotaWindows, wrap = dv(QC + 'wrap', isDegradedQuota(liveQuotaSnap) ? { 'data-quota-stale': '1' } : null);
       const es = expApi?.getExpandStrings?.(lang), qFb = studioFb(lang), cdSec = quotaCooldownSec(), baseLbl = ui.refreshBtnTitle || 'Refresh', btnLbl = cdSec > 0 ? `${baseLbl} (${cdSec}s)` : baseLbl;
       const refreshBtn = bt(QC + 'refresh', quotaPending ? ui.thinkingEllipsis || 'Loading…' : btnLbl, syncQuotaNow, cdSec > 0 ? { 'data-quota-cooldown': String(cdSec), title: btnLbl } : { title: baseLbl });
       refreshBtn.disabled = !!quotaPending;
@@ -549,7 +549,7 @@ ru|Всего|Оплач.|Оплачиваемые токены|Включая �
       if (isDestroyed() || !usageCore) return;
       const panel = ensurePanelSeat();
       if (!panel) return;
-      const fmtTok = usageCore.formatCompactTokens, fmtCnt = usageCore.formatHomeCount, fmtD = usageCore.homeShortDate;
+      const fmtTok = (n) => usageCore.formatCompactTokens(n, lang), fmtCnt = usageCore.formatHomeCount, fmtD = usageCore.homeShortDate;
       const lang = normStudioLang(getLang()), rawUi = uiText(lang), hm = getWin()?.__agPrismHomeI18n || G.__agPrismHomeI18n, hs = hm && (hm[lang] || (!lang.startsWith('zh') && hm.en));
       const ui = hs ? { ...hs } : {};
       if (rawUi) for (const k in rawUi) if (rawUi[k] !== undefined && rawUi[k] !== '') ui[k] = rawUi[k];
@@ -649,7 +649,7 @@ ru|Всего|Оплач.|Оплачиваемые токены|Включая �
         const cacheTag = metricMode !== 'billable' && data.cacheReadTokens > 0
           ? (isCn ? `含缓存 ${fmtTok(data.cacheReadTokens)}` : isTw ? `含快取 ${fmtTok(data.cacheReadTokens)}` : `incl. ${fmtTok(data.cacheReadTokens)} cache`)
           : '';
-        const tokSub = cacheTag && swarmSub ? `${cacheTag} · ${swarmSub}` : cacheTag || swarmSub || scL[4];
+        const tokSub = cacheTag || swarmSub || scL[4];
         const tokTip = `${fmtCnt(data.tokens)} ${uL[1]}${tokBreakdown ? ` (${tokBreakdown})` : ''}${swarmSub ? ` · ${swarmSub}` : ''}`;
         const stats = dv(stC + 's');
         for (const [k, lb, vt, tt, stx] of [

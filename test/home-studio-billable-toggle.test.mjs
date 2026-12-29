@@ -376,8 +376,8 @@ test('Home Studio renders monochrome All | Billable toggle across 11 locales, pe
       const bTxt = env.home.querySelector('[data-metric-mode="billable"]').textContent;
       const kLbl = env.home.querySelector('[data-stat="tokens"] .ag-cs-home-stat-label').textContent;
       assert.ok(aTxt && bTxt && kLbl, `Missing labels for ${loc}`);
-      if (loc === 'zh-CN') { assert.equal(aTxt, '总计'); assert.equal(bTxt, '计费'); }
-      if (loc === 'zh-TW') { assert.equal(aTxt, '總計'); assert.equal(bTxt, '計費'); }
+      if (loc === 'zh-CN') { assert.equal(aTxt, '含缓存'); assert.equal(bTxt, '不含缓存'); }
+      if (loc === 'zh-TW') { assert.equal(aTxt, '含快取'); assert.equal(bTxt, '不含快取'); }
       if (nonCjk.has(loc)) {
         assert.equal(hanRe.test(aTxt), false, `${loc} all label leaked CJK: ${aTxt}`);
         assert.equal(hanRe.test(bTxt), false, `${loc} billable label leaked CJK: ${bTxt}`);
