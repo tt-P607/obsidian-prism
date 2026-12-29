@@ -336,6 +336,33 @@
     return doc?.querySelector?.('[data-testid="agent-input-box"] [contenteditable], [data-testid="agent-input-box"] textarea, .surface-composer-card [contenteditable]') || null;
   }
 
+  async function insertNativeSlashCommand(editor, cmd, env = {}, savedRange = null) {
+    const doc = getDoc(editor, env), win = getWin(doc, env), dd = getDraftDom(win, env);
+    let ed = editor;
+    if (!ed) ed = (await dd?.findActiveComposerEditor?.(doc, win))?.editor || findEditorForQuote(doc);
+    const bare = String(cmd || '').trim().replace(/^\/+/, '').toLowerCase();
+    if (!ed || !bare) return false;
+    const isFld = 'value' in ed && (ed.tagName === 'TEXTAREA' || ed.tagName === 'INPUT');
+    const cur = String(isFld ? (ed.value || '') : (ed.__lexicalTextContent || ed.textContent || '')).replace(/[\u200B-\u200D\u2060\uFEFF]/g, '');
+    const ok = pastePlainIntoComposer(ed, (cur && !/\s$/.test(cur) ? ' ' : '') + '/' + bare, env, savedRange);
+    if (!ok || !doc?.querySelectorAll) return ok;
+    const sel = '[id^="typeahead-item-"][role="option"],[role="listbox"] [role="option"],[data-testid="slash-command-menu"] [role="option"]';
+    const setT = env.setTimeout || win?.setTimeout || setTimeout, ms = Number.isFinite(env.slashPollMs) ? env.slashPollMs : 35, lim = Number.isFinite(env.slashMaxTries) ? env.slashMaxTries : 12;
+    const re = new RegExp('(?:^|\\s)/?' + bare.replace('-', '\\-') + '(?:\\s|$)', 'i');
+    for (let i = 0; i < lim; i++) {
+      await new Promise((r) => setT(r, ms));
+      if (ed.isConnected === false) return false;
+      for (const o of doc.querySelectorAll(sel)) {
+        if (o.getAttribute?.('aria-disabled') === 'true') continue;
+        const le = o.querySelector?.('[data-testid="menu-option-label"]');
+        const hit = le ? ((v) => v === bare || v === '/' + bare)(String(le.textContent || '').trim().toLowerCase()) : re.test(String(o.textContent || o.getAttribute?.('data-value') || '').trim());
+        const pick = hit ? (le || o) : null;
+        if (pick?.click) { try { pick.click(); } catch {} try { ed.focus?.({ preventScroll: true }); } catch {} return true; }
+      }
+    }
+    return true;
+  }
+
   async function quoteToActiveComposer(text, env, doc, win, rawOverride, label) {
     const raw = String(text || '').trim();
     const dd = getDraftDom(win, env);
@@ -458,7 +485,7 @@
         );
       } else {
         items.push(
-          { id: 'cmdCompact', icon: 'slash', label: compactLbl, run: () => quoteToActiveComposer('', env, doc, win, '/compact ') },
+          { id: 'cmdCompact', icon: 'slash', label: compactLbl, run: () => insertNativeSlashCommand(null, '/compact', env) },
           { id: 'quote', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(copyPayload, env, doc) },
           { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(copyPayload, ctx.target) },
           { id: 'openTurnDiff', label: t('openTurnDiff'), run: () => openTurnAllDiffs(ctx, env) }
@@ -565,7 +592,7 @@
           id: 'cmdCompact',
           icon: 'slash',
           label: compactLbl,
-          run: () => pastePlainIntoComposer(ed, '/compact ', env, ctx.savedRange),
+          run: () => insertNativeSlashCommand(ed, '/compact', env, ctx.savedRange),
         }
       );
     } else if (ctx.zone === 'aux') {

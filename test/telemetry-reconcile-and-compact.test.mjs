@@ -270,46 +270,66 @@ test('composer right-click menu restores direct /compact shortcut and inserts /c
     setRangeText(s, a, b) { this.value = this.value.slice(0, a) + s + this.value.slice(b); },
     dispatchEvent() {},
   });
-  const mkDoc = (lang) => ({ documentElement: { lang, getAttribute: () => lang }, body: {}, querySelector: () => null, querySelectorAll: () => [] });
-
   const edZh = makeEd();
+  let zhPicked = 0;
+  const zhOptLabel = { textContent: 'compact', click() { zhPicked += 1; edZh.value = '[pill:compact] '; } };
+  const zhOpt = {
+    getAttribute: () => null,
+    querySelector: (s) => (s.includes('menu-option-label') ? zhOptLabel : null),
+    textContent: 'compact Compact the conversation now',
+  };
+  const mkDoc = (lang, opts = []) => ({
+    documentElement: { lang, getAttribute: () => lang },
+    body: {},
+    querySelector: () => null,
+    querySelectorAll: (s) => (s.includes('typeahead-item') ? opts : []),
+  });
+
   const zhSpec = zones.buildMenuSpec(
     { zone: 'composer', kind: 'composer', editor: edZh, hasSelection: false, hasText: false, target: edZh },
-    { doc: mkDoc('zh-CN'), cfg: { language: 'zh-CN' } }
+    { doc: mkDoc('zh-CN', [zhOpt]), cfg: { language: 'zh-CN' }, slashPollMs: 1, slashMaxTries: 3 }
   );
   const zhCompact = zhSpec.items.find((it) => it.id === 'cmdCompact');
   assert.ok(zhCompact, 'zh-CN composer menu must include cmdCompact');
   assert.equal(zhCompact.label, '/compact 压缩上下文');
   assert.equal(inferIcon(zhCompact.id, zhCompact.icon, ICONS), 'slash');
-  assert.equal(zhCompact.run(), true);
-  assert.equal(edZh.value, '/compact ');
+  assert.equal(await zhCompact.run(), true);
+  assert.equal(zhPicked, 1, 'cmdCompact must select native /compact typeahead option');
+  assert.equal(edZh.value, '[pill:compact] ');
 
   const edEn = makeEd();
   const enSpec = zones.buildMenuSpec(
     { zone: 'composer', kind: 'composer', editor: edEn, hasSelection: false, hasText: false, target: edEn },
-    { doc: mkDoc('en'), cfg: { language: 'en' } }
+    { doc: mkDoc('en'), cfg: { language: 'en' }, slashPollMs: 1, slashMaxTries: 2 }
   );
   const enCompact = enSpec.items.find((it) => it.id === 'cmdCompact');
   assert.ok(enCompact, 'en composer menu must include cmdCompact');
   assert.equal(enCompact.label, '/compact Compress context');
   assert.equal(/[\u3400-\u9FFF\uF900-\uFAFF]/.test(enCompact.label), false, 'en cmdCompact label must have 0 CJK');
-  assert.equal(enCompact.run(), true);
-  assert.equal(edEn.value, '/compact ');
+  assert.equal(await enCompact.run(), true);
+  assert.equal(edEn.value, '/compact');
 
-  // Plain right-click in conversation area also exposes cmdCompact at top and writes /compact into active composer
+  // Plain right-click in conversation area also exposes cmdCompact at top and selects native /compact pill
   const edConv = makeEd();
+  let convPicked = 0;
+  const convOptLabel = { textContent: 'compact', click() { convPicked += 1; edConv.value = '[pill:compact] '; } };
+  const convOpt = {
+    getAttribute: () => null,
+    querySelector: (s) => (s.includes('menu-option-label') ? convOptLabel : null),
+  };
   const convDoc = {
     documentElement: { lang: 'zh-CN', getAttribute: () => 'zh-CN' },
     body: {},
     querySelector: (sel) => (sel.includes('agent-input-box') ? edConv : null),
-    querySelectorAll: () => [],
+    querySelectorAll: (sel) => (sel.includes('typeahead-item') ? [convOpt] : []),
   };
   const convSpec = zones.buildMenuSpec(
     { zone: 'conversation', kind: 'message-bubble', selectedText: '', messageText: 'hi', turns: [{ role: 'assistant', text: 'hi' }], target: convDoc.body },
-    { doc: convDoc, cfg: { language: 'zh-CN' } }
+    { doc: convDoc, cfg: { language: 'zh-CN' }, slashPollMs: 1, slashMaxTries: 3 }
   );
   assert.equal(convSpec.items[0]?.id, 'cmdCompact');
   assert.equal(convSpec.items[0]?.label, '/compact 压缩上下文');
   assert.equal(await convSpec.items[0].run(), true);
-  assert.equal(edConv.value, '/compact ');
+  assert.equal(convPicked, 1);
+  assert.equal(edConv.value, '[pill:compact] ');
 });
