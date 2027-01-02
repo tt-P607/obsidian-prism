@@ -179,11 +179,13 @@ async function handleMetricsBinding(rpc, entry, payload, executionContextId) {
   let result;
   if (!tel._customMetricsProvider && tel.isDisabled()) {
     tel.releaseIdle(true); result = { connection: 'disabled', speed: null, groups: [] };
+    void tel.publishQuotaSnapshot?.(result);
   } else {
     tel.beginActivity();
     try { result = await (await tel.ensureMetricsCollector(entry))(parsed.input || {}); }
     catch (err) { result = { connection: 'offline', error: sanitizeSecretText(err?.message || 'Metrics unavailable'), speed: null, groups: [] }; }
     finally { tel.endActivity(); if (!tel._customMetricsProvider && tel.isDisabled() && tel._telemetryInFlight === 0) tel.releaseIdle(true); }
+    if (!result?.scopeKey) void tel.publishQuotaSnapshot?.(result);
   }
   if (entry.session.closed || entry.sidebarDocument !== documentGeneration) return;
   result = buildMetricsBindingReply(result, parsed?.input);

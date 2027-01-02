@@ -736,6 +736,7 @@ export class DaemonLoop {
       });
     }
     if (this._enableMediaOriginCleanup) { this._mediaOriginMaint?.cancel?.(); this._mediaOriginMaint = scheduleMediaOriginMaintenance({ getConfig: () => this._getCdp?.()?.readConfig?.() || null, isRunning: () => this.running, log: (m) => this.log(m) }); }
+    this.telemetrySubsystem?.startQuotaSnapshotSync?.({ isRunning: () => this.running });
   }
 
   async stop(cleanPageDom = false, _testOverrides = null) {
@@ -750,6 +751,7 @@ export class DaemonLoop {
     this.running = false;
     this._compileCacheMaint?.cancel?.(); this._compileCacheMaint = null;
     this._mediaOriginMaint?.cancel?.(); this._mediaOriginMaint = null; cancelEarlyCompileCacheFlush();
+    tel.stopQuotaSnapshotSync?.();
     upd.stopTimers();
     this._clearTimer('timer');
     this._clearTimer('_reloadTimer');

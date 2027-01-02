@@ -34,6 +34,10 @@ import {
   fetchBackendTrajectorySummaries,
   fetchUsageRollupBatch,
 } from './telemetry-service.mjs';
+import {
+  persistQuotaSnapshot,
+  scheduleQuotaSnapshotSync,
+} from './quota-snapshot-store.mjs';
 
 export class TelemetrySubsystem {
   constructor({
@@ -85,6 +89,8 @@ export class TelemetrySubsystem {
     this._quotaForceRefreshGuard = new QuotaForceRefreshGuard({
       ...(typeof quotaCooldownNow === 'function' ? { now: quotaCooldownNow } : {}),
     });
+    this._quotaSnapshotState = null;
+    this._quotaSnapshotMaint = null;
   }
 
   setRootDir(dir) {
@@ -177,7 +183,69 @@ export class TelemetrySubsystem {
   }
   fetchUsageRollupBatch(rawItems, opts = {}) { return fetchUsageRollupBatch(this, rawItems, opts); }
 
+  publishQuotaSnapshot(rawSnap, opts = {}) {
+    return persistQuotaSnapshot(this, rawSnap, opts);
+  }
+
+  _pickLocalQuotaSessionEntry() {
+    const sessions = typeof this._getSessions === 'function' ? this._getSessions() : null;
+    if (!sessions || typeof sessions.values !== 'function') return null;
+    let fallback = null;
+    for (const entry of sessions.values()) {
+      if (!entry || entry.session?.closed) continue;
+      if (this.resolveEntryScopeKey(entry) !== 'local') continue;
+      if (entry._usageScopeVerified === true) return entry;
+      if (!fallback) fallback = entry;
+    }
+    return fallback;
+  }
+
+  async refreshQuotaSnapshotNow(opts = {}) {
+    if (!this._customMetricsProvider && this.isDisabled()) {
+      await this.publishQuotaSnapshot({ connection: 'disabled', groups: [] }, opts);
+      return false;
+    }
+    const entry = opts.entry || this._pickLocalQuotaSessionEntry();
+    if (!entry && !this._customMetricsProvider) return false;
+    this.beginActivity();
+    try {
+      const collector = await this.ensureMetricsCollector(entry);
+      const snap = await collector({
+        selectLatest: false,
+        includeConversations: false,
+        quotaRefresh: opts.quotaRefresh !== false,
+      });
+      if (snap && (!snap.scopeKey || snap.scopeKey === 'local')) {
+        await this.publishQuotaSnapshot(snap, opts);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      this.endActivity();
+      if (!this._customMetricsProvider && this.isDisabled() && this._telemetryInFlight === 0) {
+        this.releaseIdle(true);
+      }
+    }
+  }
+
+  startQuotaSnapshotSync(opts = {}) {
+    this.stopQuotaSnapshotSync();
+    this._quotaSnapshotMaint = scheduleQuotaSnapshotSync({
+      telemetrySubsystem: this,
+      ...opts,
+    });
+    return this._quotaSnapshotMaint;
+  }
+
+  stopQuotaSnapshotSync() {
+    this._quotaSnapshotMaint?.cancel?.();
+    this._quotaSnapshotMaint = null;
+  }
+
   async disposeAll() {
+    this.stopQuotaSnapshotSync();
     await Promise.all(Array.from(this._entryStores.keys(), entry => this.disposeEntryMetrics(entry)));
     this.flushUsageDiskCache();
     const standaloneLsClient = this._lazyLsClient && this._lazyLsClient !== this._lazyStore?.client ? this._lazyLsClient : null;
