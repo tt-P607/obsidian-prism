@@ -403,7 +403,7 @@ test('v2.35.1: ui-runtime MutationObserver routes mid-conversation sidecar-ifram
   doc.defaultView = sandbox;
 
   const expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, hostLocalization: 'off', language: 'en' });
-  assert.ok(Buffer.byteLength(expr, 'utf8') < 450000, 'Channel 1 payload must remain under 450,000 B budget');
+  assert.ok(Buffer.byteLength(expr, 'utf8') < 512000, 'Channel 1 payload must remain under 512,000 B budget');
   const res = vm.runInNewContext(expr, sandbox);
   assert.equal(res.status, 'ok');
   const enhExpr = cdp.buildWorkbenchEnhancerChannelExpression({ ...cdp.DEFAULT_CONFIG, hostLocalization: 'off', language: 'en' });

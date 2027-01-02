@@ -5,12 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { CANONICAL_12_LOCALES, NON_CJK_12_LOCALES, loadDockI18nPacks } from './helpers/load-dock-i18n.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
 const cdp = require(path.join(ROOT, 'cdp.js'));
 const visualAccents = require(path.join(ROOT, 'src', 'runtime', 'visual-accents.js'));
-const i18nExtBeta4 = require(path.join(ROOT, 'src', 'runtime', 'i18n-ext-beta4.js'));
 const domBus = require(path.join(ROOT, 'src', 'runtime', 'dom-bus.js'));
 
 function createMiniDom() {
@@ -460,54 +460,28 @@ test('Ch22 non-invasive mount, DOM bus sync, hot-switch, and zero-residue teardo
   bus.dispose();
 });
 
-test('Ch22 dockOnly i18n keys migrated out of i18n-ext-beta4 into Dock 9-locale packs with accurate copy & 0 CJK leaks', () => {
-  const REMOVED_LEGACY_KEYS = [
-    'setUserBubbleStyleTitle',
-    'setUserBubbleStyleDesc',
-    'optUserBubbleClassic',
-    'optUserBubblePrism',
-    'optUserBubbleAura',
-    'setPermissionIconToneTitle',
-    'setPermissionIconToneDesc',
-    'optPermissionIconOff',
-    'optPermissionIconDuotone',
-  ];
-  const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+test('Ch22 dockOnly i18n keys live in Dock 12-locale packs with accurate copy & 0 CJK leaks', () => {
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   const BAD_PERIODIC_RE = /微铭牌|微銘牌|click the badge|バッジをクリック|배지를 클릭|insignia|cliquez sur le badge|badge klicken|rozete tıklayın/i;
   const BAD_STROKE_RE = /135°|135deg|双色描边|雙色描邊|二色描線|듀오톤 선|trazos duotono|tracés bicolores|duoton-linien|çift ton çizgi/i;
 
-  for (const loc of i18nExtBeta4.LOCALES) {
-    const dict = i18nExtBeta4.getStrings(loc);
-    for (const k of REMOVED_LEGACY_KEYS) {
-      assert.equal(dict[k], undefined, `Legacy i18n-ext-beta4[${loc}].${k} must be migrated out to Dock`);
-    }
-    assert.equal(BAD_PERIODIC_RE.test(dict.setPeriodicPickerDesc), false, `i18n-ext-beta4[${loc}].setPeriodicPickerDesc must remove obsolete badge click wording: "${dict.setPeriodicPickerDesc}"`);
-    if (NON_CJK.has(loc)) {
-      assert.equal(CJK_RE.test(dict.setPeriodicPickerDesc), false, `i18n-ext-beta4[${loc}].setPeriodicPickerDesc leaked CJK`);
-    }
-  }
-
-  // Load Dock 11-locale packs and verify all migrated visualAccents keys
-  const dockSb = {};
-  dockSb.globalThis = dockSb;
-  dockSb.window = dockSb;
-  for (const rel of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-i18n-v2-vi.js', 'dock-i18n-v2-pt-br.js', 'dock-i18n-v2-ru.js']) {
-    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', rel), 'utf8'), dockSb, { filename: rel });
-  }
+  // Load Dock 12-locale packs and verify all visualAccents & periodic picker keys
+  const dockPacks = loadDockI18nPacks(ROOT);
   const DOCK_KEYS = [
     'appUserBubbleStyle', 'appUserBubbleStyleDesc', 'ao.classic', 'ao.prism', 'ao.aura',
     'appPermissionIconTone', 'appPermissionIconToneDesc', 'ao.off', 'ao.duotone',
+    'modDescPeriodic',
   ];
-  for (const loc of i18nExtBeta4.LOCALES) {
-    const pack = dockSb.__agPrismDockI18n.packs[loc];
+  for (const loc of CANONICAL_12_LOCALES) {
+    const pack = dockPacks[loc];
     assert.ok(pack, `Missing Dock i18n pack for ${loc}`);
     for (const k of DOCK_KEYS) {
       assert.ok(typeof pack[k] === 'string' && pack[k].trim().length > 0, `Dock[${loc}].${k} must be non-empty`);
-      if (NON_CJK.has(loc)) {
+      if (NON_CJK_12_LOCALES.has(loc)) {
         assert.equal(CJK_RE.test(pack[k]), false, `Dock[${loc}].${k} leaked CJK: "${pack[k]}"`);
       }
     }
+    assert.equal(BAD_PERIODIC_RE.test(pack.modDescPeriodic), false, `Dock[${loc}].modDescPeriodic must remove obsolete badge click wording: "${pack.modDescPeriodic}"`);
     assert.equal(BAD_STROKE_RE.test(pack.appPermissionIconToneDesc), false, `Dock[${loc}].appPermissionIconToneDesc must not use stale 135deg stroke copy: "${pack.appPermissionIconToneDesc}"`);
   }
 });

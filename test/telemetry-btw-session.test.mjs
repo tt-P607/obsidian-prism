@@ -622,7 +622,8 @@ test('Ch13 telemetry bundle compiles with 0 require(), mounts __agCsSideQuestion
   const built = builders.buildTelemetryChannelExpression({ telemetryModule: 'auto' }, { noDiskCache: true });
   const expr = typeof built === 'string' ? built : built.expression || built.expr;
   assert.equal(typeof expr, 'string');
-  assert.ok(Buffer.byteLength(expr, 'utf8') <= 144 * 1024, 'Ch13 must stay <= 144 KB');
+  const ch13MaxBytes = require(path.join(ROOT, 'cdp.js')).findChannel('telemetry').budgetBytes;
+  assert.ok(Buffer.byteLength(expr, 'utf8') <= ch13MaxBytes, `Ch13 must stay <= ${ch13MaxBytes} B`);
   assert.equal(/\brequire\s*\(/.test(expr), false, 'Ch13 compiled bundle must contain 0 require()');
   new vm.Script(expr, { filename: 'ch13-btw-check.js' });
 
@@ -968,5 +969,351 @@ test('Maximized side-panel floating composer resolves main cascadeId (exempt fro
   } finally {
     bridge?.destroy();
     ctrl.destroy();
+  }
+});
+
+test('Issue #586 sibling isolation: subagent/Swarm side tabs resolve nested conversation-view, strip/Redux IDs, Fiber subagentId/childConversationId, and never borrow parent URL cid or lastMainSnap', async () => {
+  const SUB_CID = 'cccccccc-1111-4222-8333-444444444444';
+  const SWARM_CID = 'dddddddd-1111-4222-8333-555555555555';
+  const speedCardMod = require(path.join(ROOT, 'vendor', 'pulse-dashboard', 'telemetry-speed-card.js'));
+
+  // 1) readSideDomCid allows nested [data-testid="conversation-view"] inside [data-side-panel-body] while still rejecting outside main view
+  const envNested = createBtwMockDom({ href: `vscode-file://vscode-app/c/${MAIN_CID}` });
+  const nestedConv = envNested.doc.createElement('div');
+  nestedConv.setAttribute('data-testid', 'conversation-view');
+  nestedConv.setAttribute('data-cascade-id', SUB_CID);
+  const subFooter = envNested.doc.createElement('div');
+  subFooter.className = 'agy-composer-footer';
+  nestedConv.appendChild(subFooter);
+  envNested.sideBody.children = [];
+  envNested.sideBody.appendChild(nestedConv);
+  assert.equal(
+    sqCidMod.resolveSideCascadeId(subFooter, envNested.win, envNested.doc),
+    SUB_CID,
+    'Nested conversation-view inside side-panel-body must resolve its own subagent cascadeId'
+  );
+
+  // 2) Strip tab IDs with subagent__<uuid> and swarm__<uuid> resolve cleanly
+  const envStrip = createBtwMockDom({ href: `vscode-file://vscode-app/c/${MAIN_CID}` });
+  envStrip.sqPanel.removeAttribute('data-cascade-id');
+  const swarmTab = envStrip.addStripTab(`swarm__${SWARM_CID}`, { active: true });
+  assert.equal(
+    sqCidMod.resolveSideCascadeId(envStrip.sqFooter, envStrip.win, envStrip.doc),
+    SWARM_CID,
+    'Strip active tab swarm__<uuid> must resolve to SWARM_CID'
+  );
+
+  swarmTab.setAttribute('data-tab-id', `subagent__${SUB_CID}`);
+  assert.equal(
+    sqCidMod.resolveSideCascadeId(envStrip.sqFooter, envStrip.win, envStrip.doc),
+    SUB_CID,
+    'Strip active tab subagent__<uuid> must resolve to SUB_CID'
+  );
+
+  // 3) Redux Fallback 2 recognizes Swarm worker / generic content.cascadeId on swarm/subagent tabs
+  const envRedux = createBtwMockDom({ href: `vscode-file://vscode-app/c/${MAIN_CID}` });
+  envRedux.sqPanel.removeAttribute('data-cascade-id');
+  envRedux.win.__agPrismStoreRef = {
+    r: {
+      getState: () => ({
+        sidePanelV2: {
+          conversationPanes: {
+            [MAIN_CID]: {
+              isOpen: true,
+              activeTabId: 'tab-swarm-1',
+              tabs: [{ id: 'tab-swarm-1', type: 'swarmWorker', content: { cascadeId: SWARM_CID } }],
+            },
+          },
+        },
+      }),
+    },
+    t: Date.now(),
+  };
+  assert.equal(
+    sqCidMod.resolveSideCascadeId(envRedux.sqFooter, envRedux.win, envRedux.doc),
+    SWARM_CID,
+    'Redux Fallback 2 must resolve Swarm worker content.cascadeId'
+  );
+
+  // 4) telemetry-speed-card readReactCid & resolveHostCid: detect subagentId/childConversationId and forbid URL parent fallback inside subagent/swarm container
+  const envSub = createBtwMockDom({ href: `vscode-file://vscode-app/c/${MAIN_CID}` });
+  const swarmView = envSub.doc.createElement('div');
+  swarmView.setAttribute('data-testid', 'swarm-worker-panel');
+  const swarmHost = envSub.doc.createElement('div');
+  swarmView.appendChild(swarmHost);
+  envSub.doc.body.appendChild(swarmView);
+
+  // Without DOM data-cascade-id or Fiber child ID: MUST return null (never inherit MAIN_CID from browser URL)
+  const navObj = { lHr: '', lUC: '', pNC: null, pNE: 0, pNA: 0, nEp: 0, pNS: new Set() };
+  assert.equal(
+    speedCardMod.resolveHostCid(swarmHost, envSub.win, envSub.doc, navObj, false, sqCidMod),
+    null,
+    'Standalone swarm-worker-panel without own cid must NOT fall back to browser URL parent MAIN_CID'
+  );
+
+  // With Fiber subagentId / childConversationId: resolves child UUID cleanly on subagent path (stopBoundary !== null)
+  swarmHost.__reactFiber$sub = {
+    memoizedProps: { subagentId: SUB_CID },
+    return: { stateNode: envSub.mainView, memoizedProps: { cascadeId: MAIN_CID }, return: null },
+  };
+  assert.equal(speedCardMod.readReactCid(swarmHost, swarmView), SUB_CID);
+  assert.equal(
+    speedCardMod.resolveHostCid(swarmHost, envSub.win, envSub.doc, navObj, false, sqCidMod),
+    SUB_CID,
+    'Subagent container with Fiber subagentId must resolve SUB_CID'
+  );
+
+  // Parent Fiber outside subagent boundary must NOT leak MAIN_CID into swarmHost
+  swarmHost.__reactFiber$sub = {
+    memoizedProps: {},
+    return: { stateNode: envSub.mainView, memoizedProps: { cascadeId: MAIN_CID }, return: null },
+  };
+  assert.equal(
+    speedCardMod.resolveHostCid(swarmHost, envSub.win, envSub.doc, navObj, false, sqCidMod),
+    null,
+    'Subagent Fiber walk must stop at subContainer boundary and never leak parent MAIN_CID'
+  );
+
+  // 5) inline-fallback getFallbackSnap: side-panel with unresolved cid=null must NOT inherit parent lastMainSnap
+  const envFb = createBtwMockDom({ href: `vscode-file://vscode-app/c/${MAIN_CID}` });
+  envFb.sqPanel.removeAttribute('data-cascade-id');
+  const mainSnap = makeSnapshot(MAIN_CID, { hitRate: 0.992, tps: 185.6, ttft: 8.96, usedFraction: 0.28, usedTokens: 143100 });
+  envFb.win.__agPrismMetricsCall = (payloadStr) => {
+    const req = JSON.parse(payloadStr);
+    const cid = req?.input?.conversationId ?? null;
+    if (cid === MAIN_CID) {
+      queueMicrotask(() => envFb.win.__agPrismMetricsResolve?.(req.id, mainSnap));
+    } else {
+      // Simulate failing/throwing bridge call for unresolved side-panel composer so getFallbackSnap() is exercised
+      throw new Error('side-panel metrics unavailable');
+    }
+  };
+  const ctrl = inlineMod.createTelemetryController({ window: envFb.win, document: envFb.doc });
+  try {
+    ctrl.sync({ telemetryModule: 'on', telemetryMetrics: 'auto,speed,cache,context' });
+    await ctrl.refresh({ immediate: true });
+    const mainBar = ctrl.getBarForView(envFb.mainFooter);
+    const sideBar = ctrl.getBarForView(envFb.sqFooter);
+    assert.equal(ctrl.getSnapshotForBar(mainBar)?.speed?.conversationId, MAIN_CID);
+    const sideSnap = ctrl.getSnapshotForBar(sideBar);
+    assert.equal(
+      sideSnap,
+      null,
+      'Unresolved side-panel bar must NEVER inherit parent lastMainSnap or fabricate local-estimate on fallback'
+    );
+    assert.notEqual(
+      sideBar.shadowRoot.getElementById('tps')?.textContent,
+      '185.6',
+      'Side-panel bar must NEVER display parent main window TPS'
+    );
+  } finally {
+    ctrl.destroy();
+  }
+
+  // 6) [P1-8] & [P2-5]: deep standalone subagent/Swarm containers (>12 levels), bidirectional isolation, main-session anti-hijack, resolveMainCascadeId try/catch, and getPrevSnap !req.side guard
+  const envDeep = createBtwMockDom({ href: `vscode-file://vscode-app/c/${MAIN_CID}` });
+  envDeep.addStripTab(`side_question__${BTW_CID_1}`, { active: true });
+  const standaloneContainers = [
+    { attr: 'data-testid', val: 'subagent-worker-card' },
+    { attr: 'data-testid', val: 'swarm-panel' },
+    { attr: 'data-testid', val: 'swarm-worker-card' },
+    { attr: 'data-subagent-id', val: 'worker-alpha' },
+    { attr: 'data-swarm-worker-id', val: 'swarm-beta' },
+  ];
+  for (const spec of standaloneContainers) {
+    const outer = envDeep.doc.createElement('div');
+    outer.setAttribute(spec.attr, spec.val);
+    let cur = outer;
+    for (let d = 0; d < 16; d += 1) {
+      const wrap = envDeep.doc.createElement('div');
+      cur.appendChild(wrap);
+      cur = wrap;
+    }
+    const leaf = envDeep.doc.createElement('div');
+    cur.appendChild(leaf);
+    envDeep.doc.body.appendChild(outer);
+    assert.equal(sqCidMod.isSidePanelNode(leaf), true, `${spec.attr}=${spec.val} at depth 16 must be recognized by isSidePanelNode`);
+    assert.equal(speedCardMod.findSubagentContainer(leaf), outer, `${spec.attr}=${spec.val} at depth 16 must not escape 12-level cap`);
+    assert.equal(
+      speedCardMod.resolveHostCid(leaf, envDeep.win, envDeep.doc, navObj, false, sqCidMod),
+      null,
+      `Standalone ${spec.attr}=${spec.val} outside side-panel chrome must NOT inherit unrelated strip tab or URL MAIN_CID`
+    );
+    outer.remove();
+  }
+
+  // Main-session readReactCid (stopBoundary === null) must NEVER be hijacked by ancestor subagentId/childConversationId
+  const mainLeaf = envDeep.doc.createElement('div');
+  mainLeaf.__reactFiber$main = {
+    memoizedProps: { subagentId: SUB_CID, childConversationId: SWARM_CID },
+    return: { memoizedProps: { cascadeId: MAIN_CID }, return: null },
+  };
+  assert.equal(speedCardMod.readReactCid(mainLeaf), MAIN_CID, 'Main-session readReactCid must ignore subagentId/childConversationId and resolve MAIN_CID');
+  const mainLeafOnlySub = envDeep.doc.createElement('div');
+  mainLeafOnlySub.__reactFiber$main = { memoizedProps: { subagentId: SUB_CID }, return: null };
+  assert.equal(speedCardMod.readReactCid(mainLeafOnlySub), null, 'Main-session readReactCid without cascadeId must return null, never subagentId');
+
+  // resolveMainCascadeId safely returns null on throwing DOM/win inputs ([P2-5])
+  const throwingNode = {
+    get ownerDocument() {
+      throw new Error('detached dom');
+    },
+  };
+  assert.equal(sqCidMod.resolveMainCascadeId(throwingNode, null, null), null, 'resolveMainCascadeId must catch exceptions and return null');
+
+  // Standalone [data-testid="swarm-panel"] must neither borrow lastMainSnap nor overwrite bag.lastMainCid/lastMainSnap, and unchanged:true for side cid=null must not borrow lastMainSnap
+  const envBi = createBtwMockDom({ href: `vscode-file://vscode-app/c/${MAIN_CID}` });
+  envBi.sqPanel.remove();
+  const swarmPanel = envBi.doc.createElement('div');
+  swarmPanel.setAttribute('data-testid', 'swarm-panel');
+  swarmPanel.setAttribute('data-cascade-id', SWARM_CID);
+  const swarmFooter = envBi.doc.createElement('div');
+  swarmFooter.className = 'agy-composer-footer';
+  swarmPanel.appendChild(swarmFooter);
+  envBi.doc.body.appendChild(swarmPanel);
+
+  const swarmUnresolved = envBi.doc.createElement('div');
+  swarmUnresolved.setAttribute('data-testid', 'subagent-panel');
+  const swarmUnresFooter = envBi.doc.createElement('div');
+  swarmUnresFooter.className = 'agy-composer-footer';
+  swarmUnresolved.appendChild(swarmUnresFooter);
+  envBi.doc.body.appendChild(swarmUnresolved);
+
+  const swarmSnap = makeSnapshot(SWARM_CID, { hitRate: 0.44, tps: 52.3, ttft: 1.9, usedFraction: 0.12, usedTokens: 24000 });
+  const mainSnapBi = makeSnapshot(MAIN_CID, { hitRate: 0.95, tps: 190.2, ttft: 0.4, usedFraction: 0.35, usedTokens: 70000 });
+  envBi.win.__agPrismMetricsCall = (payloadStr) => {
+    const req = JSON.parse(payloadStr);
+    const cid = req?.input?.conversationId ?? null;
+    if (cid === MAIN_CID) queueMicrotask(() => envBi.win.__agPrismMetricsResolve?.(req.id, mainSnapBi));
+    else if (cid === SWARM_CID) queueMicrotask(() => envBi.win.__agPrismMetricsResolve?.(req.id, swarmSnap));
+    else queueMicrotask(() => envBi.win.__agPrismMetricsResolve?.(req.id, { unchanged: true, quotaContext: mainSnapBi.quotaContext, sig: '' }));
+  };
+
+  const ctrlBi = inlineMod.createTelemetryController({ window: envBi.win, document: envBi.doc });
+  try {
+    ctrlBi.sync({ telemetryModule: 'on', telemetryMetrics: 'auto,speed,cache,context' });
+    await ctrlBi.refresh({ immediate: true });
+    const mainBarBi = ctrlBi.getBarForView(envBi.mainFooter);
+    const swarmBarBi = ctrlBi.getBarForView(swarmFooter);
+    const unresBarBi = ctrlBi.getBarForView(swarmUnresFooter);
+    assert.equal(ctrlBi.getSnapshotForBar(mainBarBi)?.speed?.conversationId, MAIN_CID);
+    assert.equal(ctrlBi.getSnapshotForBar(swarmBarBi)?.speed?.conversationId, SWARM_CID);
+    assert.equal(envBi.win.__agPrismTelemetryStateBag?.lastMainCid, MAIN_CID, 'Standalone swarm-panel must NEVER overwrite bag.lastMainCid');
+    assert.notEqual(
+      ctrlBi.getSnapshotForBar(unresBarBi)?.speed?.conversationId,
+      MAIN_CID,
+      'Side/subagent unchanged:true reply with cid=null must NOT borrow lastMainSnap via getPrevSnap'
+    );
+  } finally {
+    ctrlBi.destroy();
+  }
+});
+
+test('Blind-review [R2-P2-3] & [R2-P2-5]: nested subagent-panel inside side-panel-body isolates sibling cid, throwing findSubagentContainer is caught, and GUID-less route switch drops lastMainSnap speed', async () => {
+  const SUB_NESTED_CID = '99999999-aaaa-4bbb-8ccc-dddddddddddd';
+
+  // 1) [R2-P2-3]: Nested [data-testid="subagent-panel"] inside [data-side-panel-body] with sibling [data-cascade-id] & active side_question strip tab must NOT leak sibling cid
+  {
+    const env = createBtwMockDom({ href: `vscode-file://vscode-app/c/${MAIN_CID}` });
+    env.sqPanel.setAttribute('data-cascade-id', BTW_CID_1);
+    env.addStripTab(`side_question__${BTW_CID_1}`, { active: true });
+
+    const nestedSub = env.doc.createElement('div');
+    nestedSub.setAttribute('data-testid', 'subagent-panel');
+    const nestedSubFooter = env.doc.createElement('div');
+    nestedSubFooter.className = 'agy-composer-footer';
+    nestedSub.appendChild(nestedSubFooter);
+    env.sideBody.appendChild(nestedSub);
+
+    assert.equal(sqCidMod.isSidePanelNode(nestedSubFooter), true);
+    assert.equal(
+      sqCidMod.resolveSideCascadeId(nestedSubFooter, env.win, env.doc),
+      null,
+      'Nested subagent-panel without own cid inside [data-side-panel-body] must NEVER leak sibling side-question cid or strip tab'
+    );
+
+    // Own [data-cascade-id] on nested subagent-panel still resolves accurately
+    nestedSub.setAttribute('data-cascade-id', SUB_NESTED_CID);
+    assert.equal(sqCidMod.resolveSideCascadeId(nestedSubFooter, env.win, env.doc), SUB_NESTED_CID);
+  }
+
+  // 2) [R2-P2-3]: Throwing speedCard.findSubagentContainer must be caught safely by isSideNode inside inline-fallback
+  {
+    const env = createBtwMockDom({ href: `vscode-file://vscode-app/c/${MAIN_CID}` });
+    env.sqPanel.remove();
+    const realSc = env.win.__agCsTelemetrySpeedCard || require(path.join(ROOT, 'vendor', 'pulse-dashboard', 'telemetry-speed-card.js'));
+    env.win.__agCsTelemetrySpeedCard = {
+      ...realSc,
+      findSubagentContainer() {
+        throw new Error('simulated findSubagentContainer throw');
+      },
+    };
+    const mainSnap = makeSnapshot(MAIN_CID, { hitRate: 0.91, tps: 77.5, ttft: 0.5, usedFraction: 0.3, usedTokens: 60000 });
+    env.win.__agPrismMetricsCall = (payloadStr) => {
+      const req = JSON.parse(payloadStr);
+      queueMicrotask(() => env.win.__agPrismMetricsResolve?.(req.id, mainSnap));
+    };
+    const ctrl = inlineMod.createTelemetryController({ window: env.win, document: env.doc });
+    try {
+      ctrl.sync({ telemetryModule: 'on', telemetryMetrics: 'auto,speed,cache,context' });
+      await assert.doesNotReject(() => ctrl.refresh({ immediate: true }));
+      const mainBar = ctrl.getBarForView(env.mainFooter);
+      assert.equal(ctrl.getSnapshotForBar(mainBar)?.speed?.conversationId, MAIN_CID);
+    } finally {
+      ctrl.destroy();
+    }
+  }
+
+  // 3) [R2-P2-5]: Two GUID-less main sessions (cid=null -> cid=null) across route change must NOT inherit previous session speed, while same-route quota refresh keeps speed
+  {
+    const env = createBtwMockDom({ href: 'https://host.local/workspace/session-a' });
+    env.sqPanel.remove();
+    env.mainView.removeAttribute('data-cascade-id');
+    env.win.location.pathname = '/workspace/session-a';
+
+    const quotaGroups = [
+      { id: 'gemini', label: 'Gemini', available: true, windows: { '5h': { remainingFraction: 0.8 }, weekly: { remainingFraction: 0.9 } } },
+    ];
+    let replyMode = 'session-a-full';
+    env.win.__agPrismMetricsCall = (payloadStr) => {
+      const req = JSON.parse(payloadStr);
+      const reply = replyMode === 'session-a-full'
+        ? {
+            connection: 'live',
+            quotaContext: 'local:acct1',
+            groups: quotaGroups,
+            speed: { tps: 133.7, ttftSeconds: 0.42, context: { usedTokens: 64000, maxTokens: 200000, usedFraction: 0.32 } },
+          }
+        : {
+            connection: 'live',
+            quotaContext: 'local:acct1',
+            groups: quotaGroups,
+            speed: null,
+          };
+      queueMicrotask(() => env.win.__agPrismMetricsResolve?.(req.id, reply));
+    };
+
+    const ctrl = inlineMod.createTelemetryController({ window: env.win, document: env.doc });
+    try {
+      ctrl.sync({ telemetryModule: 'on', telemetryMetrics: 'auto,speed,ttft,cache,context' });
+      await ctrl.refresh({ immediate: true });
+      const bar = ctrl.getBarForView(env.mainFooter);
+      assert.equal(ctrl.getSnapshotForBar(bar)?.speed?.tps, 133.7);
+
+      // Same-route cid=null quota-only refresh MUST preserve speed (v234-compat)
+      replyMode = 'quota-only';
+      await ctrl.refresh({ immediate: true, force: true });
+      assert.equal(ctrl.getSnapshotForBar(bar)?.speed?.tps, 133.7, 'Same-route cid=null quota refresh must keep speed');
+
+      // Cross-route switch to a DIFFERENT GUID-less main session (cid=null -> cid=null) must drop previous speed while keeping quota groups
+      env.win.location.href = 'https://host.local/workspace/session-b';
+      env.win.location.pathname = '/workspace/session-b';
+      await ctrl.refresh({ immediate: true, force: true });
+      const snapB = ctrl.getSnapshotForBar(bar);
+      assert.equal(snapB?.speed ?? null, null, 'Switching to another GUID-less main session across route must NOT inherit previous session speed');
+      assert.equal(snapB?.groups?.length, 1, 'Quota groups must remain intact after GUID-less route switch');
+    } finally {
+      ctrl.destroy();
+    }
   }
 });

@@ -200,7 +200,7 @@ export function createWallpaperService(opts = {}) {
     else if (hasExtMedia()) await streamCtrl.ensureMediaServer(rotate);
     else streamCtrl.deactivateMedia();
   };
-  const slotFields = (snap) => ({ activeSlotKey: 'dark', effectiveSlotKey: 'dark', preWallpaperTheme: snap.preWallpaperTheme || '', adaptiveTint: snap.adaptiveTint, mediaPresets: snap.mediaPresets });
+  const slotFields = (snap) => ({ activeSlotKey: 'dark', effectiveSlotKey: 'dark', preWallpaperTheme: snap.preWallpaperTheme || '', preWallpaperHostMode: snap.preWallpaperHostMode || 0, adaptiveTint: snap.adaptiveTint, mediaPresets: snap.mediaPresets });
   const streamCtrl = createMediaStreamController({
     validateOpts, isDisposed: () => disposed, isConfigEnabled: () => Boolean(config.enabled),
     hasAnyExternalActiveMedia: hasExtMedia, getActiveMedia: () => activeMedia, getEffectiveSlotMedia: getEffMedia,
@@ -514,7 +514,7 @@ export function createWallpaperService(opts = {}) {
     if (act === 'status') {
       const snap = getConfigSync();
       return {
-        ok: true, enabled: snap.enabled, preWallpaperTheme: snap.preWallpaperTheme || '', serverRunning: snap.serverRunning, mediaType: snap.mediaType,
+        ok: true, enabled: snap.enabled, preWallpaperTheme: snap.preWallpaperTheme || '', preWallpaperHostMode: snap.preWallpaperHostMode || 0, serverRunning: snap.serverRunning, mediaType: snap.mediaType,
         hasMedia: Boolean(activeMedia && snap.mediaPath), mediaUrl: snap.mediaUrl, slotMediaUrls: snap.slotMediaUrls,
         activeSlotKey: 'dark', effectiveSlotKey: 'dark', adaptiveTint: snap.adaptiveTint,
         rev: snap.rev, mediaError: snap.mediaError, config: snap, steam: getSteamSummary(), diagnostics: getDiagnostics(),

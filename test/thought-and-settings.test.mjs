@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
@@ -984,6 +985,90 @@ test('mountOrSyncSettingsSection mounts via Turkish Görünüm fallback and prio
   }
 });
 
+test('settings bridge mounts into the pt-BR Appearance panel (Aparência) and picks the single visible page panel when no localized heading matches', () => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevStorage = globalThis.localStorage;
+  const build = (pages) => {
+    const env = createMockDomEnv('dark');
+    globalThis.document = env.doc;
+    globalThis.window = env.win;
+    globalThis.localStorage = env.storage;
+    env.doc.querySelector('[role="dialog"]')?.remove();
+    const scroller = env.doc.createElement('div');
+    scroller.setAttribute('data-testid', 'settings-main-scroller');
+    for (const pg of pages) {
+      const panel = env.doc.createElement('div');
+      panel.className = 'p-6';
+      if (pg.hidden) panel.hidden = true;
+      if (pg.vis !== undefined) panel.checkVisibility = () => pg.vis;
+      const h2 = env.doc.createElement('h2');
+      h2.textContent = pg.title;
+      panel.appendChild(h2);
+      scroller.appendChild(panel);
+      pg.el = panel;
+    }
+    env.doc.body.appendChild(scroller);
+    return { ...env, scroller, pages };
+  };
+  try {
+    // 1) pt-BR host: heading 'Aparência' must win over the raw scroller column
+    const pt = build([{ title: 'Geral', hidden: false }, { title: 'Aparência', hidden: true }]);
+    settingsPanel.mountOrSyncSettingsSection({ version: '1.0.9', lang: 'pt-BR', getLang: () => 'pt-BR', document: pt.doc });
+    const secPt = pt.doc.getElementById(settingsPanel.SETTINGS_SEC_ID);
+    assert.ok(secPt, 'Bridge must mount for pt-BR');
+    assert.equal(secPt.parentElement, pt.pages[1].el, 'pt-BR card must mount inside the Aparência page panel, not the scroller');
+    assert.equal(secPt.parentElement.parentElement, pt.scroller);
+    assert.equal(secPt.getAttribute('data-ag-locale'), 'pt-BR');
+
+    // 2) [P2-1] Non-Appearance page (General/Account) without Appearance anchor must NOT mount the bridge
+    const nonApp = build([{ title: 'Geral', hidden: true, vis: false }, { title: 'General', hidden: false, vis: true }]);
+    settingsPanel.mountOrSyncSettingsSection({ version: '1.0.9', lang: 'en', getLang: () => 'en', document: nonApp.doc });
+    assert.equal(nonApp.doc.getElementById(settingsPanel.SETTINGS_SEC_ID), null, 'General/Account page without Appearance anchors must NOT host the bridge');
+
+    // 2b) Unknown locale Appearance page with active Appearance nav item mounts cleanly into the single visible panel
+    const unknownAppNav = build([{ title: 'Generale', hidden: true, vis: false }, { title: 'Aspetto', hidden: false, vis: true }]);
+    const navBtn = unknownAppNav.doc.createElement('button');
+    navBtn.setAttribute('data-testid', 'settings-nav-item-Appearance');
+    navBtn.setAttribute('aria-current', 'page');
+    unknownAppNav.doc.body.appendChild(navBtn);
+    settingsPanel.mountOrSyncSettingsSection({ version: '1.0.9', lang: 'en', getLang: () => 'en', document: unknownAppNav.doc });
+    assert.equal(unknownAppNav.doc.getElementById(settingsPanel.SETTINGS_SEC_ID)?.parentElement, unknownAppNav.pages[1].el, 'Unknown-locale Appearance page with active Appearance nav item must host the bridge');
+
+    // 2c) Unknown locale Appearance page with theme radiogroup (Light/Dark/System) also mounts cleanly
+    const unknownAppTheme = build([{ title: 'Account', hidden: true, vis: false }, { title: 'Aspetto', hidden: false, vis: true }]);
+    const rg = unknownAppTheme.doc.createElement('div');
+    rg.setAttribute('role', 'radiogroup');
+    rg.textContent = 'Light Dark System';
+    unknownAppTheme.pages[1].el.appendChild(rg);
+    settingsPanel.mountOrSyncSettingsSection({ version: '1.0.9', lang: 'en', getLang: () => 'en', document: unknownAppTheme.doc });
+    assert.equal(unknownAppTheme.doc.getElementById(settingsPanel.SETTINGS_SEC_ID)?.parentElement, unknownAppTheme.pages[1].el, 'Unknown-locale Appearance page with theme radiogroup must host the bridge');
+
+    // 3) Ambiguous (two visible page panels): never mount into the raw scroller column
+    const amb = build([{ title: 'One', hidden: false, vis: true }, { title: 'Two', hidden: false, vis: true }]);
+    const ambNav = amb.doc.createElement('button');
+    ambNav.setAttribute('data-testid', 'settings-nav-item-Appearance');
+    ambNav.setAttribute('aria-current', 'page');
+    amb.doc.body.appendChild(ambNav);
+    settingsPanel.mountOrSyncSettingsSection({ version: '1.0.9', lang: 'en', getLang: () => 'en', document: amb.doc });
+    assert.equal(amb.doc.getElementById(settingsPanel.SETTINGS_SEC_ID), null, 'Ambiguous panels must skip mounting instead of appending to the scroller');
+    assert.equal(amb.scroller.querySelector('#ag-cs-settings-sec'), null, 'Card must never be a child of the flex-row settings scroller');
+
+    // 4) Bridge CSS looks like a native row (host tokens, light-safe translucent fallback, nowrap button, shrinkable text)
+    const css = pt.doc.getElementById('ag-prism-settings-bridge-css')?.textContent || '';
+    assert.ok(css.includes('white-space:nowrap') && css.includes('min-width:0') && css.includes('var(--card,#8881)') && css.includes('border-radius:12px'), 'Bridge CSS must style a compact native row with light-safe translucent fallback');
+    assert.equal(css.includes('#141418'), false, 'Bridge CSS must not fall back to solid dark #141418 on light themes');
+    assert.equal(css.includes('align-self:flex-start'), false, 'No side-column workaround needed once the card mounts inside a page panel');
+  } finally {
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+    if (prevWin === undefined) delete globalThis.window;
+    else globalThis.window = prevWin;
+    if (prevStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevStorage;
+  }
+});
+
 test('Dock Workspace blocks keyboard3d when DLC is missing/corrupted, wakes sleeping DLC, and Ch9 bridge forwards openSettings', async () => {
   const fs = require('node:fs');
   const prevDoc = globalThis.document;
@@ -1516,4 +1601,85 @@ test('Ch9 Wave 0b hot-upgrade compat: probe & reuse detect legacy unready Ch9, u
   assert.equal(readyRes.receivedCtx.lang, 'en');
   assert.equal(readyRes.receivedCtx.settings.palette, 'warm');
   assert.equal(typeof readyRes.receivedCtx.runSettingsGroupGlide, 'function');
+});
+
+test('Blind-review [R2-P2-1]: settings-panel blocks General/Proxy & Editor false-positive mounts, supports boolean data-active="", and stays <= 8192 B', () => {
+  const rawBytes = fs.statSync(path.join(ROOT, 'settings-panel.js')).size;
+  assert.ok(rawBytes <= 8192, `settings-panel.js must stay <= 8192 B (got ${rawBytes} B)`);
+
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevStorage = globalThis.localStorage;
+  const makeScrollerEnv = (title, setupPanel) => {
+    const env = createMockDomEnv('dark');
+    globalThis.document = env.doc;
+    globalThis.window = env.win;
+    globalThis.localStorage = env.storage;
+    env.doc.querySelector('[role="dialog"]')?.remove();
+    const scroller = env.doc.createElement('div');
+    scroller.setAttribute('data-testid', 'settings-main-scroller');
+    const panel = env.doc.createElement('div');
+    panel.className = 'p-6';
+    panel.checkVisibility = () => true;
+    const h2 = env.doc.createElement('h2');
+    h2.textContent = title;
+    panel.appendChild(h2);
+    setupPanel?.(env.doc, panel);
+    scroller.appendChild(panel);
+    env.doc.body.appendChild(scroller);
+    return { ...env, scroller, panel };
+  };
+  try {
+    // 1) General/Proxy page with radiogroup ("Use system proxy") + unrelated text mentioning "light"/"dark" must NOT mount
+    const proxyEnv = makeScrollerEnv('General', (doc, panel) => {
+      const rg = doc.createElement('div');
+      rg.setAttribute('role', 'radiogroup');
+      rg.textContent = 'Use system proxy Manual proxy';
+      const note = doc.createElement('p');
+      note.textContent = 'Works in light and dark system modes';
+      panel.appendChild(rg);
+      panel.appendChild(note);
+    });
+    const rProxy = settingsPanel.mountOrSyncSettingsSection({ lang: 'en', getLang: () => 'en', document: proxyEnv.doc });
+    assert.equal(rProxy.mounted, false, 'General/Proxy page with "Use system proxy" radiogroup must NOT mount Appearance bridge');
+    assert.equal(proxyEnv.doc.getElementById(settingsPanel.SETTINGS_SEC_ID), null);
+
+    // 2) Editor page with data-testid="editor-theme-select" must NOT false-match [data-testid*="theme"]
+    const editorEnv = makeScrollerEnv('Editor', (doc, panel) => {
+      const sel = doc.createElement('select');
+      sel.setAttribute('data-testid', 'editor-theme-select');
+      sel.textContent = 'Monokai Light Dark';
+      panel.appendChild(sel);
+    });
+    const rEditor = settingsPanel.mountOrSyncSettingsSection({ lang: 'en', getLang: () => 'en', document: editorEnv.doc });
+    assert.equal(rEditor.mounted, false, 'Editor page with editor-theme-select must NOT mount Appearance bridge');
+    assert.equal(editorEnv.doc.getElementById(settingsPanel.SETTINGS_SEC_ID), null);
+
+    // 3) Boolean data-active="" on settings-nav-item-Appearance MUST mount; data-active="false" must NOT mount
+    const boolActiveEnv = makeScrollerEnv('Aspetto', (doc) => {
+      const nav = doc.createElement('button');
+      nav.setAttribute('data-testid', 'settings-nav-item-Appearance');
+      nav.setAttribute('data-active', '');
+      doc.body.appendChild(nav);
+    });
+    const rBool = settingsPanel.mountOrSyncSettingsSection({ lang: 'en', getLang: () => 'en', document: boolActiveEnv.doc });
+    assert.equal(rBool.mounted, true, 'Boolean data-active="" on Appearance nav item must mount bridge');
+    assert.equal(boolActiveEnv.doc.getElementById(settingsPanel.SETTINGS_SEC_ID)?.parentElement, boolActiveEnv.panel);
+
+    const boolFalseEnv = makeScrollerEnv('Aspetto', (doc) => {
+      const nav = doc.createElement('button');
+      nav.setAttribute('data-testid', 'settings-nav-item-Appearance');
+      nav.setAttribute('data-active', 'false');
+      doc.body.appendChild(nav);
+    });
+    const rFalse = settingsPanel.mountOrSyncSettingsSection({ lang: 'en', getLang: () => 'en', document: boolFalseEnv.doc });
+    assert.equal(rFalse.mounted, false, 'data-active="false" on Appearance nav item must NOT mount bridge');
+  } finally {
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+    if (prevWin === undefined) delete globalThis.window;
+    else globalThis.window = prevWin;
+    if (prevStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevStorage;
+  }
 });

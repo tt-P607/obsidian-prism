@@ -18,6 +18,12 @@ import {
 import { writeConfigFileAtomicSync } from '../vendor/wallpaper/recipe-store.mjs';
 import { assertChainNoSymlinkSync } from '../sidecars/daemon/brain-archive.mjs';
 import { assertExportAncestorsNoSymlink } from '../src/daemon/prism-dock-reset.mjs';
+import { hasAnyLocalConversationFile, resolveLocalTranscriptPath } from '../src/daemon/telemetry-rollup-helpers.mjs';
+import {
+  probeBaseStorageBaselineDriftSync,
+  probeStorageBaselineDriftSync,
+  sampleStorageSettleSnapshot,
+} from '../sidecars/daemon/archive-storage-probe.mjs';
 
 const IS_WIN = process.platform === 'win32';
 
@@ -220,4 +226,94 @@ test('Windows live NTFS Junction at parent ~/.gemini works across media-security
     if (origCfgEnv === undefined) delete process.env.PRISM_WALLPAPER_CONFIG_PATH; else process.env.PRISM_WALLPAPER_CONFIG_PATH = origCfgEnv;
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('Issue #608: telemetry-rollup-helpers and archive-storage-probe honor trusted Windows root junctions while rejecting nested/untrusted junctions', { skip: !IS_WIN }, async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-issue-608-'));
+  const origUserProfile = process.env.USERPROFILE;
+  const origHome = process.env.HOME;
+  t.after(() => {
+    if (origUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = origUserProfile;
+    if (origHome === undefined) delete process.env.HOME; else process.env.HOME = origHome;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  const cid = '11111111-2222-3333-4444-555555555555';
+  const cidNested = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+
+  // 1) Plain ~/.gemini directory baseline
+  const plainHome = path.join(tmp, 'plain-home');
+  const plainConv = path.join(plainHome, '.gemini', 'antigravity', 'conversations');
+  const plainLogs = path.join(plainHome, '.gemini', 'antigravity', 'brain', cid, '.system_generated', 'logs');
+  fs.mkdirSync(plainConv, { recursive: true });
+  fs.mkdirSync(plainLogs, { recursive: true });
+  fs.writeFileSync(path.join(plainConv, `${cid}.pb`), 'stub', 'utf8');
+  fs.writeFileSync(path.join(plainLogs, 'transcript.jsonl'), '{}\n', 'utf8');
+  assert.equal(await hasAnyLocalConversationFile([cid], plainHome), true);
+  const plainInfo = await resolveLocalTranscriptPath(cid, plainHome);
+  assert.equal(plainInfo?.path, path.join(plainLogs, 'transcript.jsonl'));
+
+  // 2) Trusted ~/.gemini root NTFS Junction -> local data dir
+  const juncHome = path.join(tmp, 'junc-home');
+  const realGemini = path.join(tmp, 'real-gemini');
+  const realAgy = path.join(realGemini, 'antigravity');
+  const realConv = path.join(realAgy, 'conversations');
+  const realLogs = path.join(realAgy, 'brain', cid, '.system_generated', 'logs');
+  fs.mkdirSync(juncHome, { recursive: true });
+  fs.mkdirSync(realConv, { recursive: true });
+  fs.mkdirSync(realLogs, { recursive: true });
+  fs.writeFileSync(path.join(realConv, `${cid}.pb`), 'stub', 'utf8');
+  fs.writeFileSync(path.join(realLogs, 'transcript.jsonl'), '{}\n', 'utf8');
+  fs.symlinkSync(realGemini, path.join(juncHome, '.gemini'), 'junction');
+
+  assert.equal(await hasAnyLocalConversationFile([cid], juncHome), true);
+  const juncInfo = await resolveLocalTranscriptPath(cid, juncHome);
+  assert.ok(juncInfo);
+  assert.equal(
+    juncInfo.path.toLowerCase(),
+    path.join(fs.realpathSync.native(realAgy), 'brain', cid, '.system_generated', 'logs', 'transcript.jsonl').toLowerCase(),
+  );
+
+  // 3) Nested junction inside conversations/ or logs/ must still be rejected
+  const nestedTarget = path.join(tmp, 'nested-target');
+  fs.mkdirSync(nestedTarget, { recursive: true });
+  fs.writeFileSync(path.join(nestedTarget, 'transcript.jsonl'), '{}\n', 'utf8');
+  const nestedSysDir = path.join(realAgy, 'brain', cidNested, '.system_generated');
+  fs.mkdirSync(nestedSysDir, { recursive: true });
+  fs.symlinkSync(nestedTarget, path.join(nestedSysDir, 'logs'), 'junction');
+  assert.equal(await resolveLocalTranscriptPath(cidNested, juncHome), null);
+
+  const convNestedHome = path.join(tmp, 'conv-nested-home');
+  const convNestedReal = path.join(tmp, 'conv-nested-real');
+  fs.mkdirSync(convNestedHome, { recursive: true });
+  fs.mkdirSync(path.join(convNestedReal, 'antigravity'), { recursive: true });
+  fs.writeFileSync(path.join(nestedTarget, `${cid}.pb`), 'stub', 'utf8');
+  fs.symlinkSync(nestedTarget, path.join(convNestedReal, 'antigravity', 'conversations'), 'junction');
+  fs.symlinkSync(convNestedReal, path.join(convNestedHome, '.gemini'), 'junction');
+  assert.equal(await hasAnyLocalConversationFile([cid], convNestedHome), false);
+
+  // 4) Untrusted root junction targeting Windows system directory must still be rejected
+  const sysHome = path.join(tmp, 'sys-home');
+  fs.mkdirSync(sysHome, { recursive: true });
+  fs.symlinkSync('C:\\Windows', path.join(sysHome, '.gemini'), 'junction');
+  assert.equal(await hasAnyLocalConversationFile([cid], sysHome), false);
+  assert.equal(await resolveLocalTranscriptPath(cid, sysHome), null);
+
+  // 5) archive-storage-probe baseline & settle snapshot accept trusted ~/.gemini/antigravity junction
+  const subJuncHome = path.join(tmp, 'sub-junc-home');
+  const subGemini = path.join(subJuncHome, '.gemini');
+  const subRealAgy = path.join(tmp, 'sub-real-agy');
+  fs.mkdirSync(subGemini, { recursive: true });
+  fs.mkdirSync(path.join(subRealAgy, 'conversations'), { recursive: true });
+  fs.writeFileSync(path.join(subRealAgy, 'conversation_summaries.db'), 'db', 'utf8');
+  const agyJunc = path.join(subGemini, 'antigravity');
+  fs.symlinkSync(subRealAgy, agyJunc, 'junction');
+
+  process.env.USERPROFILE = subJuncHome;
+  process.env.HOME = subJuncHome;
+  const snap = sampleStorageSettleSnapshot(path.join(agyJunc, 'conversations'));
+  assert.ok(snap);
+  assert.equal(snap.baseFiles['conversation_summaries.db']?.exists, true);
+  assert.equal(probeBaseStorageBaselineDriftSync(path.join(agyJunc, 'conversations'), snap).busy, false);
+  assert.equal(probeStorageBaselineDriftSync(path.join(agyJunc, 'conversations'), snap).busy, false);
 });

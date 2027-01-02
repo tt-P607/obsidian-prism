@@ -3,67 +3,67 @@
   'use strict';
   if (!G) return;
 
-  const isFn = (v) => typeof v === 'function';
-  const isFin = (v) => typeof v === 'number' && Number.isFinite(v);
-
   const MODELS_CHART_CSS =
     '.ag-cs-home-panel' + '-body{display:flex;flex-direction:column;gap:12px;box-sizing:border-box;flex:auto;min-height:0;padding:14px;overflow:hidden auto}.' +
     'ag-cs-home-panel' + '-head{flex-wrap:wrap;row-gap:8px}.ag-cs-home-tab,.ag-cs-home-range{white-space:nowrap}' +
     '.ag-cs-home-ws-select{color-scheme:inherit}.ag-cs-home-ws-select option{background:var(--card,#141418);color:var(--foreground,#F2F2F5);}' +
-    '.agy-home{--_a:var(--ag-cs-accent);--_b:1px solid var(--_kb)}.ag-cs-hs-tg,.ag-cs-home-local-note{font-size:11px}' +
-    '.ag-cs-hs-tg{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border:var(--_b);border-radius:6px;background:var(--_tb);color:var(--foreground);font-family:inherit;font-weight:500;white-space:nowrap;cursor:pointer;&:hover{background:var(--ag-cs-hover-wash)}&[aria-pressed="true"]{color:var(--_a);border-color:color-mix(in srgb,currentColor 32%,#0000);background:color-mix(in srgb,currentColor 11%,#0000)}& svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}}' +
-    ':is(.ag-cs-home-ws-select,.ag-cs-hs-tg,.ag-cs-quota-refresh):focus-visible{outline:2px solid var(--_a);outline-offset:1px}' +
-    '.ag-cs-home-local-note{line-height:1.4;color:var(--muted-foreground);opacity:.86;padding-top:8px;border-top:var(--_b)}' +
-    'html :is(.ag-cs-home-chart-seg,.ag-cs-home-model-swatch,.ag-cs-home-focus-swatch)[data-ag-mc]{background-color:var(--_mc-d);}' +
-    ':is(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)) :is(.ag-cs-home-chart-seg,.ag-cs-home-model-swatch,.ag-cs-home-focus-swatch)[data-ag-mc]{background-color:var(--_mc-l);}' +
-    '.ag-cs-home-head-left{min-width:0}.ag-cs-home-tabs,.ag-cs-home-ranges{display:flex;align-items:center;gap:2px;padding:2px;border-radius:999px;background:var(--_k1);border:1px solid var(--_kb);box-shadow:var(--_kw)}' +
+    '.agy-home{--_a:var(--ag-cs-accent);--_b:1px solid var(--_kb)}' +
+    '.ag-cs-hs-tg,.ag-cs-home-focus-reset{font:500 11px var(--font-sans);padding:0 8px;border:var(--_b);border-radius:6px;background:var(--_tb);cursor:pointer;&:hover{background:var(--ag-cs-hover-wash)}}.ag-cs-hs-tg{display:inline-flex;align-items:center;gap:4px;height:24px;color:var(--foreground);white-space:nowrap;&[aria-pressed="true"]{color:var(--_a);border-color:color-mix(in srgb,currentColor 32%,#0000);background:color-mix(in srgb,currentColor 11%,#0000)}& svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}}' +
+    ':is(.ag-cs-home-ws-select,.ag-cs-hs-tg,.ag-cs-quota-refresh,.ag-cs-home-metric,.ag-cs-home-focus-reset):focus-visible{outline:2px solid var(--_a);outline-offset:1px}' +
+    '[data-ag-mc]{background-color:var(--_mc-d);fill:var(--_mc-d);&[data-ag-ramp="1"]{background-color:oklch(from var(--_mc-d) calc(.5 + .34*var(--ag-mc-s)) min(c,.12) h)}}' +
+    'html[data-ag-cs-theme="light"] [data-ag-mc]{background-color:var(--_mc-l);fill:var(--_mc-l);&[data-ag-ramp="1"]{background-color:oklch(from var(--_mc-l) calc(.66 - .3*var(--ag-mc-s)) min(c,.12) h)}}' +
+    '.ag-cs-home-head-left{min-width:0}.ag-cs-home-tabs,.ag-cs-home-ranges,.ag-cs-home-metrics{display:flex;align-items:center;gap:2px;padding:2px;border-radius:999px;background:var(--_k1);border:1px solid var(--_kb);box-shadow:var(--_kw)}' +
     '.ag-cs-home-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}@media (max-width:540px){.ag-cs-home-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}' +
     '.ag-cs-home-stat-label{color:var(--muted-foreground);font-size:10.5px;font-weight:500;line-height:15px;letter-spacing:.02em;opacity:.88;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ag-cs-home-fun{color:var(--secondary-foreground);font-size:12px;line-height:16px}' +
-    '.ag-cs-home-chart-plot{position:relative;height:152px;margin-left:var(--_ax);border-bottom:1px solid var(--_kd)}.ag-cs-home-chart-tick{position:absolute;left:calc(-1 * var(--_ax));width:calc(var(--_ax) - 6px);transform:translateY(50%);color:var(--muted-foreground);font-family:var(--ag-cs-mono-stack);font-size:10.5px;line-height:14px;text-align:right;font-variant-numeric:tabular-nums}' +
-    '.ag-cs-home-chart-bars{position:absolute;inset:0;z-index:2;display:flex;align-items:flex-end;gap:2px}.ag-cs-home-chart-col{display:flex;flex:1;flex-direction:column;justify-content:flex-end;min-width:0;border-radius:2px 2px 0 0;overflow:hidden;opacity:.78;transition:opacity .14s ease;transform-origin:50% 100%;animation:ag-b-gr .26s cubic-bezier(.22,1,.36,1) both;&:hover{opacity:1}}@keyframes ag-b-gr{0%{transform:scaleY(0)}to{transform:scaleY(1)}}' +
-    '.ag-cs-home-chart-axis{position:relative;height:14px;margin-left:var(--_ax)}.ag-cs-home-chart-label{position:absolute;top:0;color:var(--muted-foreground);font-family:var(--ag-cs-mono-stack);font-size:10.5px;line-height:14px;white-space:nowrap;font-variant-numeric:tabular-nums}' +
-    '.ag-cs-home-model-name{flex:0 1 auto;min-width:0;overflow:hidden;color:var(--foreground);font-size:12.5px;font-weight:500;line-height:18px;white-space:nowrap;text-overflow:ellipsis}.ag-cs-home-model-split{margin-left:auto;color:var(--muted-foreground);font-family:var(--ag-cs-mono-stack);font-size:11px;line-height:18px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.ag-cs-home-model-share{flex:none;width:46px;color:var(--foreground);font-family:var(--ag-cs-mono-stack);font-size:11.5px;font-weight:600;line-height:18px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.ag-cs-home-models-more{align-self:flex-start;padding:4px 4px 0}.ag-cs-home-models-more:hover{color:var(--foreground)}' +
-    '.ag-cs-home-chart-seg{cursor:pointer;transition:opacity 150ms ease,filter 150ms ease,box-shadow 150ms ease}.ag-cs-home-model[data-model-id]{cursor:pointer;transition:opacity 150ms ease,background-color 150ms ease,box-shadow 150ms ease}.ag-cs-home-chart-dot{cursor:pointer;pointer-events:auto;transition:opacity 150ms ease,r 150ms ease}' +
-    '.ag-cs-home-models-wrap[data-has-focus="1"] .ag-cs-home-chart-col{opacity:1}.ag-cs-home-models-wrap[data-has-focus="1"] [data-focus="dim"]{opacity:0.24}' +
-    '.ag-cs-home-models-wrap[data-has-focus="1"] .ag-cs-home-chart-seg[data-focus="active"]{opacity:1;filter:brightness(1.16);box-shadow:inset 0 0 0 1px rgba(255,255,255,0.52),0 0 8px color-mix(in srgb,var(--ag-cs-accent) 42%,transparent)}' +
-    '.ag-cs-home-models-wrap[data-has-focus="1"] .ag-cs-home-model[data-focus="active"]{opacity:1;background:color-mix(in srgb,var(--ag-cs-accent) 12%,transparent);box-shadow:inset 2px 0 0 var(--ag-cs-accent)}.ag-cs-home-models-wrap[data-has-focus="1"] .ag-cs-home-chart-dot[data-focus="active"]{opacity:1}' +
-    '.ag-cs-home-focus-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 9px;border-radius:6px;background:var(--_k1);border:1px solid var(--_kb);font-size:11px;color:var(--foreground)}.ag-cs-home-focus-info{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.ag-cs-home-focus-hint{font-size:11px;color:var(--muted-foreground);opacity:.86}' +
-    '.ag-cs-home-focus-swatch{flex:none;width:8px;height:8px;border-radius:2px}' +
-    '.ag-cs-home-focus-reset{appearance:none;flex:none;height:22px;padding:0 8px;border-radius:5px;border:1px solid var(--_kb);background:var(--_tb);color:var(--_a);font-family:inherit;font-size:11px;font-weight:500;cursor:pointer}.ag-cs-home-focus-reset:hover{background:var(--ag-cs-hover-wash)}' +
-    '.ag-cs-home-metrics{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:999px;background:var(--_k1);border:1px solid var(--_kb);box-shadow:var(--_kw)}.ag-cs-home-metric{appearance:none;margin:0;padding:2px 8px;border:1px solid transparent;border-radius:999px;background:0 0;color:var(--muted-foreground);font-family:inherit;font-size:11.5px;line-height:18px;white-space:nowrap;cursor:pointer;transition:var(--_t2),box-shadow .12s}.ag-cs-home-metric:hover:not([data-active]){background:var(--ag-cs-hover-wash);color:var(--foreground)}.ag-cs-home-metric[data-active]{background:var(--_k2);border-color:var(--_td);box-shadow:var(--_ks2);color:var(--foreground);font-weight:600}.ag-cs-home-metric:focus-visible{outline:2px solid var(--_a);outline-offset:1px}';
+    '.ag-cs-home-chart-plot{position:relative;height:152px;margin-left:var(--_ax);border-bottom:1px solid var(--_kd)}.ag-cs-home-chart-label,.ag-cs-home-chart-tick{position:absolute;color:var(--muted-foreground);font:10.5px/14px var(--ag-cs-mono-stack);font-variant-numeric:tabular-nums}.ag-cs-home-chart-tick{left:calc(-1 * var(--_ax));width:calc(var(--_ax) - 6px);transform:translateY(50%);text-align:right}' +
+    '.ag-cs-home-chart-bars{position:absolute;inset:0;z-index:2;display:flex;align-items:flex-end;gap:2px}.ag-cs-home-chart-col{display:flex;flex:1;flex-direction:column;justify-content:flex-end;min-width:0;border-radius:2px 2px 0 0;overflow:hidden;opacity:.92;transition:opacity .14s ease;transform-origin:50% 100%;animation:ag-b-gr .26s cubic-bezier(.22,1,.36,1) both;&:hover{opacity:1}}@keyframes ag-b-gr{0%{transform:scaleY(0)}to{transform:scaleY(1)}}' +
+    '.ag-cs-home-chart-dot{pointer-events:auto}' +
+    '.ag-cs-home-models-wrap [data-model-id]{cursor:pointer;transition:opacity .15s,background-color .15s}' +
+    '.ag-cs-home-chart-col:not(:empty){min-height:1px}' +
+    '.ag-cs-home-chart-seg{box-sizing:border-box;background-clip:padding-box;&[data-ag-ramp]{order:1}&[data-gap="model"]:not([data-focus="dim"]),&[data-gap][data-ag-ramp]{border-top:1px solid transparent}}' +
+    '.ag-cs-home-model[aria-expanded]::after{content:"";order:1;width:5px;height:5px;border:solid var(--muted-foreground);border-width:1px 1px 0 0;transform:rotate(45deg)}' +
+    '.ag-cs-home-model[aria-expanded="true"]::after{transform:rotate(135deg)}' +
+    '.ag-cs-home-model-name{min-width:0;overflow:hidden;color:var(--foreground);font:500 12.5px/18px var(--font-sans);white-space:nowrap;text-overflow:ellipsis}' +
+    '.ag-cs-home-model-split,.ag-cs-home-model-share{order:2;font:11px/18px var(--ag-cs-mono-stack);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}' +
+    '.ag-cs-home-model-split{margin-left:auto;color:var(--muted-foreground)}' +
+    '.ag-cs-home-model-share{flex:none;width:46px;color:var(--foreground);font-size:11.5px;font-weight:600}' +
+    '.ag-cs-home-models-more{align-self:flex-start;padding:4px 4px 0;&:hover{color:var(--foreground)}}' +
+    '.ag-cs-home-model-tier{padding:3px 4px 3px 20px;& span{font-size:11.5px;font-weight:400}& .ag-cs-home-model-name{width:8em;text-align:left}& .ag-cs-home-model-split{min-width:5em}}' +
+    '.ag-cs-home-model-track{flex:1;& span{display:block;min-width:8px}}' +
+    '.ag-cs-home-model,.ag-cs-home-model-tier{appearance:none;width:100%;border:0;background:none;font:inherit;&[hidden]{display:none}&:focus-visible{outline:2px solid var(--ag-cs-accent)}}' +
+    '.ag-cs-home-model-tier{display:flex;align-items:center;gap:8px;border-radius:var(--ag-cs-r-sm)}' +
+    '.ag-cs-home-chart-axis{position:relative;height:14px;margin-left:var(--_ax)}.ag-cs-home-chart-label{top:0;white-space:nowrap}' +
+    '.ag-cs-home-models-wrap[data-has-focus="1"] .ag-cs-home-chart-col{opacity:1}.ag-cs-home-models-wrap [data-focus="dim"]{opacity:.24}' +
+    '.ag-cs-home-models button[data-focus="dim"]{opacity:.6}.ag-cs-home-models button[data-focus="active"]:not([aria-pressed="false"]){background:color-mix(in srgb,var(--ag-cs-accent) 12%,transparent)}' +
+    '.ag-cs-home-focus-bar:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 9px;border-radius:6px;background:var(--_k1);border:1px solid var(--_kb);font-size:11px;color:var(--foreground)}.ag-cs-home-focus-info{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}' +
+    '.ag-cs-home-focus-swatch{flex:none;width:8px;height:8px;border-radius:2px}.ag-cs-home-focus-reset{flex:none;height:22px;color:var(--_a)}.ag-cs-home-metric{padding:2px 8px;font-size:11.5px}';
 
-  const MODELS_CHART_I18N = Object.freeze({
-    'zh-CN': { focusLabel: '聚焦模型', resetAll: '恢复全览' },
-    'zh-TW': { focusLabel: '聚焦模型', resetAll: '恢復全覽' },
-    en: { focusLabel: 'Focused', resetAll: 'Reset View' },
-    ja: { focusLabel: 'フォーカス中', resetAll: '全体に戻す' },
-    ko: { focusLabel: '포커스', resetAll: '전체 보기' },
-    es: { focusLabel: 'Enfocado', resetAll: 'Ver todo' },
-    fr: { focusLabel: 'Ciblé', resetAll: 'Tout afficher' },
-    de: { focusLabel: 'Fokussiert', resetAll: 'Alle zeigen' },
-    tr: { focusLabel: 'Odak', resetAll: 'Tümünü göster' },
-    vi: { focusLabel: 'Tập trung', resetAll: 'Xem tất cả' },
-    'pt-BR': { focusLabel: 'Em foco', resetAll: 'Ver tudo' },
-    ru: { focusLabel: 'Фокус', resetAll: 'Сбросить вид' },
-  });
+  // Columns after resetAll follow descending strength, then the unspecified label.
+  const MODELS_CHART_I18N = Object.freeze(Object.fromEntries(
+    `zh-CN|聚焦模型|恢复全览|思考|最高|超高|极高|高|中|低|最低|未标注
+zh-TW|聚焦模型|恢復全覽|思考|最高|超高|極高|高|中|低|最低|未標註
+en|Focused|Reset View|Thinking|Max|Ultra|XHigh|High|Medium|Low|Minimal|Unspecified
+ja|フォーカス中|全体に戻す|思考|最大|ウルトラ|極高|高|中|低|最小|未指定
+ko|포커스|전체 보기|사고|최대|울트라|매우 높음|높음|중간|낮음|최소|미지정
+es|Enfocado|Ver todo|Razonamiento|Máximo|Ultra|Muy alto|Alto|Medio|Bajo|Mínimo|Sin indicar
+fr|Ciblé|Tout afficher|Réflexion|Max|Ultra|Très élevé|Élevé|Moyen|Faible|Minimal|Non précisé
+de|Fokussiert|Alle zeigen|Denken|Maximal|Ultra|Sehr hoch|Hoch|Mittel|Niedrig|Minimal|Ohne Angabe
+tr|Odak|Tümünü göster|Düşünme|Maksimum|Ultra|Çok yüksek|Yüksek|Orta|Düşük|Minimum|Belirtilmedi
+vi|Tập trung|Xem tất cả|Suy luận|Tối đa|Siêu cao|Rất cao|Cao|Trung bình|Thấp|Tối thiểu|Chưa rõ
+pt-BR|Em foco|Ver tudo|Raciocínio|Máximo|Ultra|Muito alto|Alto|Médio|Baixo|Mínimo|Não informado
+ru|Фокус|Сбросить вид|Размышление|Макс.|Ультра|Очень высокий|Высокий|Средний|Низкий|Минимум|Не указано`.split('\n').map(row => {
+      const [lang, focusLabel, resetAll, ...labels] = row.split('|');
+      return [lang, { focusLabel, resetAll, labels }];
+    })
+  ));
 
-  const normalizeChartLang = (lang) => {
-    const raw = String(lang || '').trim();
-    if (MODELS_CHART_I18N[raw]) return raw;
-    const low = raw.toLowerCase();
-    if (/^(?:zh|yue)/.test(low)) return /[-_](?:tw|hant|hk|mo)/.test(low) ? 'zh-TW' : 'zh-CN';
-    if (low.startsWith('pt')) return 'pt-BR';
-    if (low.startsWith('vi')) return 'vi';
-    if (/^ru(?:$|-)|^(?:russian|русский)$/.test(low)) return 'ru';
-    const match = low.match(/^(en|ja|ko|es|fr|de|tr)/);
-    return match ? match[1] : 'en';
-  };
-
-  const getChartStrings = (lang) => MODELS_CHART_I18N[normalizeChartLang(lang)] || MODELS_CHART_I18N.en;
+  const normalizeChartLang = G.__agCsUsageCore?.resolveLang ||
+    (typeof module === 'object' && module.exports ? require('../../usage-core.js').resolveLang : lang => lang);
+  const getChartStrings = lang => MODELS_CHART_I18N[normalizeChartLang(lang)] || MODELS_CHART_I18N.en;
 
   const parsePaletteGroups = (s) => s.split(' ').map((p) => p.split('/').map((x) => '#' + x));
   const [P_GM, P_CL, P_GP, P_DS, P_OV] =
-    '4F8BFF/2563EB 22D3EE/0891B2 818CF8/4F46E5 2DD4BF/0D9488 93C5FD/1E40AF|F59E0B/D97706 FB7185/E11D48 F97316/C2410C FBBF24/B45309 F43F5E/BE123C|34D399/059669 A3E635/65A30D 4ADE80/16A34A 5EEAD4/0F766E|A78BFA/7C3AED E879F9/C026D3 C084FC/9333EA F472B6/DB2777|38BDF8/0284C7 EC4899/BE185D 84CC16/4D7C0F FB923C/EA580C C4B5FD/6D28D9 FACC15/CA8A04 14B8A6/115E59 94A3B8/475569'
+    '4E85E8/0642A5 59DB8D/0DAC60 D096FF/9051BE 8CD7FE/019FD5 AE59B4/6C0A73 0CA59A/00776F|E9A800/7E5900 E86868/810018 FEBFC3/C23B53 A07D00/B38C02|84CC16/4D7C0F A3E635/65A30D 4ADE80/16A34A 5EEAD4/0F766E|A78BFA/7C3AED E879F9/C026D3 C084FC/9333EA F472B6/DB2777|94A3B8/475569 C4B5FD/6D28D9 38BDF8/0284C7 EC4899/BE185D FB923C/EA580C FACC15/CA8A04 14B8A6/115E59 D1D5DB/6B7280'
       .split('|')
       .map(parsePaletteGroups);
   const MODEL_CAMP_PALETTES = { gemini: P_GM, claude: P_CL, gpt: P_GP, deepseek: P_DS };
@@ -71,358 +71,344 @@
 
   const detectModelCamp = (id) => {
     const s = String(id || '').toLowerCase();
-    if (/gemini|neon|carbon|hydrogen|argon|helium|orchestrator|palm|bard/.test(s)) return 'gemini';
+    if (/gemini|neon|carbon|hydrogen|argon|helium|palm|bard/.test(s)) return 'gemini';
     if (/claude|anthropic|opus|sonnet|haiku/.test(s)) return 'claude';
     if (/gpt|openai|codex|chatgpt|\bo[134](?:-|\b)/.test(s)) return 'gpt';
     if (/deepseek/.test(s)) return 'deepseek';
     return 'other';
   };
 
-  const hslToHex = (hDeg, sPct, lPct) => {
-    const h = (((hDeg % 360) + 360) % 360) / 360;
-    const s = sPct / 100;
-    const l = lPct / 100;
-    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-    const p = 2 * l - q;
-    const ch = (t) => {
-      const k = t < 0 ? t + 1 : t > 1 ? t - 1 : t;
-      const v = k < 1 / 6 ? p + (q - p) * 6 * k : k < 0.5 ? q : k < 2 / 3 ? p + (q - p) * (2 / 3 - k) * 6 : p;
-      return Math.round(v * 255).toString(16).padStart(2, '0').toUpperCase();
+  // HSL channels at a golden-angle hue for models beyond the fixed palette.
+  const hslToHex = (hue, lightness) => {
+    const channel = offset => {
+      const k = (offset + hue / 30) % 12;
+      const value = lightness - .26 * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+      return Math.round(value * 255).toString(16).padStart(2, '0');
     };
-    return '#' + ch(h + 1 / 3) + ch(h) + ch(h - 1 / 3);
+    return ('#' + [0, 8, 4].map(channel).join('')).toUpperCase();
   };
 
-  const resolveHomeModelColours = (ids, fbIdx) => {
-    const usedD = new Set();
-    const usedL = new Set();
-    const out = {};
-    let seq = 0;
-    const uniq = [...new Set((Array.isArray(ids) ? ids : []).filter(Boolean))].sort();
-    const ordered = [...uniq.filter((id) => /\bhelium\b/i.test(id)), ...uniq.filter((id) => !/\bhelium\b/i.test(id))];
-    for (const id of ordered) {
+  const resolveHomeModelColours = (ids) => {
+    const used = new Set(), out = Object.create(null);
+    const free = ([dark, light]) => !used.has(dark) && !used.has(light);
+    let hue = 0;
+    for (const id of [...new Set(ids)].sort()) {
       const camp = detectModelCamp(id);
-      let picked =
-        (/\bhelium\b/i.test(id) && !usedD.has('#2DD4BF') && !usedL.has('#0D9488') ? ['#2DD4BF', '#0D9488'] : null) ||
-        [...(MODEL_CAMP_PALETTES[camp] || []), ...MODEL_ALL_FALLBACKS].find((p) => !usedD.has(p[0]) && !usedL.has(p[1])) ||
-        null;
-      if (!picked) {
-        let h = 2166136261;
-        for (let i = 0; i < id.length; i += 1) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
-        for (let st = 0, bH = (h >>> 0) % 360; st < 360; st += 1) {
-          const hue = (bH + st * 137.508) % 360;
-          const dH = hslToHex(hue, 76, st % 2 ? 54 : 64);
-          const lH = hslToHex(hue, 72, st % 2 ? 34 : 42);
-          if (!usedD.has(dH) && !usedL.has(lH)) {
-            picked = [dH, lH];
-            break;
-          }
-        }
+      const palette = /\bhelium\b/i.test(id) ? [['#2DD4BF', '#0D9488']] : MODEL_CAMP_PALETTES[camp] || [];
+      let pair = palette.find(free) || MODEL_ALL_FALLBACKS.find(free);
+      // A very long custom-model list can exhaust distinct rounded RGB values.
+      for (let tries = 0; !pair && tries < 32; tries++) {
+        hue = (hue + 137.508) % 360;
+        const candidate = [hslToHex(hue, .64), hslToHex(hue, .4)];
+        if (free(candidate)) pair = candidate;
       }
-      usedD.add(picked[0]);
-      usedL.add(picked[1]);
-      out[id] = { idx: fbIdx && Number.isInteger(fbIdx[id]) ? fbIdx[id] : seq % 10, dark: picked[0], light: picked[1], camp };
-      seq += 1;
+      const [dark, light] = pair || P_OV[0];
+      used.add(dark).add(light);
+      out[id] = { dark, light, camp };
     }
     return out;
   };
 
-  const isLightHomeTheme = (d) =>
-    d?.documentElement?.getAttribute?.('data-ag-cs-theme') === 'light' ||
-    /(?:^|\s)(?:theme-light|light-theme|light)(?:\s|$)/.test(String(d?.body?.className || ''));
-
-  const applyModelSwatchColor = (el, spec, lightNow) => {
-    if (!el || !spec) return el;
-    const c = lightNow ? spec.light : spec.dark;
-    const st = el.style;
-    el.setAttribute('data-color', String(spec.idx ?? 0));
-    el.setAttribute('data-ag-mc', c);
-    if (st) {
-      if (isFn(st.setProperty)) {
-        st.setProperty('--_mc-d', spec.dark);
-        st.setProperty('--_mc-l', spec.light);
-      } else {
-        st.background = c;
-      }
-    }
+  const applyModelSwatchColor = (el, spec, step) => {
+    if (!el.style.setProperty) { el.style.background = spec.dark; return el; }
+    el.setAttribute('data-ag-mc', '1');
+    el.style.setProperty('--_mc-d', spec.dark);
+    el.style.setProperty('--_mc-l', spec.light);
+    if (step != null) el.style.setProperty('--ag-mc-s', step);
     return el;
   };
 
-  const buildSplinePaths = (series, top, nP) => {
-    const f = (v) => v.toFixed(1);
-    const cl = (v, a, b) => Math.max(a, Math.min(b, v));
-    const pts = series.map((v, i) => [nP < 2 ? 500 : ((i + 0.5) / nP) * 1000, Math.max(2, 160 - (top > 0 ? (v / top) * 160 : 0))]);
-    let dl = nP < 2 ? `M0 ${f(pts[0][1])} L1000 ${f(pts[0][1])}` : `M${f(pts[0][0])} ${f(pts[0][1])}`;
-    for (let i = 0; i < nP - 1; i += 1) {
-      const a = pts[i ? i - 1 : 0];
-      const b = pts[i];
-      const c = pts[i + 1];
-      const e = pts[i + 2 < nP ? i + 2 : nP - 1];
-      const lo = Math.min(b[1], c[1]);
-      const hi = Math.max(b[1], c[1]);
-      dl += ` C${f(b[0] + (c[0] - a[0]) / 6)} ${f(cl(b[1] + (c[1] - a[1]) / 6, lo, hi))} ${f(c[0] - (e[0] - b[0]) / 6)} ${f(cl(c[1] - (e[1] - b[1]) / 6, lo, hi))} ${f(c[0])} ${f(c[1])}`;
+  // Rollup has already selected the metric for tokens and daily totals.
+  // Cache hit rate always includes reads, even when displayed input excludes them.
+  const groupHomeModels = (models = [], days = [], metricMode, lang) => {
+    const groups = new Map(), refs = new Map();
+    const labels = getChartStrings(lang).labels;
+    const tiers = MODELS_CHART_I18N.en.labels.slice(0, -1);
+    for (const model of models) {
+      const raw = model.id;
+      const [, id, suffix] = /^(.+?) \(([^()]+)\)$/.exec(raw) || [null, raw, ''];
+      const name = suffix.trim().replace(/^extra( high)?$/i, 'XHigh');
+      const rank = tiers.findIndex(t => t.toLowerCase() === name.toLowerCase());
+      const tier = tiers[rank] || name;
+      const group = groups.get(id) || { id, subs: [] };
+      groups.set(id, group);
+      let sub = group.subs.find(s => s.tier === tier);
+      if (!sub) {
+        // A symbol keeps tier keys separate from every possible literal model ID.
+        sub = { id: Symbol(tier), tier, rank: rank < 0 ? (tier ? 8 : 9) : rank, label: labels[rank] || tier || labels[8] };
+        group.subs.push(sub);
+      }
+      const pair = [group, sub];
+      refs.set(raw, pair);
+      for (const item of pair) {
+        for (const key of ['tokens', 'input', 'output', 'cacheRead', 'cacheWrite', 'subagentTokens', 'sessions']) {
+          item[key] = (item[key] || 0) + (model[key] || 0);
+        }
+        const input = item.input + item.cacheWrite + item.cacheRead;
+        item.cacheHitRate = input ? item.cacheRead / input : null;
+        item.inp = metricMode === 'billable' ? input - item.cacheRead : input;
+      }
     }
-    const areaD = `${dl} L${nP < 2 ? 1000 : f(pts[nP - 1][0])} 160 L${nP < 2 ? 0 : f(pts[0][0])} 160 Z`;
-    return { pts, lineD: dl, areaD };
+    const list = [...groups.values()].sort((a, b) => b.tokens - a.tokens || a.id.localeCompare(b.id));
+    for (const group of list) {
+      const subs = group.subs;
+      group.multi = subs.length > 1;
+      subs.sort((a, b) => a.rank - b.rank || a.tier.localeCompare(b.tier));
+      subs.forEach((sub, i) => { sub.step = 1 - i / (subs.length - 1 || 1); });
+    }
+    const cols = days.map(({ date, models }) => {
+      const by = new Map();
+      let total = 0;
+      for (const [raw, value] of Object.entries(models)) {
+        total += value;
+        for (const item of refs.get(raw) || []) by.set(item.id, (by.get(item.id) || 0) + value);
+      }
+      return { date, total, by };
+    });
+    return { groups: list, cols };
+  };
+
+  const buildSplinePaths = (series, top) => {
+    const count = series.length;
+    const pts = series.map((v, i) => [(i + .5) * 1000 / count, Math.max(2, 160 - v * 160 / top)]);
+    // Horizontal tangents keep the cubic between adjacent totals, including zero days.
+    let lineD = 'M' + pts[0].join(' ');
+    if (count === 1) lineD = 'M0 ' + pts[0][1] + 'h1000';
+    for (let i = 1; i < count; i++) {
+      const [x, y] = pts[i], [lastX, lastY] = pts[i - 1];
+      const mid = (lastX + x) / 2;
+      lineD += `C${mid} ${lastY} ${mid} ${y} ${x} ${y}`;
+    }
+    const left = count === 1 ? 0 : pts[0][0];
+    return { pts, lineD, areaD: `${lineD}V160H${left}Z` };
   };
 
   const renderModelsView = ({
-    panel, doc, data, ui, fb, lang, modelsExpanded, focusedModelId, emptyModelsText,
-    onToggleExpanded, onFocusChange, makeLocalNote, fmtTok, fmtD, fmt, usageCore, runGuardedMut, isDestroyed,
+    panel, doc, data, ui, fb, lang, modelsExpanded, focusedModelId, focusedTier, emptyModelsText, mk, sp, dv, bt, ap, mkSv,
+    onToggleExpanded, onFocusChange, fmtTok, fmtD, fmt, usageCore, runGuardedMut, isDestroyed,
   }) => {
-    const HC = 'ag-cs-home-';
-    const mk = (tag, cls, txt, attrs) => {
-      if (txt && typeof txt === 'object') { attrs = txt; txt = null; }
-      const e = doc.createElement(tag);
-      if (cls) e.className = cls;
-      if (txt != null) e.textContent = txt;
-      if (attrs) for (const k in attrs) e.setAttribute(k, attrs[k]);
-      return e;
-    };
-    const sp = (c, t, a) => mk('span', c, t, a);
-    const dv = (c, t, a) => mk('div', c, t, a);
-    const bt = (c, t, fn, a) => { const e = mk('button', c, t, a); e.type = 'button'; e.addEventListener('click', fn); return e; };
-    const ap = (p, ...cs) => { for (const c of cs) if (c) p.appendChild(c); return p; };
-    const mkSv = (tag, attrs) => {
-      const n = doc.createElementNS('http://www.w3.org/2000/svg', tag);
-      for (let i = 0; i < attrs.length; i += 2) n.setAttribute(attrs[i], String(attrs[i + 1]));
-      return n;
-    };
-
-    const models = data.models || [];
-    const emptyMsg = emptyModelsText || ui.noModelUsage || 'No model usage data yet';
-    if (!models.length) {
-      return ap(panel, dv(HC + 'models-empty', emptyMsg), makeLocalNote());
+    const HC = 'ag-cs-home-', chart = HC + 'chart-', model = HC + 'model';
+    const { groups, cols } = data;
+    if (!groups.length) {
+      if (focusedModelId) onFocusChange('');
+      return ap(panel, dv(model + 's-empty', emptyModelsText));
     }
-
-    const columns = data.modelDays || [];
-    const ids = models.map((m) => m.id);
-    for (const col of columns) for (const id in col.models || {}) ids.push(id);
-    const uniqueIds = new Set(ids);
-    let activeFocus = focusedModelId && uniqueIds.has(focusedModelId) ? focusedModelId : '';
-    if (activeFocus !== (focusedModelId || '') && isFn(onFocusChange)) onFocusChange(activeFocus, { silent: true });
-
-    const colourSpecs = resolveHomeModelColours(ids);
-    const mcOf = (id) => colourSpecs[id] || { idx: 0, dark: '#4F8BFF', light: '#2563EB' };
-    const lightNow = isLightHomeTheme(doc);
     const strings = getChartStrings(lang);
-    const totalAll = models.reduce((s, m) => s + m.tokens, 0);
-
-    const wrap = dv(HC + 'models-wrap', {
-      'data-has-focus': activeFocus ? '1' : '0',
-      'data-focused-model': activeFocus,
-      'data-metric-mode': data.metricMode === 'billable' ? 'billable' : 'all',
-    });
-    const interactiveTargets = [];
-    let trendAreaEl = null;
-    let trendLineEl = null;
-    let peakDotEl = null;
-    let dayTotals = [];
-    let chartTop = 0;
-
-    // Focus status bar + reset action
+    const colours = resolveHomeModelColours(groups.map(g => g.id));
+    const total = groups.reduce((sum, g) => sum + g.tokens, 0);
+    const share = value => total ? (value * 100 / total).toFixed(1) + '%' : '—';
+    const ratio = (value, group) => Math.round(value * 100 / (group.tokens || 1)) + '%';
+    const wrap = dv(model + 's-wrap', { 'data-metric-mode': data.metricMode || 'all' });
+    const list = dv(model + 's');
     const focusBar = dv(HC + 'focus-bar', { 'data-ag-hs-focus-bar': '1' });
-    const focusInfo = sp(HC + 'focus-info');
-    const focusSwatch = sp(HC + 'focus-swatch');
-    const focusText = sp(HC + 'focus-text');
-    ap(focusInfo, focusSwatch, focusText);
-    const resetBtn = bt(HC + 'focus-reset', strings.resetAll, (ev) => {
-      ev?.stopPropagation?.();
-      setFocus('');
-    }, { 'data-ag-hs-focus-reset': '1' });
-    ap(focusBar, focusInfo, resetBtn);
-    focusBar.hidden = !activeFocus;
+    const focusSwatch = sp(HC + 'focus-swatch'), focusText = sp();
+    const reset = bt(HC + 'focus-reset', strings.resetAll, () => select(), { 'data-ag-hs-focus-reset': '1' });
+    ap(focusBar, ap(sp(HC + 'focus-info'), focusSwatch, focusText), reset);
 
-    const updateFocusUi = (nextId) => {
-      activeFocus = nextId && uniqueIds.has(nextId) ? nextId : '';
-      wrap.setAttribute('data-has-focus', activeFocus ? '1' : '0');
-      wrap.setAttribute('data-focused-model', activeFocus);
-      for (const item of interactiveTargets) {
-        const mId = item.getAttribute('data-model-id') || '';
-        item.setAttribute('data-focus', !activeFocus ? 'none' : mId === activeFocus ? 'active' : 'dim');
+    const limit = usageCore.HOME_MODEL_ROWS;
+    // The panel caches rollups across tabs. Keep DOM references local to this render.
+    const rows = new Map(), targets = [];
+    let active, selected, more, trend;
+    const highlight = (group, sub) => {
+      for (const [el, owner, part] of targets) {
+        const hit = group === owner && (!sub || !part || part === sub);
+        const state = !group ? 'none' : hit ? 'active' : 'dim';
+        if (el.getAttribute('data-focus') !== state) el.setAttribute('data-focus', state);
       }
-      if (activeFocus) {
-        const rec = models.find((m) => m.id === activeFocus);
-        const pct = rec && totalAll > 0 ? ((Math.round((rec.tokens / totalAll) * 1000) / 10).toFixed(1) + '%') : '';
-        applyModelSwatchColor(focusSwatch, mcOf(activeFocus), lightNow);
-        focusText.textContent = `${strings.focusLabel}: ${activeFocus}${rec ? ` (${fmtTok(rec.tokens)}${pct ? ' · ' + pct : ''})` : ''}`;
+    };
+    const select = (group, sub) => {
+      active = group;
+      selected = sub;
+      const id = group?.id || '';
+      wrap.setAttribute('data-has-focus', group ? '1' : '0');
+      wrap.setAttribute('data-focused-model', id);
+      focusBar.hidden = !group;
+      const item = sub || group;
+      if (group) {
+        if (rows.get(group).hidden) showAll(true);
+        applyModelSwatchColor(focusSwatch, colours[id], sub?.step);
+        focusSwatch.setAttribute('data-ag-ramp', sub ? '1' : '0');
+        focusText.textContent = strings.focusLabel + ': ' + id + (sub ? ' · ' + sub.label : '') + ' (' + fmtTok(item.tokens) + ' · ' + share(item.tokens) + ')';
       }
-      focusBar.hidden = !activeFocus;
-
-      if (trendLineEl && trendAreaEl && columns.length && chartTop > 0) {
-        const series = activeFocus
-          ? columns.map((col) => (col.models && col.models[activeFocus]) || 0)
-          : dayTotals;
-        const { lineD, areaD } = buildSplinePaths(series, chartTop, columns.length);
-        trendAreaEl.setAttribute('d', areaD);
-        trendLineEl.setAttribute('d', lineD);
-        if (peakDotEl) {
-          let pVal = 0;
-          let pIdx = 0;
-          for (let i = 0; i < series.length; i += 1) {
-            if (series[i] > pVal) { pVal = series[i]; pIdx = i; }
-          }
-          peakDotEl.style.left = `${columns.length < 2 ? 50 : ((pIdx + 0.5) / columns.length) * 100}%`;
-          peakDotEl.style.bottom = `${Math.min(99, (pVal / chartTop) * 100).toFixed(2)}%`;
+      for (const g of groups) {
+        const open = g === group;
+        rows.get(g).setAttribute(g.multi ? 'aria-expanded' : 'aria-pressed', String(open));
+        if (g.multi) {
+          rows.get(g).nextSibling.hidden = !open;
+          for (const s of g.subs) rows.get(s).setAttribute('aria-pressed', String(s === sub));
         }
       }
+      for (const [el, owner, part] of targets) {
+        if (!part || el === rows.get(part)) continue;
+        if (owner === group) el.setAttribute('data-ag-ramp', '1');
+        else el.removeAttribute('data-ag-ramp');
+      }
+      highlight(group, sub);
+      trend?.(item);
+      onFocusChange(id, sub?.tier);
     };
-
-    const setFocus = (nextId) => {
-      const target = nextId === activeFocus ? '' : (nextId || '');
-      updateFocusUi(target);
-      if (isFn(onFocusChange)) onFocusChange(activeFocus);
-    };
-
-    if (columns.length) {
-      let peak = 0;
-      let peakIdx = -1;
-      dayTotals = columns.map((col, ci) => {
-        let sum = 0;
-        for (const k in col.models) sum += col.models[k];
-        if (sum > peak) { peak = sum; peakIdx = ci; }
-        return sum;
+    const bind = (el, owner, part) => {
+      el.setAttribute('data-model-id', owner.id);
+      targets.push([el, owner, part]);
+      el.addEventListener('click', ev => {
+        ev.stopPropagation();
+        if (active !== owner) select(owner);
+        else if (part) select(owner, selected === part ? undefined : part);
+        else select();
       });
-      chartTop = usageCore.axisMax(peak);
-      const cC = HC + 'chart-';
-      const plot = dv(cC + 'plot');
-      const bars = dv(cC + 'bars');
-      for (const at of [1, 0.75, 0.5, 0.25, 0]) {
-        const tick = sp(cC + 'tick', chartTop > 0 ? fmtTok(chartTop * at) : '');
-        tick.style.bottom = `${at * 100}%`;
+      el.addEventListener('mouseenter', () => {
+        if (!active || (owner === active && el === rows.get(part))) highlight(owner, active && part);
+      });
+      el.addEventListener('mouseleave', () => highlight(active, selected));
+      return el;
+    };
+
+    if (cols.length) {
+      const totals = cols.map(c => c.total);
+      const top = usageCore.axisMax(Math.max(...totals));
+      const plot = dv(chart + 'plot'), bars = dv(chart + 'bars'), axis = dv(chart + 'axis');
+      for (const at of [1, .75, .5, .25, 0]) {
+        const tick = sp(chart + 'tick', top ? fmtTok(top * at) : '');
+        tick.style.bottom = at * 100 + '%';
         ap(plot, tick);
       }
-
-      const dayTopModels = [];
-      for (let ci = 0; ci < columns.length; ci += 1) {
-        const col = columns[ci];
-        const dayTotal = dayTotals[ci];
-        const colEl = sp(cC + 'col');
-        colEl.title = `${fmtD(fmt, col.date)} · ${fmtTok(dayTotal)}`;
-        colEl.style.height = `${chartTop > 0 ? (dayTotal / chartTop) * 100 : 0}%`;
-        const sortedSegs = Object.entries(col.models || {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-        if (sortedSegs[0]) dayTopModels[ci] = sortedSegs[0][0];
-        for (const [mId, tok] of sortedSegs) {
-          const seg = applyModelSwatchColor(sp(cC + 'seg', '', { 'data-model-id': mId }), mcOf(mId), lightNow);
-          seg.style.height = `${dayTotal > 0 ? (tok / dayTotal) * 100 : 0}%`;
-          seg.addEventListener('click', (ev) => {
-            ev?.stopPropagation?.();
-            setFocus(mId);
-          });
-          interactiveTargets.push(seg);
-          ap(colEl, seg);
+      const stack = [...groups].reverse();
+      const labels = cols.map(c => fmtD(fmt, c.date));
+      const leaders = [];
+      for (const [i, { total, by }] of cols.entries()) {
+        const col = sp(chart + 'col');
+        col.title = labels[i] + ' · ' + fmtTok(total);
+        let peak = 0;
+        col.style.height = total * 100 / (top || 1) + '%';
+        for (const g of stack) {
+          const amount = by.get(g.id);
+          if (!amount) continue;
+          if (amount >= peak) {
+            peak = amount;
+            leaders[i] = g;
+          }
+          const parts = g.subs.filter(s => by.get(s.id));
+          const detail = g.multi ? '\n' + parts.map(s => s.label + ' ' + fmtTok(by.get(s.id))).join(' · ') : '';
+          for (const s of parts) {
+            const value = by.get(s.id);
+            const seg = bind(sp(chart + 'seg'), g, g.multi ? s : null);
+            applyModelSwatchColor(seg, colours[g.id], s.step);
+            seg.title = col.title + '\n' + g.id + ': ' + fmtTok(amount) + ' / ' + fmtTok(total) + detail;
+            seg.style.height = value * 100 / total + '%';
+            if (value * 152 >= top * 4) seg.setAttribute('data-gap', s === parts[0] ? 'model' : 'tier');
+            ap(col, seg);
+          }
         }
-        ap(bars, colEl);
+        ap(bars, col);
       }
       ap(plot, bars);
-
-      if (chartTop > 0 && isFn(doc?.createElementNS)) {
-        const nP = dayTotals.length;
-        const svg = mkSv('svg', ['class', cC + 'svg', 'viewBox', '0 0 1000 160', 'preserveAspectRatio', 'none', 'aria-hidden', 'true']);
-        const lg = mkSv('linearGradient', ['id', 'ag-cs-ag', 'x1', 0, 'y1', 0, 'x2', 0, 'y2', 1]);
-        for (const [o, p] of [[0, 0.22], [62, 0.05], [100, 0]]) {
-          ap(lg, mkSv('stop', ['offset', o + '%', 'stop-color', 'currentColor', 'stop-opacity', p]));
+      if (top && doc.createElementNS) {
+        const svgNode = (tag, attrs) => mkSv(doc, tag, attrs);
+        const svg = svgNode('svg', ['class', chart + 'svg', 'viewBox', '0 0 1000 160', 'preserveAspectRatio', 'none', 'aria-hidden', 'true']);
+        const gradient = svgNode('linearGradient', ['id', 'ag-cs-ag', 'x1', 0, 'y1', 0, 'x2', 0, 'y2', 1]);
+        for (const [offset, opacity] of [[0, .22], [62, .05], [100, 0]]) {
+          ap(gradient, svgNode('stop', ['offset', offset + '%', 'stop-color', 'currentColor', 'stop-opacity', opacity]));
         }
-        ap(svg, ap(mkSv('defs', []), lg));
+        ap(svg, ap(svgNode('defs', []), gradient));
         for (const y of [0, 40, 80, 120]) {
-          ap(svg, mkSv('line', ['class', cC + 'grid', 'x1', 0, 'y1', y, 'x2', 1000, 'y2', y, 'vector-effect', 'non-scaling-stroke']));
+          ap(svg, svgNode('line', ['class', chart + 'grid', 'x1', 0, 'y1', y, 'x2', 1000, 'y2', y, 'vector-effect', 'non-scaling-stroke']));
         }
-        const { pts, lineD, areaD } = buildSplinePaths(dayTotals, chartTop, nP);
-        trendAreaEl = mkSv('path', ['class', cC + 'area', 'd', areaD, 'fill', 'url(#ag-cs-ag)']);
-        trendLineEl = mkSv('path', ['class', cC + 'line', 'd', lineD, 'fill', 'none', 'vector-effect', 'non-scaling-stroke']);
-        ap(svg, trendAreaEl, trendLineEl);
-
-        for (let ci = 0; ci < pts.length; ci += 1) {
-          const domModel = dayTopModels[ci];
-          if (!domModel) continue;
-          const dotNode = mkSv('circle', [
-            'class', cC + 'dot',
-            'cx', pts[ci][0].toFixed(1),
-            'cy', pts[ci][1].toFixed(1),
-            'r', '3',
-            'fill', lightNow ? mcOf(domModel).light : mcOf(domModel).dark,
-            'data-model-id', domModel,
-          ]);
-          dotNode.addEventListener('click', (ev) => {
-            ev?.stopPropagation?.();
-            setFocus(domModel);
+        const area = svgNode('path', ['class', chart + 'area', 'fill', 'url(#ag-cs-ag)']);
+        const line = svgNode('path', ['class', chart + 'line', 'fill', 'none', 'vector-effect', 'non-scaling-stroke']);
+        const peak = sp(chart + 'peak', { 'aria-hidden': 'true' });
+        ap(plot, ap(svg, area, line), peak);
+        const dots = leaders.map(g => {
+          const dot = bind(svgNode('circle', ['class', chart + 'dot', 'r', 3]), g);
+          applyModelSwatchColor(dot, colours[g.id]);
+          ap(svg, dot);
+          return dot;
+        });
+        trend = item => {
+          const series = item ? cols.map(c => c.by.get(item.id) || 0) : totals;
+          const { pts, lineD, areaD } = buildSplinePaths(series, top);
+          line.setAttribute('d', lineD);
+          area.setAttribute('d', areaD);
+          const max = Math.max(...series);
+          peak.style.left = pts[series.indexOf(max)][0] / 10 + '%';
+          peak.style.bottom = Math.min(99, max * 100 / top) + '%';
+          dots.forEach((dot, i) => {
+            dot.setAttribute('cx', pts[i][0]);
+            dot.setAttribute('cy', pts[i][1]);
           });
-          interactiveTargets.push(dotNode);
-          ap(svg, dotNode);
-        }
-        ap(plot, svg);
-
-        if (peak > 0 && peakIdx >= 0) {
-          peakDotEl = sp(cC + 'peak', { 'aria-hidden': 'true' });
-          peakDotEl.style.left = `${nP < 2 ? 50 : ((peakIdx + 0.5) / nP) * 100}%`;
-          peakDotEl.style.bottom = `${Math.min(99, (peak / chartTop) * 100).toFixed(2)}%`;
-          ap(plot, peakDotEl);
-        }
+        };
       }
-
-      const axis = dv(cC + 'axis');
       ap(wrap, ap(dv(HC + 'chart'), plot, axis));
       G.requestAnimationFrame?.(() => {
         if (isDestroyed?.() || !axis.isConnected) return;
-        const labels = columns.map((c) => fmtD(fmt, c.date));
-        const ticks = usageCore.homeChartTicks(labels.map((l) => Math.max(32, l.length * 6.5)), plot.clientWidth || 420);
-        const applyTicks = () => {
-          if (axis.replaceChildren) axis.replaceChildren();
-          else if (axis.children) axis.children.length = 0;
+        const ticks = usageCore.homeChartTicks(labels.map(l => Math.max(32, l.length * 6.5)), plot.clientWidth || 420);
+        runGuardedMut(() => {
           for (const tk of ticks) {
-            const lb = sp(cC + 'label', labels[tk.index]);
-            lb.style.left = `${tk.left}px`;
+            const lb = sp(chart + 'label', labels[tk.index]);
+            lb.style.left = tk.left + 'px';
             ap(axis, lb);
           }
-        };
-        if (isFn(runGuardedMut)) runGuardedMut(applyTicks);
-        else applyTicks();
+        });
       });
     }
 
-    ap(wrap, focusBar);
-
-    const rowCap = usageCore.HOME_MODEL_ROWS, shown = modelsExpanded ? models : models.slice(0, rowCap), mC = HC + 'model', listEl = dv(mC + 's');
-    const effLbl = (tk) => { const k = String(tk || '').toLowerCase(); if (lang === 'zh-CN') return { xhigh: '极高', 'extra high': '极高', high: '高', medium: '中', low: '低', minimal: '极低', off: '关闭', thinking: '思考', ultra: '极致', max: '最高', default: '默认' }[k] || tk; if (lang === 'zh-TW') return { xhigh: '極高', 'extra high': '極高', high: '高', medium: '中', low: '低', minimal: '極低', off: '關閉', thinking: '思考', ultra: '極致', max: '最高', default: '預設' }[k] || tk; return tk; };
-    for (const m of shown) {
-      const row = dv(mC, { 'data-model-id': m.id });
-      const inp = data.metricMode === 'billable' ? (m.input || 0) + (m.cacheWrite || 0) : (m.input || 0) + (m.cacheRead || 0) + (m.cacheWrite || 0);
-      const effs = Array.isArray(m.efforts) ? m.efforts.filter((e) => e && e.tokens > 0) : [];
-      const showEff = effs.length > 1 || (effs.length === 1 && effs[0].tier !== 'Default');
-      const effText = showEff ? effs.map((e) => `${effLbl(e.tier)} ${fmtTok(e.tokens)}`).join(' · ') : '';
-      const brk = (m.cacheRead || 0) > 0 ? (lang === 'zh-CN' ? ` · 总计 ${fmtTok(m.tokens)} (新入 ${fmtTok(m.input || 0)} + 缓存 ${fmtTok(m.cacheRead || 0)} + 输出 ${fmtTok(m.output || 0)})` : lang === 'zh-TW' ? ` · 總計 ${fmtTok(m.tokens)} (新入 ${fmtTok(m.input || 0)} + 快取 ${fmtTok(m.cacheRead || 0)} + 輸出 ${fmtTok(m.output || 0)})` : ` · ${fmtTok(m.tokens)} (In ${fmtTok(m.input || 0)} + Cache ${fmtTok(m.cacheRead || 0)} + Out ${fmtTok(m.output || 0)})`) : '';
-      row.title = `${m.id}${brk}${effText ? ` · [${effText}]` : ''} · ${m.sessions} ${ui.sessionsUnit || 'sessions'}${m.tokens > 0 && m.subagentTokens > 0 ? ` · ${ui.swarmBadge || fb[2]} ${Math.round((m.subagentTokens / m.tokens) * 100)}%` : ''}`;
-      ap(listEl, ap(row, applyModelSwatchColor(sp(mC + '-swatch'), mcOf(m.id), lightNow), sp(mC + '-name', m.id), sp(mC + '-split', `${fmtTok(inp)} ${ui.tokensInShort || fb[3]} · ${fmtTok(m.output || 0)} ${ui.tokensOutShort || fb[4]}${isFin(m.cacheHitRate) ? ` · ${Math.round(m.cacheHitRate * 100)}% ${ui.cacheShort || 'Cache'}` : ''}`), sp(mC + '-share', totalAll > 0 ? (Math.round((m.tokens / totalAll) * 1000) / 10).toFixed(1) + '%' : '—'), showEff ? sp(mC + '-effs', effText) : null));
-      row.addEventListener('click', (ev) => { ev?.stopPropagation?.(); setFocus(m.id); });
-      interactiveTargets.push(row);
+    const rowFor = (g, name, sub) => {
+      const item = sub || g;
+      const row = bind(mk('button', sub ? model + '-tier' : model), g, sub);
+      row.type = 'button';
+      const sessions = item.multi ? '' : ' · ' + item.sessions + ' ' + (ui.sessionsUnit || 'sessions');
+      const swarm = item.subagentTokens ? ' · ' + (ui.swarmBadge || fb[2]) + ' ' + ratio(item.subagentTokens, item) : '';
+      row.title = name + sessions + swarm;
+      rows.set(item, row);
+      return row;
+    };
+    for (const g of groups) {
+      const name = !g.multi && g.subs[0].tier ? g.id + ' · ' + g.subs[0].label : g.id;
+      const row = rowFor(g, name);
+      const cache = g.cacheHitRate == null ? '' : ' · ' + Math.round(g.cacheHitRate * 100) + '% ' + (ui.cacheShort || 'Cache');
+      const split = fmtTok(g.inp) + ' ' + (ui.tokensInShort || fb[3]) + ' · ' + fmtTok(g.output) + ' ' + (ui.tokensOutShort || fb[4]) + cache;
+      ap(list, ap(row, applyModelSwatchColor(sp(model + '-swatch'), colours[g.id]), sp(model + '-name', name),
+        sp(model + '-split', split), sp(model + '-share', share(g.tokens))));
+      if (!g.multi) continue;
+      const box = dv(model + '-tiers', { role: 'group', 'aria-label': g.id });
+      ap(list, box);
+      for (const sub of g.subs) {
+        const bar = applyModelSwatchColor(sp(model + '-swatch'), colours[g.id], sub.step);
+        bar.setAttribute('data-ag-ramp', '1');
+        bar.style.width = sub.tokens * 100 / (g.tokens || 1) + '%';
+        const tierRow = rowFor(g, g.id + ' · ' + sub.label + ' ' + ratio(sub.tokens, g), sub);
+        ap(box, ap(tierRow, sp(model + '-name', sub.label), ap(sp(model + '-track'), bar),
+          sp(model + '-split', fmtTok(sub.tokens)), sp(model + '-share', share(sub.tokens))));
+      }
     }
-
-    if (models.length > rowCap) {
-      const hc = models.length - rowCap;
-      ap(
-        listEl,
-        bt(
-          mC + 's-more',
-          modelsExpanded
-            ? ui.showLess || 'Show less'
-            : isFn(ui.showMoreN)
-            ? ui.showMoreN(hc)
-            : (ui.showMoreFmt || 'Show {0} more').replace('{0}', hc),
-          (ev) => {
-            ev?.stopPropagation?.();
-            onToggleExpanded?.();
-          }
-        )
-      );
+    const count = groups.length - limit;
+    const showAll = expanded => {
+      for (const g of groups.slice(limit)) rows.get(g).hidden = !expanded;
+      more.textContent = expanded ? ui.showLess || 'Show less' : ui.showMoreN?.(count) || (ui.showMoreFmt || 'Show {0} more').replace('{0}', count);
+      if (modelsExpanded !== expanded) onToggleExpanded(expanded);
+      modelsExpanded = expanded;
+    };
+    if (count > 0) {
+      more = bt(model + 's-more', '', ev => {
+        ev.stopPropagation();
+        showAll(!modelsExpanded);
+        if (rows.get(active)?.hidden) select();
+      });
+      ap(list, more);
+      showAll(modelsExpanded);
     }
-
-    wrap.addEventListener('click', () => {
-      if (activeFocus) setFocus('');
-    });
-
-    updateFocusUi(activeFocus);
-    ap(wrap, listEl, makeLocalNote());
-    ap(panel, wrap);
-    return { setFocus, getFocus: () => activeFocus };
+    wrap.addEventListener('click', () => { if (active) select(); });
+    const setFocus = id => select(groups.find(g => g.id === id));
+    const restored = groups.find(g => g.id === focusedModelId);
+    select(restored, restored?.multi ? restored.subs.find(s => s.tier === focusedTier) : undefined);
+    ap(panel, ap(wrap, focusBar, list));
+    return {
+      setFocus,
+      getFocus: () => active?.id || '',
+      escape: () => {
+        rows.get(active)?.focus?.();
+        select(selected ? active : undefined);
+      },
+    };
   };
 
   const api = {
@@ -432,6 +418,7 @@
     getChartStrings,
     resolveHomeModelColours,
     applyModelSwatchColor,
+    groupHomeModels,
     renderModelsView,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;

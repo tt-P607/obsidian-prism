@@ -25,7 +25,7 @@ export function getDefaultArchiveDir(homeDir = os.homedir()) {
 export const ARCHIVE_LOCK_TTL_MS = 20 * 60 * 1000;
 export const ARCHIVE_HANDOFF_TTL_MS = 30 * 1000;
 export const WIN_ARCHIVE_OWNER_PROCESS_RE = /^(?:node|nodejs|antigravity|agy)(?:\.exe)?$/i;
-const POSIX_ARCHIVE_OWNER_PROCESS_RE = /(?:^|\/)(?:node|nodejs|antigravity|agy|electron)(?:\s|$)/i;
+const POSIX_ARCHIVE_OWNER_PROCESS_RE = /(?:^|\/)(?:node|nodejs|antigravity|antigravity-app|agy|electron)(?:\s|$)/i;
 
 /**
  * 校验归档锁持有者 PID 是否存活且确为合法的归档宿主/Node 进程，防止 Windows PID 复用导致永久死锁。

@@ -15,10 +15,10 @@ Thank you for contributing code, reproducible bug reports, and improvements to *
 ## Community Intake & Collaboration Rules / 社区准入与协作规范（必读）
 
 ### 1. Issue / RFC First Before Large Feature PRs / 先开 Issue / RFC 领号，再写大功能 PR
-- **Currently in `v1.1.0` Beta Stabilization**: Focus is on bug fixes, Antigravity host compatibility adaptations, architecture slimming, and zero-degradation performance optimizations ahead of **`v1.1.0` Stable**. Major new feature proposals and new locales are queued for post-`v1.1.0` cycles — see [`docs/ROADMAP.md`](../docs/ROADMAP.md).
-  - *当前处于 `v1.1.0` Beta 稳态收口期*：重点接收 Bug 修复、宿主兼容适配、架构瘦身与无损性能优化；大型新功能与新增语种窗口统一排入 `v1.1.0` 之后周期。
-- **No unaligned mega-PRs or channel collisions**: Any new feature touching **> 3 files** or adding a new **`Ch18+` on-demand channel** **MUST first open an Issue / RFC** to align on scope, Non-Goals, and channel slot assignment. Unaligned large feature PRs will be paused without a merge schedule.
-  - *禁止盲目写大 PR 撞号*：改动超过 3 个文件的新功能或新增 `Ch18+` 按需通道动工前**必须先开 Issue / RFC 对齐方向与领号**；未经对齐的大型功能 PR **将暂停评审且不承诺排期**。
+- **Dual-Track Maintenance (`v1.1.x` Stable & Pre-release Beta)**: Focus is on bug fixes, Antigravity host compatibility adaptations, settings validity, architectural health, and zero-degradation performance improvements. Major new feature proposals and new locales follow restrained RFC intake — see [`docs/ROADMAP.md`](../docs/ROADMAP.md).
+  - *双轨稳态维护（`v1.1.x` 正式版与预发布 Beta）*：重点接收 Bug 修复、宿主兼容适配、设置有效性治理、架构健康与无损性能优化；大型新功能与新增语种统一遵循 RFC 克制准入流程。
+- **No unaligned mega-PRs or channel collisions**: Any new feature touching **> 3 files** or adding a new **`Ch33+` on-demand channel** **MUST first open an Issue / RFC** to align on scope, Non-Goals, and channel slot assignment. Unaligned large feature PRs will be paused without a merge schedule.
+  - *禁止盲目写大 PR 撞号*：改动超过 3 个文件的新功能或新增 `Ch33+` 按需通道动工前**必须先开 Issue / RFC 对齐方向与领号**；未经对齐的大型功能 PR **将暂停评审且不承诺排期**。
 - **Open a fresh Issue for new bugs**: File a new [Bug Report](./ISSUE_TEMPLATE/bug_report.yml) with version, OS, and reproduction logs — do **not** append new bugs onto closed or fixed issues.
   - *新 Bug 请单开新 Issue*：请提交新的 [Bug Report](./ISSUE_TEMPLATE/bug_report.yml)，**勿在已关闭或已修复的旧 Issue 下追报**。
 - **AI disclosure & human accountability**: Pragmatic use of AI tooling is welcome under **[`.github/AI_POLICY.md`](./AI_POLICY.md)** — disclose the AI tools and scope honestly in the PR template, read and understand every changed line yourself, and be able to explain it without AI.
@@ -33,7 +33,7 @@ Every community Pull Request must pass two review gates:
 
 ### 3. Immutable Gates Lock & Budget Integrity / 门禁不可篡改锁与预算规则
 - **Never tamper with `test/gates/*`**: Do not relax byte/line thresholds, delete security/architecture assertions, or add new entries to `LEGACY_*` / `ALLOWED_*` allowlists in your PR.
-- **Never minify or obfuscate source to game budgets**: Meet live bundle budgets (`Ch1 < 450,000 B` per [`ADR-008`](../docs/adr/ADR-008-budget-headroom-and-anti-obfuscation.md); exact per-channel ceilings enforced by [`src/channels/registry.cjs`](../src/channels/registry.cjs) and `npm run test:gates`) through genuine modular splitting, on-demand channel offloading, or code simplification — never by stripping whitespace or obfuscating readable source.
+- **Never minify or obfuscate source to game budgets**: Meet live bundle budgets (`Ch1 < 512,000 B` per [`ADR-008`](../docs/adr/ADR-008-budget-headroom-and-anti-obfuscation.md) and [`ADR-015`](../docs/adr/ADR-015-readability-first-governance-and-steady-state-charter.md); exact per-channel ceilings enforced by [`src/channels/registry.cjs`](../src/channels/registry.cjs) and `npm run test:gates`) through genuine modular splitting, on-demand channel offloading, or build-time `esbuild` compression — never by stripping whitespace, single-letter hand-golfing, or packing business logic into >500-char semicolon-dense lines.
 
 > **中文对照**：严禁在 PR 中放宽 `test/gates/*` 阈值、删除断言或往白名单塞新条目；严禁手工删空格/压扁/混淆可读源码绕过体积预算。
 
@@ -49,7 +49,7 @@ Every community Pull Request must pass two review gates:
 - **`.github/`**: GitHub workflows, Issue/Discussion/PR templates, and governance docs (`ARCHITECTURE.md`, `CONTRIBUTING.md`, `AI_POLICY.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `labeler.yml`, `release-drafter.yml`).
 - **`docs/`**: Chinese home (`docs/README.zh-CN.md`), Roadmap & Channel Registry (`docs/ROADMAP.md`), Contributors (`docs/CONTRIBUTORS.md`), Code Signing Policy (`docs/CODE_SIGNING_POLICY.md`), ADRs (`docs/adr/README.md`), and Host Compatibility Matrix (`docs/host-compat/matrix.md`).
 - **`scripts/`**: Build scripts, test runner (`scripts/run-tests.mjs`), version SSOT checker/bumper (`scripts/bump-version.mjs`), and Windows helper batch scripts (`scripts/win/*.bat`).
-- **`src/`, `sidecars/` & `vendor/`**: Layered core libraries (`.cjs` / `.mjs`), persistent background daemon, and on-demand channel modules registered in [`src/channels/registry.cjs`](../src/channels/registry.cjs) (currently **30 on-demand channels (`Ch2`–`Ch30`)**).
+- **`src/`, `sidecars/` & `vendor/`**: Layered core libraries (`.cjs` / `.mjs`, including `src/dlc/`), persistent background daemon, and on-demand channel modules registered in [`src/channels/registry.cjs`](../src/channels/registry.cjs) (currently **32 on-demand channels (`Ch2`–`Ch32`)**, plus core `Ch1` = 33 channels total).
 - **`test/`**:
   - `test/helpers/`: Shared test fixtures (e.g., `test/helpers/mini-dom.mjs` — reuse instead of duplicating DOM mocks).
   - `test/gates/`: 6 suites / 28 structural, architectural, budget, security, 12-locale (incl. `tr`, `vi`, `pt-BR`, `ru`), and performance fitness gates (`npm run test:gates`).
@@ -63,28 +63,44 @@ Every community Pull Request must pass two review gates:
 # 1. Run all 6 architectural fitness gate suites (28 checks, seconds)
 npm run test:gates
 
-# 2. Verify all static version anchors (currently 41) & CHANGELOG hygiene
+# 2. Verify all static version anchors (currently 38 + CHANGELOG + C#/Swift SSOT codegen)
 npm run version:check
 
-# 3. Fast dev test loop (skips heavy installer packaging / long sandboxes)
+# 3. Run full-repo Biome lint, dual-track channel build check & code health report (dev-only)
+npm run lint
+node scripts/build-channels.mjs --no-write --compare
+npm run health
+
+# 4. Fast dev test loop (skips heavy installer packaging / long sandboxes)
 npm run test:fast
 
-# 4. Run full zero-dependency test suite (required before opening a PR)
-npm test
+# 5. Run full two-stage zero-dependency test suite (required before opening a PR)
+node scripts/run-tests.mjs --all
 
-# 5. Start local 4-theme optical debug workbench (127.0.0.1:4321)
+# 6. Start local 4-theme optical debug workbench (127.0.0.1:4321)
 npm run workbench
 
-# 6. Install & hot-deploy to local Antigravity plugin directory
+# 7. Install & hot-deploy to local Antigravity plugin directory
 npm run install:plugin
 ```
 
+### External theme evidence
+
+Run these checks from the candidate checkout with explicit local inputs. The two matrix paths may point to repositories or their `prism-dlc/` directories.
+
+```bash
+node scripts/test-theme-matrix.mjs --strict-external --v022 "$PUBLIC_BOREALIS" --v025 "$DEV_BOREALIS"
+npm run release:check -- --channel beta --borealis-dir "$DEV_BOREALIS"
+```
+
+Strict mode checks the signed input, the real Ch30 budget, the theme lifecycle and the Dock. Missing inputs, skipped cases and failed checks block that result. The per-channel build uses a sample for Ch30 when no theme is present. A check without an explicit theme leaves cross-theme acceptance outstanding. Use the non-strict matrix for diagnostics on unsigned development sources. Treat `--skip-gates` or skipping required channel checks as diagnostic runs only. The tag workflow runs the automated preflight. Device tests and maintainer sign-off remain separate requirements.
+
 ## Pull Request Self-Check List / Pull Request 自检清单
 
-1. For `> 3`-file features or new on-demand channels (`Ch18+`), [`docs/ROADMAP.md`](../docs/ROADMAP.md) was reviewed and scope/slot alignment completed via Issue / RFC first. *(大功能/新通道已先阅读路线图并通过 Issue/RFC 领号对齐。)*
+1. For `> 3`-file features or new on-demand channels (`Ch33+`), [`docs/ROADMAP.md`](../docs/ROADMAP.md) was reviewed and scope/slot alignment completed via Issue / RFC first. *(大功能/新通道已先阅读路线图并通过 Issue/RFC 领号对齐。)*
 2. Read [`.github/AI_POLICY.md`](./AI_POLICY.md), disclosed AI tool usage honestly in the PR description, and can independently explain every line changed. *(已如实披露 AI 工具使用情况并能独立解释全部变更。)*
 3. Maintained **0 external runtime dependencies** (Node >= 22 built-ins + standard browser Web APIs only). *(保持运行时 0 外部依赖。)*
-4. All edited files use **UTF-8 without BOM + LF**; `style.css` remains **100% ASCII, 0 `:has(`, balanced braces**; `Ch1` across all **12 locales (incl. `tr`, `vi`, `pt-BR`, `ru`)** + `auto` compiles to **`< 450,000 B`** (and all registered channels stay within [`src/channels/registry.cjs`](../src/channels/registry.cjs) budgets) without modifying `test/gates/*` or obfuscating source. *(全文件 UTF-8 无 BOM + LF，满足 `style.css` 与 `Ch1` 及全通道预算，未篡改门禁或压扁源码。)*
-5. Non-CJK locales (`en` / `ko` / `es` / `fr` / `de` / `tr` / `vi` / `pt-BR`) contain **0 CJK characters**, 0 standalone `yue` dictionaries, and 0 forbidden terms. *(非 CJK 语种 0 汉字、0 `yue` 词典、0 禁用词。)*
+4. All edited files use **UTF-8 without BOM + LF**; `style.css` remains **100% ASCII, 0 `:has(`, balanced braces**; `Ch1` across all **12 locales (incl. `tr`, `vi`, `pt-BR`, `ru`)** + `auto` compiles to **`< 512,000 B`** (and all 32 on-demand channels stay within [`src/channels/registry.cjs`](../src/channels/registry.cjs) budgets) without modifying `test/gates/*` or hand-obfuscating source. *(全文件 UTF-8 无 BOM + LF，满足 `style.css` 与 `Ch1` 及全通道预算，未篡改门禁或压扁源码。)*
+5. Non-CJK locales (`en` / `ko` / `es` / `fr` / `de` / `tr` / `vi` / `pt-BR` / `ru`) contain **0 CJK characters**, 0 standalone `yue` dictionaries, and 0 forbidden terms. *(非 CJK 语种 0 汉字、0 `yue` 词典、0 禁用词。)*
 6. Complies with **300Hz UX & Wave P3 no-regression redlines** (no Class-C visual/UX downgrades), and contains zero plaintext API keys, private LAN URLs, personal machine paths, or compiled `.exe` / `.dmg` binaries. *(遵守 300Hz 体验红线，无敏感信息与二进制文件。)*
 7. Preserves `GPL-3.0` license, `NOTICE`, and `THIRD_PARTY_NOTICES.md` attribution chains, with `npm run test:gates`, `npm run version:check`, and `npm test` all passing (`0 fail`). *(保留完整开源归属链且全量门禁与测试 0 fail。)*

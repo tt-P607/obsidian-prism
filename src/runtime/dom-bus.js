@@ -80,11 +80,36 @@
     let bSeq = 0, tSeq = 0, bSched = false, bRaf = 0, bTmr = 0, bFlush = false;
     let scBusy = false, stBusy = false, lsOn = false, curPerf = '', chkEp = 0, mc = null, lastPruneAt = 0;
     let trUntil = 0, dragOn = false, dragTmr = 0;
+    let obsActive = false, rootSubCore = false, rootAttrFilterSet = null, cachedGuardRef = null, obsForeignSafe = false;
+    let drainedReplayQ = [], drainedReplaySched = false, replayGen = 0;
     const mcQ = [];
 
     const getDoc = (o) => o || bDoc || (typeof document !== 'undefined' ? document : null);
     const getWin = (o, d) => o || bWin || d?.defaultView || (typeof window !== 'undefined' ? window : G);
     const getHtml = (o) => getDoc(o)?.documentElement || null;
+    const getTpGuard = () => {
+      const w = getWin();
+      return w?.__agPrismThirdPartyGuard || G?.__agPrismThirdPartyGuard || null;
+    };
+    const isForeignCacheObserving = () => {
+      if (!rootSubCore) return false;
+      if (!rootAttrFilterSet) return true;
+      const guard = getTpGuard();
+      if (guard && guard === cachedGuardRef) return obsForeignSafe;
+      cachedGuardRef = guard;
+      const req = guard?.FOREIGN_OBSERVE_ATTRS;
+      if (isA(req) && req.length) {
+        for (let i = 0; i < req.length; i++) {
+          if (!rootAttrFilterSet.has(req[i])) return (obsForeignSafe = false);
+        }
+        return (obsForeignSafe = true);
+      }
+      return (obsForeignSafe =
+        rootAttrFilterSet.has('id') &&
+        rootAttrFilterSet.has('data-testid') &&
+        rootAttrFilterSet.has('class') &&
+        rootAttrFilterSet.has('data-ag-ext-plugin'));
+    };
     const gA = (e, a) => e?.getAttribute?.(a), hA = (e, a) => e?.hasAttribute?.(a);
     const gFn = (k, w) => { const win = w || getWin(); return (isF(win?.[k]) && win[k]) || (isF(G?.[k]) && G[k]) || null; };
     const getSch = (w) => (w || getWin())?.scheduler || (typeof scheduler !== 'undefined' ? scheduler : null);
@@ -235,12 +260,13 @@
       }
       return out;
     }
-    function dispatchMo(muts, isRa, fromReplay = false) {
+    function dispatchMo(muts, isRa, fromReplay = false, skipEpochBump = false) {
       if (!muts?.length || !subs.size) return;
       if (fromReplay) muts = dedupeReplayRecs(muts);
       const nonOwned = muts.some((m) => m && isDualOwned(m.target)) ? muts.filter((m) => m && !isDualOwned(m.target)) : muts;
       let hm = 0, nCd = null, wCd = null, cdMemo = null, noEd = null, noEdNCd = null, noEdWCd = null, edMemo = null;
       for (const m of muts) { const t = m?.type; hm |= t === 'childList' ? 1 : t === 'attributes' ? 2 : t === 'characterData' ? 4 : 0; }
+      if (!isRa && !skipEpochBump && (hm & 3)) getTpGuard()?.invalidateForeignCache?.();
       const hi = isStr() || scBusy, caps = gCaps(), now = nowMs();
       const fCd = (arr, k) => arr.filter((m) => m && (m.type !== 'characterData' || (k && !isCdSkip(m, cdMemo || (cdMemo = new Map())))));
       const fEd = (arr) => arr.filter((m) => m && !isEdMutSkip(m, edMemo || (edMemo = new Map())));
@@ -273,23 +299,95 @@
         else { s.at = now; T(() => s.h(hit)); }
       }
     }
+    function queueDrainedReplay(recs) {
+      if (!recs?.length) return;
+      pA(drainedReplayQ, recs);
+      if (drainedReplaySched) return;
+      drainedReplaySched = true;
+      const gen = replayGen;
+      Promise.resolve().then(() => {
+        if (gen !== replayGen) return;
+        drainedReplaySched = false;
+        if (!drainedReplayQ.length) return;
+        const batch = drainedReplayQ.splice(0, drainedReplayQ.length);
+        dispatchMo(batch, false, true, true);
+      });
+    }
+    function drainPendingForeignEpoch() {
+      const m = slots[0].m;
+      if (!m || !isF(m.takeRecords)) return false;
+      const recs = T(() => m.takeRecords());
+      if (!recs?.length) return false;
+      let bumped = false;
+      for (let i = 0; i < recs.length; i++) {
+        const t = recs[i]?.type;
+        if (t === 'childList' || t === 'attributes') {
+          bumped = true;
+          break;
+        }
+      }
+      if (bumped) getTpGuard()?.invalidateForeignCache?.();
+      queueDrainedReplay(recs);
+      return bumped;
+    }
     const takeAll = (disp, max = 3) => {
       let out = [];
+      if (drainedReplayQ.length) {
+        const queued = drainedReplayQ.splice(0, drainedReplayQ.length);
+        drainedReplaySched = false;
+        replayGen++;
+        if (disp) dispatchMo(queued, false, true, true);
+        out = queued;
+      }
       for (let i = 0; i < max; i++) {
         const m = slots[i].m, r = isF(m?.takeRecords) ? T(() => m.takeRecords()) : null;
-        if (r?.length) { if (disp) dispatchMo(r, i > 0); out = out.length ? out.concat(r) : r; }
+        if (r?.length) {
+          if (disp) dispatchMo(r, i > 0);
+          else if (i === 0 && r.some((rec) => rec && (rec.type === 'childList' || rec.type === 'attributes'))) {
+            getTpGuard()?.invalidateForeignCache?.();
+          }
+          out = out.length ? out.concat(r) : r;
+        }
       }
       return out;
     };
+    const refreshObsActive = () => { obsActive = Boolean(slots[0].m || slots[1].m || slots[2].m); };
     // 仅丢弃 rootMo (slots[0])，保留根属性通道
-    const dropSl = (sl) => { if (sl.m) { T(() => sl.m.disconnect()); sl.m = null; } sl.t = null; sl.k = ''; };
+    const dropSl = (sl) => {
+      const wasRoot = sl === slots[0] && !!sl.m;
+      if (sl.m) { T(() => sl.m.disconnect()); sl.m = null; }
+      sl.t = null; sl.k = '';
+      if (sl === slots[0]) {
+        rootSubCore = false; rootAttrFilterSet = null; cachedGuardRef = null; obsForeignSafe = false;
+        drainedReplayQ.length = 0; drainedReplaySched = false; replayGen++;
+      }
+      refreshObsActive();
+      if (wasRoot) getTpGuard()?.invalidateForeignCache?.();
+    };
     function syncSl(sl, tg, opts, MO) {
       if (!opts || !tg) return dropSl(sl);
       const k = JSON.stringify(opts);
       if (sl.m && sl.t === tg && sl.k === k) return;
-      if (sl.m) T(() => sl.m.disconnect());
+      const isRoot = sl === slots[0];
+      if (sl.m) {
+        if (isRoot) {
+          const pending = isF(sl.m.takeRecords) ? T(() => sl.m.takeRecords()) : null;
+          if (pending?.length) queueDrainedReplay(pending);
+        }
+        T(() => sl.m.disconnect());
+      }
       sl.m = new MO(sl.cb); sl.t = tg; sl.k = k;
       T(() => sl.m.observe(tg, opts));
+      if (isRoot) {
+        const d = getDoc();
+        const isDocRoot = Boolean(tg && tg === getHtml(d));
+        rootSubCore = Boolean(isDocRoot && opts.childList && opts.subtree && opts.attributes);
+        rootAttrFilterSet = isA(opts.attributeFilter) && opts.attributeFilter.length ? new Set(opts.attributeFilter) : null;
+        cachedGuardRef = null;
+        obsForeignSafe = false;
+        getTpGuard()?.invalidateForeignCache?.();
+      }
+      refreshObsActive();
     }
     function reconcileMo() {
       if (!subs.size) { for (const sl of slots) dropSl(sl); return; }
@@ -637,6 +735,7 @@
       for (const k of [...tasks.keys()]) cTask(k);
       for (const s of subs.values()) { clrSubSched(s); s.q.length = 0; }
       for (const sl of slots) dropSl(sl);
+      getTpGuard()?.invalidateForeignCache?.();
       if (szRo) { T(() => szRo.disconnect()); szRo = null; }
       for (const r of vMap.values()) { if (r.u) T(r.u); if (r.pl) { T(() => r.pl.io.disconnect()); r.pl.els.clear(); } }
       for (const x of [subs, szCbs, vMap, ioPools, mQ, wQ]) x.clear();
@@ -654,7 +753,8 @@
 
     return {
       BUSY_ATTR, PERF_MODE_ATTR, STREAM_ATTR, MOTION_OFF_SCOPED_CSS, PERF_CAPS_TABLE,
-      attach: att, subscribe: sub, isEditorChildListTarget: (t) => isEdTarget(t), drainMutations: () => takeAll(1), discardMutations: () => takeAll(0, 1), replayRecords: (r) => isA(r) && dispatchMo(r, false, true),
+      attach: att, subscribe: sub, isObserving: () => obsActive, isForeignCacheObserving, drainPendingForeignEpoch,
+      isEditorChildListTarget: (t) => isEdTarget(t), drainMutations: () => takeAll(1), discardMutations: () => takeAll(0, 1), replayRecords: (r) => isA(r) && dispatchMo(r, false, true),
       measure: (k, f) => enq(mQ, '__m_', k, f), mutate: (k, f) => enq(wQ, '__w_', k, f), flushNow: () => { cancelBRaf(); bTmr = clrT(bTmr); flushBatch(); },
       scheduleTask: schTask, cancelTask: cTask, cancelGroup: cGrp, reprioritizeTask: repriTask, yieldSlice: ySlice, runChunked: runChk,
       observeSize: obsSz, getSize: (el) => (el ? szCache.get(el) || null : null), readBoxSize: rdBox, observeVisibility: obsVis, observeViewportVisibility: obsVpVis, isSkipped: isSk, pruneOffUnsubs,
@@ -663,7 +763,7 @@
       detectLowEndHardware: isLowEnd, resolveEffectivePerformanceMode: resEffPm, resolveAutoBootPerfMode: resAutoPm, getAdaptiveDprCap: gDprCap,
       normalizePerformanceMode: normPm, applyPerformanceMode: applyPm, getPerfCaps: gCaps,
       getDebugState: () => ({
-        subscriberCount: subs.size, observing: slots.some((sl) => !!sl.m), listenersAttached: lsOn,
+        subscriberCount: subs.size, observing: obsActive, listenersAttached: lsOn,
         scrollBusy: scBusy, streamBusy: stBusy, busy: isBsy(), perfMode: gCaps().mode,
         pendingMeasures: mQ.size, pendingMutates: wQ.size, pendingTasks: tasks.size,
         sizeObservedCount: szCbs.size, visibilityObservedCount: vMap.size,

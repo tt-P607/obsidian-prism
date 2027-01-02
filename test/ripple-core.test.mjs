@@ -2544,7 +2544,7 @@ test('conv-aura darkAura tiers (subtle / balanced / vivid) scale dark chat optic
 });
 
 test('HORIZON_FRAGMENT_SHADER decouples home vs conv via uPre1.x, uses 6-color Google x Gemini linear prismLoop + neonLoop/warmLoop, and supports dual-wing expansion', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'ripple-core.js'), 'utf8');
+  const src = require('../src/utils/ripple-core-assembler.cjs').assembleRippleCoreSource(path.join(__dirname, '..'));
   const frag = rippleCore.HORIZON_FRAGMENT_SHADER;
   assert.equal(src.includes('mix(PRISM_AMBER, SKY_BLUE'), false, 'prismLoop must never mix amber directly into sky blue');
   assert.equal(frag.includes('PRISM_AMBER') || /prismLoop[\s\S]*?\bam\s*=/.test(frag), false, '0a0b353: prismLoop must stay yellow-free without amber stop');

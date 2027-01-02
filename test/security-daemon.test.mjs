@@ -265,7 +265,16 @@ test('security-daemon 2: parseCliArgs rejects invalid numeric flags (fail-closed
 });
 
 test('security-daemon 3: conversation-archive POSIX helper scripts tighten permissions to 0o700', () => {
-  const src = fs.readFileSync(path.join(ROOT_DIR, 'sidecars', 'daemon', 'conversation-archive.mjs'), 'utf8');
+  const archiveDir = path.join(ROOT_DIR, 'src', 'daemon', 'archive');
+  const archiveModules = fs
+    .readdirSync(archiveDir)
+    .filter((f) => f.endsWith('.mjs'))
+    .sort()
+    .map((f) => fs.readFileSync(path.join(archiveDir, f), 'utf8'));
+  const src = [
+    fs.readFileSync(path.join(ROOT_DIR, 'sidecars', 'daemon', 'conversation-archive.mjs'), 'utf8'),
+    ...archiveModules,
+  ].join('\n');
   assert.equal(src.includes('0o755'), false, 'POSIX 辅助脚本不得保留 0o755 权限');
   assert.ok(src.includes('atomicWriteTextExclusiveSync(archiveShPath, archiveSh, 0o700)'));
   assert.ok(src.includes('atomicWriteTextExclusiveSync(restoreShPath, restoreSh, 0o700)'));
@@ -705,7 +714,16 @@ test('security-daemon 7: SIDEBAR_BINDING has zero exposure in disabled state and
 });
 
 test('security-daemon 8: install-plugin atomicWriteFileSync uses crypto.randomBytes + O_EXCL ("wx") and copyDirRecursiveSync skips pid/log/tmp files', () => {
-  const installerSrc = fs.readFileSync(path.join(ROOT_DIR, 'tools', 'install-plugin.cjs'), 'utf8');
+  const installerDir = path.join(ROOT_DIR, 'src', 'platform', 'install-plugin');
+  const installerModules = fs
+    .readdirSync(installerDir)
+    .filter((f) => f.endsWith('.cjs'))
+    .sort()
+    .map((f) => fs.readFileSync(path.join(installerDir, f), 'utf8'));
+  const installerSrc = [
+    fs.readFileSync(path.join(ROOT_DIR, 'tools', 'install-plugin.cjs'), 'utf8'),
+    ...installerModules,
+  ].join('\n');
   assert.ok(installerSrc.includes('crypto.randomBytes(8).toString("hex")'), 'atomicWriteFileSync 必须使用 crypto.randomBytes 生成临时文件名');
   assert.ok(installerSrc.includes('fs.openSync(tmpPath, "wx", mode)'), 'atomicWriteFileSync 必须使用 wx 排他创建临时文件');
   assert.equal(installerSrc.includes('Math.random()'), false, 'atomicWriteFileSync 不得再使用弱随机 Math.random()');

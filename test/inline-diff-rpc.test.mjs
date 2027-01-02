@@ -695,3 +695,173 @@ test('inline-diff-rpc 6: handleInlineDiffRpcBinding falls back to entry.workspac
     fs.rmSync(tmpWs, { recursive: true, force: true });
   }
 });
+
+test('inline-diff-rpc 7: agent rule/skill docs in .gemini/.codex/.claude are allowed while dotfiles, secrets, trailing dots, and symlink escapes stay blocked', async () => {
+  const { isSensitiveInlineDiffPath } = await import('../src/daemon/inline-diff-filter.mjs');
+  const { checkInlineDiffPath } = await import('../src/daemon/inline-diff-rpc.mjs');
+  for (const allowed of [
+    '/Users/alice/.gemini/GEMINI.md',
+    '/Users/alice/.gemini/plans/repo/slug/PLAN.md',
+    '/Users/alice/.gemini/antigravity/scratch/demo/app.js',
+    '/Users/alice/.codex/AGENTS.md',
+    '/Users/alice/.codex/skills/demo/SKILL.md',
+    '/Users/alice/.claude/CLAUDE.md',
+    '/Users/alice/.claude/skills/demo/SKILL.md',
+  ]) {
+    assert.equal(isSensitiveInlineDiffPath(allowed), false, `Expected agent doc allowed: ${allowed}`);
+  }
+  for (const blocked of [
+    '/Users/alice/.gemini/plans/.agy_models_cache.json',
+    '/Users/alice/.gemini/plans/repo/slug/PLAN.md.',
+    '/Users/alice/.gemini/plans/repo/config.json',
+    '/Users/alice/.gemini/plans/repo/settings.json',
+    '/Users/alice/.gemini/antigravity/scratch/.secret',
+    '/Users/alice/.gemini/antigravity/scratch/demo/.hidden/notes.md',
+    '/Users/alice/.gemini/antigravity/scratch/demo/.env',
+    '/Users/alice/.gemini/antigravity/scratch/demo/settings.local.json',
+    '/Users/alice/.gemini/antigravity/scratch/demo/config.toml',
+    '/Users/alice/.gemini/antigravity/scratch/demo./app.js',
+    '/Users/alice/.gemini/config/config.json',
+    '/Users/alice/.codex/auth.json',
+    '/Users/alice/.codex/config.toml',
+    '/Users/alice/.claude/settings.json',
+    '/Users/alice/.gemini/oauth_creds.json',
+    '/Users/alice/.codex/skills/.hidden',
+    '/Users/alice/.codex/skills/demo/.secret',
+    '/Users/alice/.codex/skills/demo/config.json',
+    '/Users/alice/.codex/skills/demo/settings.json',
+    '/Users/alice/.codex/skills/demo/settings.local.json',
+    '/Users/alice/.codex/skills/demo/config.toml',
+    '/Users/alice/.codex/skills/demo/.env',
+    '/Users/alice/.claude/skills/.hidden',
+    '/Users/alice/.claude/skills/demo/.secret',
+    '/Users/alice/.claude/skills/demo/id_rsa',
+    '/Users/alice/.gemini/GEMINI.md.',
+    '/Users/alice/.codex./skills/demo/SKILL.md',
+    '/Users/alice/.codex/skills./demo/SKILL.md',
+    '/Users/alice/.codex/skills/demo./SKILL.md',
+    // Pure-dot segments (...) & intermediate trailing-dot dirs under agent doc / workspace subpaths
+    '/Users/alice/.gemini/antigravity/scratch/.../secret.txt',
+    '/Users/alice/.gemini/antigravity/scratch/sub/...',
+    '/Users/alice/.gemini/antigravity/scratch/..../secret.txt',
+    '/Users/alice/.gemini/plans/.../secret.md',
+    '/Users/alice/.codex/skills/.../secret.txt',
+    '/Users/alice/.claude/skills/.../secret.txt',
+    '/Users/alice/.gemini/.../antigravity/workspace/p/a.png',
+    '/Users/alice/.gemini/antigravity/.../workspace/p/a.png',
+    '/Users/alice/.gemini/./antigravity/workspace/p/a.png',
+    '/Users/alice/.gemini/antigravity/workspace/proj/sub./a.png',
+    '/Users/alice/.gemini/antigravity/workspace/proj/a.png.',
+  ]) {
+    assert.equal(isSensitiveInlineDiffPath(blocked), true, `Expected sensitive/hidden path blocked: ${blocked}`);
+  }
+
+  // Symlink / junction escape out of allowed agent doc subpaths must remain blocked end-to-end
+  const tmpRoot = makeTempDir('ag-prism-agent-doc-sym-');
+  try {
+    const scratchDemo = path.join(tmpRoot, '.gemini', 'antigravity', 'scratch', 'demo');
+    const codexSkills = path.join(tmpRoot, '.codex', 'skills');
+    const claudeSkills = path.join(tmpRoot, '.claude', 'skills', 'demo');
+    const secretDir = path.join(tmpRoot, '.codex');
+    fs.mkdirSync(scratchDemo, { recursive: true });
+    fs.mkdirSync(codexSkills, { recursive: true });
+    fs.mkdirSync(claudeSkills, { recursive: true });
+    const secretAuth = path.join(secretDir, 'auth.json');
+    fs.writeFileSync(secretAuth, '{"token":"secret"}\n');
+
+    // Directory junction/symlink escape (works without elevation on Windows via 'junction' and on POSIX via 'dir')
+    const escapeDirLink = path.join(scratchDemo, 'escape-dir');
+    fs.symlinkSync(secretDir, escapeDirLink, process.platform === 'win32' ? 'junction' : 'dir');
+    const escapeViaDir = path.join(escapeDirLink, 'auth.json');
+    const chkDirEsc = checkInlineDiffPath({ uri: escapeViaDir, workspaceRoot: scratchDemo });
+    assert.equal(chkDirEsc.allowed, false, 'junction/symlink escape to .codex must be blocked by checkInlineDiffPath');
+    const readDirEsc = await readSafeInlineDiff(escapeViaDir);
+    assert.equal(readDirEsc.ok, false, 'junction/symlink escape to .codex must be blocked by readSafeInlineDiff');
+
+    // Also link a non-sensitive filename inside a secret target dir via symlinked parent
+    const secretNote = path.join(secretDir, 'notes.md');
+    fs.writeFileSync(secretNote, 'private note\n');
+    const escapeNoteViaDir = path.join(escapeDirLink, 'notes.md');
+    const chkNoteEsc = checkInlineDiffPath({ uri: escapeNoteViaDir, workspaceRoot: scratchDemo });
+    assert.equal(chkNoteEsc.allowed, false, 'junction/symlink resolving into .codex/notes.md must be blocked');
+    const readNoteEsc = await readSafeInlineDiff(escapeNoteViaDir);
+    assert.equal(readNoteEsc.ok, false, 'readSafeInlineDiff must reject symlink resolving into .codex/notes.md');
+
+    // Non-existent (ENOENT) pending file under symlinked/junctioned parent dir must still be caught by checkInlineDiffPath
+    const pendingInSecretDir = path.join(escapeDirLink, 'future-uncreated-file.md');
+    const chkPendingSecret = checkInlineDiffPath({ uri: pendingInSecretDir, workspaceRoot: scratchDemo });
+    assert.equal(chkPendingSecret.allowed, false, 'pending ENOENT file under junction to .codex must be blocked');
+    assert.equal(chkPendingSecret.code, 'blocked_sensitive');
+
+    const outsideBenign = path.join(tmpRoot, 'outside-benign');
+    fs.mkdirSync(outsideBenign, { recursive: true });
+    const benignDirLink = path.join(scratchDemo, 'benign-link');
+    fs.symlinkSync(outsideBenign, benignDirLink, process.platform === 'win32' ? 'junction' : 'dir');
+    const pendingInBenignLink = path.join(benignDirLink, 'brand-new-file.ts');
+    const chkPendingBenign = checkInlineDiffPath({ uri: pendingInBenignLink, workspaceRoot: scratchDemo });
+    assert.equal(chkPendingBenign.allowed, false, 'pending ENOENT file under junctioned parent dir must fail closed');
+    assert.equal(chkPendingBenign.code, 'symlink_blocked');
+
+    // Pre-creating new files under existing .gemini/plans, workspace, or scratch bare parent dirs must NOT false-positive
+    const geminiPlansDir = path.join(tmpRoot, '.gemini', 'plans');
+    const geminiWsBase = path.join(tmpRoot, '.gemini', 'antigravity', 'workspace');
+    const geminiScratchBase = path.join(tmpRoot, '.gemini', 'antigravity', 'scratch');
+    fs.mkdirSync(geminiPlansDir, { recursive: true });
+    fs.mkdirSync(geminiWsBase, { recursive: true });
+    for (const newSafePending of [
+      path.join(geminiPlansDir, 'new-repo', 'PLAN.md'),
+      path.join(geminiWsBase, 'new-proj', 'app.js'),
+      path.join(geminiScratchBase, 'new-demo', 'a.js'),
+    ]) {
+      const chkNew = checkInlineDiffPath({ uri: newSafePending });
+      assert.equal(chkNew.allowed, true, `Expected pre-write path allowed without ancReal false positive: ${newSafePending}`);
+    }
+
+    // Empirical-review NTFS ADS / non-drive colon paths must be rejected directly by isSensitiveInlineDiffPath
+    for (const adsPath of [
+      'C:\\Users\\Alice\\.gemini\\antigravity\\scratch\\proj\\settings.json:alt',
+      'C:\\Users\\Alice\\.gemini\\antigravity\\scratch\\proj\\settings.json::$DATA',
+      'C:\\Users\\Alice\\.gemini\\antigravity\\scratch\\proj\\config.json:alt',
+      'C:\\Users\\Alice\\.gemini\\antigravity\\scratch\\proj\\leak.db::$DATA',
+      'C:\\Users\\Alice\\.gemini\\antigravity\\scratch\\proj\\evil.bat:alt',
+      'C:\\Users\\Alice\\.gemini\\antigravity\\scratch\\proj\\dir:stream\\app.js',
+      'file:///C:/Users/Alice/.gemini/antigravity/scratch/proj/settings.json:alt',
+      'file:///C:/Users/Alice/.gemini/antigravity/scratch/proj/dir:stream/app.js',
+    ]) {
+      assert.equal(isSensitiveInlineDiffPath(adsPath), true, `Expected NTFS ADS path blocked: ${adsPath}`);
+    }
+    assert.equal(
+      isSensitiveInlineDiffPath('C:\\Users\\Alice\\.gemini\\antigravity\\scratch\\proj\\app.js'),
+      false,
+      'Normal Windows drive-letter scratch path must remain allowed'
+    );
+    assert.equal(
+      isSensitiveInlineDiffPath('file:///C:/Users/Alice/.gemini/antigravity/scratch/proj/app.js'),
+      false,
+      'Normal local file:/// Windows drive-letter scratch URI must remain allowed'
+    );
+
+    // File symlink escape when platform allows file symlinks (both sensitive target -> blocked_sensitive and benign external target -> not_a_file)
+    try {
+      const fileSym = path.join(claudeSkills, 'SKILL.md');
+      fs.symlinkSync(secretNote, fileSym, 'file');
+      const chkFileSym = checkInlineDiffPath({ uri: fileSym, workspaceRoot: claudeSkills });
+      assert.equal(chkFileSym.allowed, false, 'file symlink inside .claude/skills resolving to .codex must be blocked');
+      const readFileSym = await readSafeInlineDiff(fileSym);
+      assert.equal(readFileSym.ok, false, 'readSafeInlineDiff must block file symlink escape');
+      assert.equal(readFileSym.error, 'blocked_sensitive');
+
+      const benignTarget = path.join(outsideBenign, 'readme.txt');
+      fs.writeFileSync(benignTarget, 'external benign text\n');
+      const benignFileSym = path.join(scratchDemo, 'linked-benign.txt');
+      fs.symlinkSync(benignTarget, benignFileSym, 'file');
+      const readBenignSym = await readSafeInlineDiff(benignFileSym);
+      assert.equal(readBenignSym.ok, false, 'readSafeInlineDiff must block leaf file symlink even to non-sensitive target');
+      assert.equal(readBenignSym.error, 'not_a_file');
+    } catch (err) {
+      if (err?.code !== 'EPERM' && err?.code !== 'EACCES') throw err;
+    }
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});

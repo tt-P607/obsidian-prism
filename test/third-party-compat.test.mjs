@@ -7,6 +7,8 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { ChannelOrchestrator } from '../src/daemon/channel-orchestrator.mjs';
+import { readCommonCs } from './helpers/read-cs-sources.mjs';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -529,7 +531,7 @@ test('Stage 3 & Stage 4: data-agi18n-ignore, B-tier settings-button guard, C-tie
 
   const guardRaw = fs.readFileSync(path.join(ROOT_DIR, 'src', 'runtime', 'third-party-guard.js'), 'utf8');
   const guardSrc = preprocessPartToUnits('src/runtime/third-party-guard.js', guardRaw)[0].src;
-  const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   doc.styleSheets = [];
   doc.getElementsByTagName = (t) => doc.querySelectorAll(t);
   win.window = win;
@@ -709,7 +711,7 @@ test('P1 #2: atomic compatSeeded guard in channel-orchestrator, main-UI anchor +
   win.__agPrismSetting = () => Promise.resolve(wireResult);
   const guardRaw = fs.readFileSync(path.join(ROOT_DIR, 'src', 'runtime', 'third-party-guard.js'), 'utf8');
   const guardSrc = preprocessPartToUnits('src/runtime/third-party-guard.js', guardRaw)[0].src;
-  const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const sb = {
     window: win, document: doc, localStorage: win.localStorage, navigator: win.navigator, location: win.location,
     performance: { now: () => 1 },
@@ -845,7 +847,7 @@ test('P1 #4 & #5: idle voice-start-button positive tagging, style.css L422 overf
   doc.getElementsByTagName = (t) => doc.querySelectorAll(t);
   const guardRaw = fs.readFileSync(path.join(ROOT_DIR, 'src', 'runtime', 'third-party-guard.js'), 'utf8');
   const guardSrc = preprocessPartToUnits('src/runtime/third-party-guard.js', guardRaw)[0].src;
-  const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const sb = {
     window: win, document: doc, localStorage: win.localStorage, navigator: win.navigator, location: win.location,
     performance: { now: () => 1 },
@@ -949,11 +951,12 @@ test('Audit A1-A5 & B1-B3: teardown bridge preservation, executionContextCreated
   await new Promise((r) => setTimeout(r, 30));
   assert.equal(syncIsoCalls, 1, 'SessionRegistry must still pause isolated host-i18n for legacy hostLocalization=off when compatSeeded!==true');
 
-  // [A3] Ch13 budget <= 147456 even with telemetrySpeedCard=true, markNoTranslate, inline-fallback HOST_ATTRS & foreign overlay marking
+  // [A3] Ch13 budget <= CHANNEL_REGISTRY telemetry.maxBytes even with telemetrySpeedCard=true, markNoTranslate, inline-fallback HOST_ATTRS & foreign overlay marking
   const { createTelemetryChannelBuilders } = require(path.join(ROOT_DIR, 'src', 'channels', 'builders-telemetry.cjs'));
+  const ch13Budget = require(path.join(ROOT_DIR, 'cdp.js')).findChannel('telemetry').budgetBytes;
   const telemetryBuilders = createTelemetryChannelBuilders({ rootDir: ROOT_DIR, readConfig: () => ({}) });
   const ch13SpeedExpr = telemetryBuilders.buildTelemetryChannelExpression({ telemetryModule: 'auto', telemetrySpeedCard: true });
-  assert.ok(Buffer.byteLength(ch13SpeedExpr, 'utf8') <= 147456, `Ch13 telemetrySpeedCard=true must stay <= 147456 B, got ${Buffer.byteLength(ch13SpeedExpr, 'utf8')}`);
+  assert.ok(Buffer.byteLength(ch13SpeedExpr, 'utf8') <= ch13Budget, `Ch13 telemetrySpeedCard=true must stay <= ${ch13Budget} B, got ${Buffer.byteLength(ch13SpeedExpr, 'utf8')}`);
   const capsuleSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'pulse-dashboard', 'capsule-skin.js'), 'utf8');
   assert.equal(/\bfunction\s+(?:fx|qW|cS|hP)\b/.test(capsuleSrc), false, 'capsule-skin.js must avoid ADR-008 short names');
 
@@ -1068,7 +1071,7 @@ test('Audit A1-A5 & B1-B3: teardown bridge preservation, executionContextCreated
     try { delete require.cache[require.resolve(isoCdpPath)]; } catch {}
     fs.rmSync(injectTmp, { recursive: true, force: true });
   }
-  const cdpCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'), 'utf8');
+  const cdpCs = readCommonCs();
   assert.ok(cdpCs.includes('"compatSeeded"') && cdpCs.includes('compatSeeded') && cdpCs.includes('return true;'));
   const cdpSwift = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'CdpClient.swift'), 'utf8');
   assert.ok(cdpSwift.includes('reconciledPatch["compatSeeded"]?.boolValue == true && next["compatSeeded"]?.boolValue != false { return true }'));
@@ -1107,7 +1110,7 @@ test('Audit A1-A5 & B1-B3: teardown bridge preservation, executionContextCreated
   assert.equal(fpRes.changedKeys.has('compatSeeded'), true);
   assert.ok(injectBuilds >= 1, 'compatSeeded change must rebuild Ch1 inject expression on config refresh fastpath');
 
-  const uiRuntimeSrc = fs.readFileSync(path.join(ROOT_DIR, 'ui-runtime.js'), 'utf8');
+  const uiRuntimeSrc = readUiRuntimeSource();
   assert.ok(uiRuntimeSrc.includes('+(cfg.compatSeeded === true)'));
   const compatCjs = require(path.join(ROOT_DIR, 'src', 'compat', 'third-party-compat.cjs'));
   assert.equal(compatCjs.isAcePanelOnly({ __AGY_ZHCN_PANEL_ONLY__: true }), true);
@@ -1221,7 +1224,7 @@ test('Audit fixes: __agPrismT2OwnIg lifecycle, lazy getComputedStyle, syncPopupO
     tagNativeFooterRight() {},
     getThirdPartyDiagnostics: () => ({ ctx: [], i18n: [], omni: [], coexistB: [], mutex: [], heavyThemes: [] }),
   };
-  const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const ovSb = {
     window: ovWin, document: ovDoc, localStorage: ovWin.localStorage, navigator: ovWin.navigator, location: ovWin.location,
     performance: { now: () => 1 },
@@ -1381,7 +1384,7 @@ test('Issue #535: ui-runtime syncPopupOverlayMirrors skips/cleans scrollable ove
   };
   win.__agPrismRimCanvas = rimStub;
 
-  const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const sb = {
     window: win, document: doc, localStorage: win.localStorage, navigator: win.navigator, location: win.location,
     performance: { now: () => 1 },

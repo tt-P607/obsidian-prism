@@ -1,3 +1,4 @@
+import { cacheableTrajectory, reuseTrajectory } from './renderer-rpc-normalizers.mjs';
 // Upstream: ATtacK030130/antigrative-dashboard v0.9.1 (MIT License — Copyright (c) 2026 AG Pulse contributors)
 // Integrated & adapted for Obsidian Prism under GPL-3.0-only compatibility terms.
 // Risk #0 Hardened: 100% Host In-Renderer renderer-proxy transport (zero bare node:http LS connections or process/log token probing).
@@ -431,7 +432,7 @@ export class AntigravityClient {
       if (data && data.unchanged === true) {
         const fetchedAt = this.now();
         if (cached) { cached.at = fetchedAt; cached.peekAt = fetchedAt; if (sumStamp) cached.sumStamp = sumStamp; }
-        return cached?.data || data;
+        return cached?.data ? reuseTrajectory(cached.data, data) : data;
       }
       if (data?.heavyCircuitOpen === true || Number(data?.numTotalSteps || 0) >= HEAVY_TRAJECTORY_STEP_THRESHOLD) {
         this._markHeavyProxyTrajectory(key);
@@ -453,7 +454,7 @@ export class AntigravityClient {
       this._proxyTrajCache.delete(key);
       this._proxyTrajCache.set(key, oversize
         ? { at: fetchedAt, peekAt: fetchedAt, oversize: true, bytes, ctxSig, sumStamp, lastStepMs, status: data?.status, lastStepCount: data?.numTotalSteps, lastGmCount: data?.numTotalGeneratorMetadata, lastStepSig: data?.lastStepSig, cwu: data?.contextWindowUsage, cmp: data?.compactedAtStepIndices }
-        : { at: fetchedAt, data, bytes, sumStamp, ctxSig, lastStepMs, peekAt: fetchedAt, peekMod: '' });
+        : { at: fetchedAt, data: cacheableTrajectory(data), bytes, sumStamp, ctxSig, lastStepMs, peekAt: fetchedAt, peekMod: '' });
       while (this._proxyTrajCache.size > 32) this._proxyTrajCache.delete(this._proxyTrajCache.keys().next().value);
       return data;
     })().finally(() => { if (this._proxyTrajInFlight.get(key) === req) this._proxyTrajInFlight.delete(key); });

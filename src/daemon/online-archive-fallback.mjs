@@ -84,18 +84,18 @@ const ACTIVE_CATALOG_STATUS_RE = /^(?:2|3|CASCADE_RUN_STATUS_(?:2|3))$|(?:RUNNIN
  * abort claim polling immediately instead of stalling 6.5s.
  */
 export function attachWatcherFastFailMonitor(child) {
-  let failed = false;
-  let exitCode = null;
+  let exitCode = typeof child?.exitCode === 'number' ? child.exitCode : null;
+  let failed = Boolean((exitCode !== null && exitCode !== 0) || child?.signalCode);
   let errorMessage = '';
-  const onExit = (code) => {
+  const onExit = (code, signal) => {
     exitCode = typeof code === 'number' ? code : null;
-    if (code !== 0 && code !== null) failed = true;
+    if ((code !== 0 && code !== null) || Boolean(signal)) failed = true;
   };
   const onError = (err) => {
     errorMessage = String(err?.message || err || 'spawn-error');
     failed = true;
   };
-  if (child && typeof child.once === 'function') {
+  if (!failed && child && typeof child.once === 'function') {
     child.once('exit', onExit);
     child.once('error', onError);
   }
@@ -227,27 +227,21 @@ export async function collectActiveWindowProtection(upd, _testOverrides = null, 
   return { ids, verified, failedWindows };
 }
 
-/**
- * Collect cascade/conversation UUIDs currently active in any connected Antigravity window.
- */
-export async function collectActiveWindowCascadeIds(upd, _testOverrides = null, opts = {}) {
-  return (await collectActiveWindowProtection(upd, _testOverrides, opts)).ids;
-}
-
 async function rebuildFreshStorageHealth({
   upd,
   arch,
   convDir,
   archiveDir,
+  brainDir = '',
   subagentMaxAgeHours,
   guardState,
   autoArchiveOnExit,
   action,
   _testOverrides,
 }) {
-  const { collectStorageHealthExtrasAsync, buildStorageHealthBase, invalidateBrainScanCache } = await loadBrainArchive();
+  const { collectStorageHealthExtrasAsync, buildStorageHealthBase, clearBrainScanCache } = await loadBrainArchive();
   const { getGoMemLimitStatus } = await loadGoMemLimitService();
-  try { invalidateBrainScanCache?.(); } catch {}
+  try { clearBrainScanCache?.(); } catch {}
   try { upd?.invalidateStorageHealthCache?.(); } catch {}
   const scanArgs = {
     convDir,
@@ -264,11 +258,12 @@ async function rebuildFreshStorageHealth({
     ? await arch.listArchiveBatchesAsync(archiveDir)
     : arch.listArchiveBatches(archiveDir);
   const recentBatches = batches.slice(0, 12);
+  const extrasOverrides = brainDir && !_testOverrides?.brainDir ? { ...(_testOverrides || {}), brainDir } : _testOverrides;
   const extras = await collectStorageHealthExtrasAsync({
     convDir,
     scanTotalMb: scan.totalMb,
     lsMemoryMb: scan.lsMemoryMb,
-    _testOverrides,
+    _testOverrides: extrasOverrides,
     getAgyFamilyMemoryStats: arch.getAgyFamilyMemoryStatsAsync,
     getGoMemLimitStatusFn: getGoMemLimitStatus,
   });
@@ -306,6 +301,7 @@ export async function executeOnlineArchiveAndRefresh({
       arch,
       convDir,
       archiveDir,
+      brainDir,
       subagentMaxAgeHours,
       guardState,
       autoArchiveOnExit,
@@ -375,6 +371,7 @@ export async function executeOnlineArchiveAndRefresh({
     arch,
     convDir,
     archiveDir,
+    brainDir,
     subagentMaxAgeHours,
     guardState,
     autoArchiveOnExit,
@@ -450,6 +447,7 @@ export async function executeOnlineRestoreAndRefresh({
     arch,
     convDir,
     archiveDir,
+    brainDir,
     subagentMaxAgeHours: subagentMaxAgeHours ?? arch.AUTO_ARCHIVE_SUBAGENT_MAX_AGE_HOURS,
     guardState,
     autoArchiveOnExit,

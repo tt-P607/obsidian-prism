@@ -5,6 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -422,7 +423,7 @@ test('Task 2, 3, 4 & Invariants: Q&A selected contrast (.bg-secondary.border-bor
   const cssBuf = fs.readFileSync(cssPath);
   const uiBuf = fs.readFileSync(uiPath);
   const css = cssBuf.toString('utf8');
-  const ui = uiBuf.toString('utf8');
+  const ui = readUiRuntimeSource();
 
   // ── Global invariants ────────────────────────────────────────────────
   assert.equal((css.match(/:has\(/g) || []).length, 0, 'style.css must have zero :has() selectors');
@@ -546,7 +547,7 @@ test('Task 2, 3, 4 & Invariants: Q&A selected contrast (.bg-secondary.border-bor
   assert.ok(css.includes('ag-cs-orbit-spin') && !css.includes('.ag-cs-glyph-orbit') && !css.includes('.ag-cs-model-glyph'), 'Active spinner orbit stays intact while retired legacy model-glyph CSS is purged');
 
   // ── Verify flattenMainStyleSheet expands both Task 2 and Task 3 rules cleanly ──
-  const fnMatch = ui.match(/function flattenMainStyleSheet\(\)[\s\S]*?\n  \}/);
+  const fnMatch = ui.match(/function flattenMainStyleSheet\(\)[\s\S]*?\n\}/);
   assert.ok(fnMatch, 'flattenMainStyleSheet must exist in ui-runtime.js');
   const styleEl = {
     textContent: '',

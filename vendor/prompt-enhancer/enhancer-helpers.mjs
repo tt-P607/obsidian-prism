@@ -4,7 +4,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import zlib from 'node:zlib';
-import { applyProviderCompatHeaders, cleanProfileInput, maskApiKey, redactProfileSecrets } from '../../src/daemon/llm-profiles-ops.mjs';
+import { applyProviderCompatHeaders, cleanProfileInput, isHtmlFirewallBlock, maskApiKey, redactProfileSecrets } from '../../src/daemon/llm-profiles-ops.mjs';
 import { assertNoSymlink, createPinnedLookup, normalizePinnedAddresses } from '../../src/security/net-guard.mjs';
 import { redactProxySecrets } from '../../sidecars/daemon/proxy-fetch.mjs';
 import { sanitizeSecretText } from '../../sidecars/daemon/redact.mjs';
@@ -62,7 +62,7 @@ export function buildNoThinkingParams(model, baseUrl = '') {
 export const clampMs = (v, fb = 25000) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.max(50, Math.min(120000, Math.round(n))) : fb; };
 export const mkErr = (m, p) => Object.assign(new Error(m), p);
 export const fileRev = (p) => { try { const st = fs.statSync(assertNoSymlink(p)); return `${st.mtimeMs}|${st.ctimeMs}|${st.ino}|${st.size}`; } catch { return null; } };
-export const httpCode = (r) => r.code || (r.status === 401 || r.status === 403 ? 'auth_invalid' : r.status === 429 ? 'rate_limited' : r.status ? `http_${r.status}` : 'network_unreachable');
+export const httpCode = (r) => r.code || (isHtmlFirewallBlock(r.status, r.error, r.contentType) ? 'waf_blocked' : r.status === 401 || r.status === 403 ? 'auth_invalid' : r.status === 429 ? 'rate_limited' : r.status ? `http_${r.status}` : 'network_unreachable');
 export const fmtFail = (r, ex) => ({ ok: false, code: httpCode(r), ...(r.blocked && { blocked: true }), ...(r.reason && { reason: r.reason }), ...(r.status && { status: r.status }), latencyMs: r.latencyMs, error: r.error, ...ex });
 const hostOf = (raw) => {
   const s = String(raw || '').trim();

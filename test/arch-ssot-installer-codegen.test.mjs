@@ -7,6 +7,8 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { CS_OUT_REL, SWIFT_OUT_REL, generateArtifacts, runCodegen } from '../scripts/codegen-installer-ssot.mjs';
+import { collectCsSources } from '../scripts/build-installer.mjs';
+import { listCommonCsFiles, readCommonCs, readSetupCs } from './helpers/read-cs-sources.mjs';
 
 const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
@@ -138,9 +140,12 @@ test('PURGE_DATA_FILES (17/17), PROTECTED_USER_PATHS (15/15), and USER_OWNED_ASS
   assert.deepEqual(extractCsStringArray(genCs, 'PurgeDataFiles'), expectedPurge, 'GeneratedSsot.g.cs PurgeDataFiles must match 17/17');
   assert.deepEqual(extractSwiftStringArray(genSwift, 'purgeDataFiles'), expectedPurge, 'GeneratedSsot.g.swift purgeDataFiles must match 17/17');
 
-  // tools/install-plugin.cjs must consume im.PURGE_DATA_FILES directly (no stale hardcoded list)
-  const installPluginSrc = readUtf8('tools/install-plugin.cjs');
-  assert.ok(installPluginSrc.includes('for (const name of im.PURGE_DATA_FILES)'), 'tools/install-plugin.cjs must iterate im.PURGE_DATA_FILES');
+  // tools/install-plugin.cjs (+ src/platform/install-plugin/*.cjs) must consume im.PURGE_DATA_FILES directly (no stale hardcoded list)
+  const installPluginSrc = [
+    readUtf8('tools/install-plugin.cjs'),
+    readUtf8('src/platform/install-plugin/uninstall-flow.cjs'),
+  ].join('\n');
+  assert.ok(installPluginSrc.includes('for (const name of im.PURGE_DATA_FILES)'), 'install-plugin uninstall-flow must iterate im.PURGE_DATA_FILES');
 
   // remove.js fallback array must also retain all 17 entries
   const removeSrc = readUtf8('remove.js');
@@ -152,10 +157,10 @@ test('PURGE_DATA_FILES (17/17), PROTECTED_USER_PATHS (15/15), and USER_OWNED_ASS
     }
   }
 
-  // Windows Program.cs and macOS Setup/main.swift must consume GeneratedSsot with zero-downgrade symlink guards
-  const programCs = readUtf8('installer/setup/Program.cs');
-  assert.ok(programCs.includes('foreach (string f in GeneratedSsot.PurgeDataFiles) SafeDeleteFileNoReparsePoint('), 'Program.cs must purge via GeneratedSsot.PurgeDataFiles + SafeDeleteFileNoReparsePoint');
-  assert.equal(programCs.includes('string[] exactFiles ='), false, 'Program.cs must not keep legacy hardcoded purge array');
+  // Windows setup/*.cs and macOS Setup/main.swift must consume GeneratedSsot with zero-downgrade symlink guards
+  const programCs = readSetupCs();
+  assert.ok(programCs.includes('foreach (string f in GeneratedSsot.PurgeDataFiles) SafeDeleteFileNoReparsePoint('), 'setup/*.cs must purge via GeneratedSsot.PurgeDataFiles + SafeDeleteFileNoReparsePoint');
+  assert.equal(programCs.includes('string[] exactFiles ='), false, 'setup/*.cs must not keep legacy hardcoded purge array');
 
   const mainSwift = readUtf8('installer/macos/Setup/main.swift');
   assert.ok(mainSwift.includes('for name in GeneratedSsot.purgeDataFiles {'), 'main.swift must purge via GeneratedSsot.purgeDataFiles');
@@ -182,10 +187,10 @@ test('PURGE_DATA_FILES (17/17), PROTECTED_USER_PATHS (15/15), and USER_OWNED_ASS
   }
 });
 
-test('GeneratedSsot CONFIG_SCHEMA tables stay 100% aligned with schema.cjs, CdpClient.cs, and CdpClient.swift', () => {
+test('GeneratedSsot CONFIG_SCHEMA tables stay 100% aligned with schema.cjs, installer/common/*.cs, and CdpClient.swift', () => {
   const genCs = readUtf8(CS_OUT_REL);
   const genSwift = readUtf8(SWIFT_OUT_REL);
-  const cdpCs = readUtf8('installer/common/CdpClient.cs');
+  const cdpCs = readCommonCs({ exclude: ['GeneratedSsot.g.cs'] });
   const cdpSwift = readUtf8('installer/macos/Common/CdpClient.swift');
 
   const expectedEnums = Object.entries(schema.CONFIG_SCHEMA)
@@ -201,11 +206,47 @@ test('GeneratedSsot CONFIG_SCHEMA tables stay 100% aligned with schema.cjs, CdpC
   assert.deepEqual(extractCsEnumSpecs(genCs), expectedEnums);
   assert.deepEqual(extractSwiftEnumSpecs(genSwift), expectedEnums);
 
-  const csClientSpecs = extractCsEnumSpecs(cdpCs);
-  const swClientSpecs = extractSwiftEnumSpecs(cdpSwift);
-  const sortSpecs = (arr) => [...arr].sort((a, b) => a[0].localeCompare(b[0]));
-  assert.deepEqual(sortSpecs(csClientSpecs), sortSpecs(expectedEnums), 'CdpClient.cs EnumSchemaSpecs drifted from schema.cjs');
-  assert.deepEqual(sortSpecs(swClientSpecs), sortSpecs(expectedEnums), 'CdpClient.swift enumSchemaSpecs drifted from schema.cjs');
+  // Non-generated installer/common/*.cs must consume GeneratedSsot directly without duplicating EnumSchemaSpecs
+  assert.equal(
+    /EnumSchemaSpecs\s*=\s*new\s+string\[,\]/.test(cdpCs),
+    false,
+    'Non-generated installer/common/*.cs must not duplicate EnumSchemaSpecs literal'
+  );
+  for (const sym of [
+    'GeneratedSsot.EnumSchemaSpecs',
+    'GeneratedSsot.BoolSchemaDefaultTrueKeys',
+    'GeneratedSsot.BoolSchemaDefaultFalseKeys',
+    'GeneratedSsot.StringSchemaKeys',
+    'GeneratedSsot.StrictOnBoolKeys',
+    'GeneratedSsot.NotOffBoolKeys',
+    'GeneratedSsot.BoolToOnOffKeys',
+    'GeneratedSsot.StringAliasPairs',
+    'GeneratedSsot.BoolOnOffAliasPairs',
+    'GeneratedSsot.LegacyValueMaps',
+  ]) {
+    assert.ok(cdpCs.includes(sym), `Non-generated installer/common/*.cs must consume ${sym}`);
+  }
+
+  // Non-generated installer/macos/Common/CdpClient.swift must consume GeneratedSsot directly without duplicating enumSchemaSpecs
+  assert.equal(
+    /private\s+static\s+let\s+enumSchemaSpecs\s*:/.test(cdpSwift),
+    false,
+    'CdpClient.swift must not duplicate enumSchemaSpecs literal'
+  );
+  for (const sym of [
+    'GeneratedSsot.enumSchemaSpecs',
+    'GeneratedSsot.boolSchemaDefaultTrueKeys',
+    'GeneratedSsot.boolSchemaDefaultFalseKeys',
+    'GeneratedSsot.stringSchemaKeys',
+    'GeneratedSsot.strictOnBoolKeys',
+    'GeneratedSsot.notOffBoolKeys',
+    'GeneratedSsot.boolToOnOffKeys',
+    'GeneratedSsot.stringAliasPairs',
+    'GeneratedSsot.boolOnOffAliasPairs',
+    'GeneratedSsot.legacyValueMaps',
+  ]) {
+    assert.ok(cdpSwift.includes(sym), `CdpClient.swift must consume ${sym}`);
+  }
 
   for (const [csName, swName, pred] of [
     ['BoolSchemaDefaultTrueKeys', 'boolSchemaDefaultTrueKeys', (s) => !s.optional && s.type === 'boolean' && s.default === true],
@@ -226,7 +267,11 @@ test('Build scripts, macOS inline swiftc tests, and Setup/main.swift monolith re
   const buildMac = readUtf8('scripts/build-macos.mjs');
   const macTest = readUtf8('test/macos-installer.test.mjs');
 
-  assert.equal((buildWin.match(/commonGeneratedSsot/g) || []).length >= 4, true, 'build-installer.mjs must compile GeneratedSsot.g.cs in both watcher and setup');
+  const watcherCommonFiles = collectCsSources('installer/common', { exclude: ['InstallManifest.cs'] }).map((p) => path.basename(p));
+  const setupCommonFiles = collectCsSources('installer/common').map((p) => path.basename(p));
+  assert.ok(watcherCommonFiles.includes('GeneratedSsot.g.cs'), 'build-installer.mjs watcher common sources must include GeneratedSsot.g.cs');
+  assert.ok(setupCommonFiles.includes('GeneratedSsot.g.cs'), 'build-installer.mjs setup common sources must include GeneratedSsot.g.cs');
+  assert.equal((buildWin.match(/collectCsSources\(/g) || []).length >= 5, true, 'build-installer.mjs must collect C# sources deterministically by directory');
   assert.equal((buildMac.match(/commonGeneratedSsot/g) || []).length >= 3, true, 'build-macos.mjs must compile GeneratedSsot.g.swift in both watcher and setup');
   assert.ok(buildMac.includes("LosslessLauncher.swift"), 'build-macos.mjs must compile LosslessLauncher.swift in setup');
   assert.equal((macTest.match(/'GeneratedSsot\.g'/g) || []).length, 2, 'test/macos-installer.test.mjs must include GeneratedSsot.g in both inline xcrun swiftc source arrays');
@@ -384,6 +429,162 @@ class Probe {
       }
     }
     assert.equal(fs.readFileSync(path.join(victimDir, 'keep.txt'), 'utf8'), 'KEEP');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('Windows DiagnosticLog.SwallowExpected records bounded ring entries, stays silent by default, and emits on PRISM_DEBUG_INSTALLER=1', (t) => {
+  if (process.platform !== 'win32') {
+    t.skip('Windows-only csc.exe probe');
+    return;
+  }
+  const winDir = process.env.WINDIR || 'C:\\Windows';
+  const csc = [
+    path.join(winDir, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe'),
+    path.join(winDir, 'Microsoft.NET', 'Framework', 'v4.0.30319', 'csc.exe'),
+  ].find((p) => fs.existsSync(p));
+  if (!csc) {
+    t.skip('csc.exe not available');
+    return;
+  }
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-diag-log-'));
+  try {
+    const cfgDir = path.join(tmp, 'badcfg');
+    fs.mkdirSync(cfgDir, { recursive: true });
+    fs.writeFileSync(path.join(cfgDir, 'config.json'), '{broken json', 'utf8');
+
+    const probeCs = path.join(tmp, 'DiagProbe.cs');
+    const probeExe = path.join(tmp, 'DiagProbe.exe');
+    fs.writeFileSync(
+      probeCs,
+      [
+        'using System;',
+        'using AgyClaudeStyle;',
+        'class DiagProbe {',
+        '  static int Main(string[] args) {',
+        '    DiagnosticLog.Clear();',
+        '    var cfg = CdpHelper.ReadConfig(args[0], null);',
+        '    var entries = DiagnosticLog.GetRecentEntries();',
+        '    Console.WriteLine("COUNT=" + entries.Length);',
+        '    Console.WriteLine("HAS_TAG=" + (entries.Length > 0 && entries[0].Contains("config.read")));',
+        '    Console.WriteLine("THEME=" + (cfg.ContainsKey("themeId") ? cfg["themeId"] : ""));',
+        '    for (int i = 0; i < 150; i++) DiagnosticLog.SwallowExpected("ring." + i, new InvalidOperationException("m" + i));',
+        '    var bounded = DiagnosticLog.GetRecentEntries();',
+        '    Console.WriteLine("BOUNDED=" + bounded.Length);',
+        '    Console.WriteLine("LAST=" + bounded[bounded.Length - 1]);',
+        '    return 0;',
+        '  }',
+        '}',
+      ].join('\n'),
+      'utf8'
+    );
+
+    execFileSync(
+      csc,
+      [
+        '/nologo',
+        '/utf8output',
+        '/codepage:65001',
+        '/warnaserror',
+        '/target:exe',
+        `/out:${probeExe}`,
+        '/r:System.dll',
+        '/r:System.Core.dll',
+        '/r:System.Net.Http.dll',
+        ...listCommonCsFiles({ root: ROOT }),
+        probeCs,
+      ],
+      { stdio: 'pipe' }
+    );
+
+    const silentRun = spawnSync(probeExe, [cfgDir], {
+      encoding: 'utf8',
+      windowsHide: true,
+      env: { ...process.env, PRISM_DEBUG_INSTALLER: '' },
+    });
+    assert.equal(silentRun.status, 0, silentRun.stderr);
+    assert.match(silentRun.stdout, /COUNT=1/);
+    assert.match(silentRun.stdout, /HAS_TAG=True/);
+    assert.match(silentRun.stdout, /THEME=classic/);
+    assert.match(silentRun.stdout, /BOUNDED=128/);
+    assert.match(silentRun.stdout, /LAST=.*ring\.149: InvalidOperationException: m149/);
+    assert.equal(silentRun.stderr.trim(), '', 'DiagnosticLog must remain silent on stderr by default');
+
+    const debugRun = spawnSync(probeExe, [cfgDir], {
+      encoding: 'utf8',
+      windowsHide: true,
+      env: { ...process.env, PRISM_DEBUG_INSTALLER: '1' },
+    });
+    assert.equal(debugRun.status, 0, debugRun.stderr);
+    assert.match(debugRun.stderr, /\[obsidian-prism\]\[diag\].*config\.read:/);
+
+    // P1-7 regression: redact UserProfile (\, /, \\, case-insensitive), URL credentials/query/fragment, Bearer/sk- tokens, and flatten CR/LF
+    const redactCs = path.join(tmp, 'DiagRedactProbe.cs');
+    const redactExe = path.join(tmp, 'DiagRedactProbe.exe');
+    fs.writeFileSync(
+      redactCs,
+      [
+        'using System;',
+        'using AgyClaudeStyle;',
+        'class DiagRedactProbe {',
+        '  static int Main() {',
+        '    DiagnosticLog.Clear();',
+        '    string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);',
+        '    string homeSlash = home.Replace("\\\\", "/");',
+        '    string homeDouble = home.Replace("\\\\", "\\\\\\\\");',
+        '    string rawMsg = "Paths " + home.ToLowerInvariant() + "\\\\secret\\\\a.json " + homeSlash + "/b.json " + homeDouble + "\\\\\\\\c.json " +',
+        '      "url=https://alice:topsecret@example.com/cb?token=tok123&sig=sig456#t=boot789 " +',
+        '      "git=https://ghp_passwordlessToken777@github.com/org/repo.git " +',
+        '      "auth=Bearer secretBearer9999 key=sk-proj-secret1234567890\\r\\nFORGED_LINE";',
+        '    DiagnosticLog.SwallowExpected("red\\r\\ntag", new InvalidOperationException(rawMsg));',
+        '    var entries = DiagnosticLog.GetRecentEntries();',
+        '    Console.WriteLine("ENTRY=" + entries[0]);',
+        '    Console.WriteLine("HAS_NEWLINE=" + (entries[0].Contains("\\n") || entries[0].Contains("\\r")));',
+        '    return 0;',
+        '  }',
+        '}',
+      ].join('\n'),
+      'utf8'
+    );
+    execFileSync(
+      csc,
+      [
+        '/nologo',
+        '/utf8output',
+        '/codepage:65001',
+        '/warnaserror',
+        '/target:exe',
+        `/out:${redactExe}`,
+        '/r:System.dll',
+        '/r:System.Core.dll',
+        '/r:System.Net.Http.dll',
+        ...listCommonCsFiles({ root: ROOT }),
+        redactCs,
+      ],
+      { stdio: 'pipe' }
+    );
+    const redactRun = spawnSync(redactExe, [], {
+      encoding: 'utf8',
+      windowsHide: true,
+      env: { ...process.env, PRISM_DEBUG_INSTALLER: '1' },
+    });
+    assert.equal(redactRun.status, 0, redactRun.stderr);
+    const combined = `${redactRun.stdout}\n${redactRun.stderr}`;
+    const realHome = os.homedir();
+    assert.equal(combined.toLowerCase().includes(realHome.toLowerCase()), false, 'DiagnosticLog must redact UserProfile in all path encodings');
+    assert.equal(combined.includes(realHome.replace(/\\/g, '/')), false, 'DiagnosticLog must redact forward-slash UserProfile');
+    assert.equal(combined.includes(realHome.replace(/\\/g, '\\\\')), false, 'DiagnosticLog must redact JSON-escaped UserProfile');
+    for (const secret of ['topsecret', 'ghp_passwordlessToken777', 'tok123', 'sig456', 'boot789', 'secretBearer9999', 'sk-proj-secret1234567890']) {
+      assert.equal(combined.includes(secret), false, `DiagnosticLog must redact secret: ${secret}`);
+    }
+    assert.match(redactRun.stdout, /ENTRY=.*<USER_HOME>\\secret\\a\.json <USER_HOME>\/b\.json <USER_HOME>\\\\c\.json/);
+    assert.match(redactRun.stdout, /https:\/\/<REDACTED>@example\.com\/cb\?token=<REDACTED>&sig=<REDACTED>#<REDACTED>/);
+    assert.match(redactRun.stdout, /git=https:\/\/<REDACTED>@github\.com\/org\/repo\.git/);
+    assert.match(redactRun.stdout, /Bearer <REDACTED>/);
+    assert.match(redactRun.stdout, /HAS_NEWLINE=False/);
+    assert.equal(redactRun.stderr.trim().split(/\r?\n/).length, 1, 'PRISM_DEBUG_INSTALLER stderr output must be single-line');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

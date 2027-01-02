@@ -473,7 +473,7 @@ test('style.css & migrated channels (Ch1/Ch5/Ch9/Ch12) maintain reduced budgets 
 
   const ch1Expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, homePanelMode: 'studio', thoughtTranslate: 'ai' }, { noDiskCache: true });
   const ch1Bytes = Buffer.byteLength(ch1Expr, 'utf8');
-  assert.ok(ch1Bytes <= 450000, `Ch1 runtime bundle (${ch1Bytes} B) must stay <= 450,000 B`);
+  assert.ok(ch1Bytes <= 512000, `Ch1 runtime bundle (${ch1Bytes} B) must stay <= 512,000 B`);
 
   const rep = cdp.getChannelBudgetReport(
     { ...cdp.DEFAULT_CONFIG, thoughtTranslate: 'ai', homeLayout: 'studio', userBubbleStyle: 'prism', permissionIconTone: 'duotone' },

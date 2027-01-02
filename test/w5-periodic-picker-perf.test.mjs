@@ -5,6 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { loadPeriodicModule, readPeriodicSource } from './helpers/read-periodic-sources.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -118,7 +119,7 @@ function createPerfSandbox({ withPath2D = false } = {}) {
   const ctx = vm.createContext(sandbox);
   return {
     win, doc, measureCounters,
-    loadFile: (fp) => vm.runInContext(fs.readFileSync(fp, 'utf8'), ctx, { filename: fp }),
+    loadFile: (fp) => vm.runInContext(fp.startsWith(PP_DIR) ? readPeriodicSource(fp) : fs.readFileSync(fp, 'utf8'), ctx, { filename: fp }),
     makeCanvas(w = 960, h = 552) {
       const gl = createMockWebGL2();
       return {
@@ -144,10 +145,10 @@ function createPerfSandbox({ withPath2D = false } = {}) {
 }
 
 test('W5-Perf #7: pbr-grain-assets 64x32 METAL_ENV downsample, atob/Buffer parity & Ch8 budget slimming', () => {
-  const grainBytes = fs.statSync(GRAIN_FILE).size;
+  const grainBytes = Buffer.byteLength(readPeriodicSource('pbr-grain-assets.js'), 'utf8');
   assert.ok(grainBytes < 285000, `pbr-grain-assets.js should shrink >20KB from 304,988B, got ${grainBytes}B`);
 
-  const nodeApi = require(GRAIN_FILE);
+  const nodeApi = loadPeriodicModule('pbr-grain-assets.js');
   assert.equal(nodeApi.ENV_W, 64);
   assert.equal(nodeApi.ENV_H, 32);
   assert.equal(nodeApi.METAL_ENV_WIDTH, 64);
@@ -173,7 +174,7 @@ test('W5-Perf #7: pbr-grain-assets 64x32 METAL_ENV downsample, atob/Buffer parit
 });
 
 test('W5-Perf #1 + W6-Ultra: native 300Hz uncapped transient (0ms gap), performance <=60fps, steady zeroG @60fps, 2.5px debounce & 0.85s hover linger', () => {
-  const { ELEMENTS_90 } = require(PICKER_FILE);
+  const { ELEMENTS_90 } = loadPeriodicModule('periodic-picker.js');
   const env = createPerfSandbox();
   env.loadFile(GRAIN_FILE);
   env.loadFile(KB3D_FILE);
@@ -256,7 +257,7 @@ test('W5-Perf #1 + W6-Ultra: native 300Hz uncapped transient (0ms gap), performa
 });
 
 test('W5-Perf #6: zero-GC _spOut springs, 3x FNV-1a numeric signatures & Path2D legend cache', () => {
-  const kbSrc = fs.readFileSync(KB3D_FILE, 'utf8');
+  const kbSrc = readPeriodicSource('keyboard-3d-gl.js');
   assert.ok(kbSrc.includes('var _spOut = new Float64Array(3);'), 'must preallocate module-level _spOut Float64Array(3)');
   const spFnSlice = kbSrc.slice(kbSrc.indexOf('function stepExactSecondOrderSpring('), kbSrc.indexOf('function stepExactSecondOrderSpring(') + 1200);
   assert.ok(spFnSlice.includes('return _spOut;') && !spFnSlice.includes('return [nextCur'));
@@ -265,7 +266,7 @@ test('W5-Perf #6: zero-GC _spOut springs, 3x FNV-1a numeric signatures & Path2D 
   assert.ok(sigSlice.includes('2166136261') && sigSlice.includes('fnvMixInt'), 'signatures must use 32-bit FNV-1a');
   assert.equal(sigSlice.includes(".join('|')"), false, 'signatures must eliminate per-frame array/string .join("|")');
 
-  const { ELEMENTS_90 } = require(PICKER_FILE);
+  const { ELEMENTS_90 } = loadPeriodicModule('periodic-picker.js');
   const env = createPerfSandbox({ withPath2D: true });
   env.loadFile(GRAIN_FILE);
   env.loadFile(KB3D_FILE);
@@ -284,7 +285,7 @@ test('W5-Perf #6: zero-GC _spOut springs, 3x FNV-1a numeric signatures & Path2D 
 });
 
 test('W5-Perf #2/#4/#5: static widgetsGpu (0 rebuilds), 66ms drag shadow throttle, maxAniso<=4, ultrawide DPR 1.35 & preserveDrawingBuffer:false', () => {
-  const { ELEMENTS_90 } = require(PICKER_FILE);
+  const { ELEMENTS_90 } = loadPeriodicModule('periodic-picker.js');
   const env = createPerfSandbox();
   env.loadFile(GRAIN_FILE);
   env.loadFile(KB3D_FILE);
@@ -341,7 +342,7 @@ test('W5-Perf #2/#4/#5: static widgetsGpu (0 rebuilds), 66ms drag shadow throttl
   assert.ok(r.getPerfStats().dpr < 1.35, '2K fullscreen must scale internal DPR below 1.35 to cap total pixel area');
   assert.ok(canvas.width * canvas.height <= 2205000, `2K canvas pixel count must cap <=2.2M, got ${canvas.width}x${canvas.height}=${canvas.width * canvas.height}`);
 
-  const kbSrc = fs.readFileSync(KB3D_FILE, 'utf8');
+  const kbSrc = readPeriodicSource('keyboard-3d-gl.js');
   assert.ok(kbSrc.includes('baseN.y>.45'), 'SOLID_FS must restrict grain normal gradient to top faces');
   const vogelSlice = kbSrc.slice(kbSrc.indexOf('float sampleVogelShadow('), kbSrc.indexOf('float sampleVogelShadow(') + 1600);
   assert.ok(vogelSlice.includes('rot8[8]') && vogelSlice.includes('vogel4[4]') && vogelSlice.includes('vogel6[6]') && !vogelSlice.includes('cos(ign)'));
@@ -349,7 +350,7 @@ test('W5-Perf #2/#4/#5: static widgetsGpu (0 rebuilds), 66ms drag shadow throttl
 });
 
 test('W5-Perf #3: setHardwareState({ deferRender: true }), resize zero-reflow & getInteractiveProjectedRects({ includeKeys: false })', () => {
-  const { ELEMENTS_90 } = require(PICKER_FILE);
+  const { ELEMENTS_90 } = loadPeriodicModule('periodic-picker.js');
   const env = createPerfSandbox();
   env.loadFile(GRAIN_FILE);
   env.loadFile(KB3D_FILE);
@@ -526,7 +527,7 @@ function createBatchBPickerEnv() {
   });
   for (const rel of ['pbr-grain-assets.js', 'oled-cyber-screen.js', 'keyboard-3d-gl.js', 'model-catalog.js', 'host-bridge.js', 'bento-ui.js', 'audio-fx.js', 'periodic-picker.js']) {
     const fp = path.join(PP_DIR, rel);
-    vm.runInContext(fs.readFileSync(fp, 'utf8'), ctx, { filename: fp });
+    vm.runInContext(readPeriodicSource(rel), ctx, { filename: fp });
   }
   return {
     win, doc, body, makeEl,
@@ -691,7 +692,7 @@ test('W5-Perf Batch B #3/#8: syncSceneAndDom deferRender (0 double render), dock
 
 test('W6-3D-Ultra: 512 reduced shadowMap, zero-trig SOLID_FS env dedup, open Read-then-Write, hoverOnly Bento skip, single-node cursor & card rim xor throttle', () => {
   // 1) ShadowMap 分级 (ultra=1024, low/medium/subtle/performance=512) + SOLID_FS 零 atan/acos & 共享 Ruv
-  const kbSrc = fs.readFileSync(KB3D_FILE, 'utf8');
+  const kbSrc = readPeriodicSource('keyboard-3d-gl.js');
   const bentoSrc = fs.readFileSync(path.join(PP_DIR, 'bento-ui.js'), 'utf8');
   assert.ok(kbSrc.includes('SHADOW_MAP_SIZE_REDUCED = 512'), 'reduced shadow map must be 512px');
   assert.ok(kbSrc.includes('sampleMetalStudioEnvUv('), 'SOLID_FS must share precomputed equirect UV via sampleMetalStudioEnvUv');
@@ -699,7 +700,7 @@ test('W6-3D-Ultra: 512 reduced shadowMap, zero-trig SOLID_FS env dedup, open Rea
   assert.equal(/\b(?:atan|acos)\s*\(/.test(eqSlice), false, 'dirToEquirectUv must eliminate trig atan()/acos()');
   assert.ok(bentoSrc.includes('.ag-pp-floor-shadow::after{content:"";position:absolute;inset:20% 5% 0% 5%;pointer-events:none;border-radius:50%;contain:strict;'), 'floor-shadow::after must isolate compositing with contain:strict');
 
-  const { ELEMENTS_90 } = require(PICKER_FILE);
+  const { ELEMENTS_90 } = loadPeriodicModule('periodic-picker.js');
   const glEnv = createPerfSandbox();
   glEnv.loadFile(GRAIN_FILE);
   glEnv.loadFile(KB3D_FILE);

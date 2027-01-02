@@ -59,7 +59,7 @@ const CORE_ESM_SCAN_SUBDIRS = Object.freeze([
   ['vendor', 'prompt-suggester'],
 ]);
 const CORE_DRIFT_CHECK_INTERVAL_MS = 60000;
-const ELECTRON_HOST_BIN_RE = /^(?:antigravity|electron|agy|code|cursor)(?:\.exe)?$/i;
+const ELECTRON_HOST_BIN_RE = /^(?:antigravity|antigravity-app|electron|agy|code|cursor)(?:\.exe)?$/i;
 
 function computeChannelRegistryIdsSig(cdpMod) {
   const list =

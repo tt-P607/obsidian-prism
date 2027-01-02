@@ -216,12 +216,8 @@ function createCh27Builders({ rootDir = DEFAULT_ROOT_DIR, readConfig = null, bun
     });
     const hashJson = serializeJsonForEval(codeHash);
 
-    return tagChannelExpressionHash(
-      minRuntime
-        .replace('__BC__', () => bootCfgJson)
-        .replace('__TH__', () => hashJson),
-      codeHash
-    );
+    const tplMap = { __BC__: bootCfgJson, __TH__: hashJson };
+    return tagChannelExpressionHash(minRuntime.replace(/__BC__|__TH__/g, (m) => tplMap[m]), codeHash);
   }
 
   function clearCodexFlowMemCacheBound() {

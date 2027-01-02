@@ -487,36 +487,6 @@ function unlinkWithRetry(filePath) {
   }
 }
 
-function cleanupObsoletePathsInDir(targetDir, obsoletePaths = [], protectedPaths = PROTECTED_USER_PATHS) {
-  const removed = [];
-  const rejected = [];
-  if (!targetDir || !Array.isArray(obsoletePaths) || obsoletePaths.length === 0) return { removed, rejected };
-  const absTarget = path.resolve(targetDir);
-  const merged = mergeProtectedUserPaths(protectedPaths);
-  for (const rawObs of obsoletePaths) {
-    const cls = classifyObsoleteCandidate(rawObs, merged);
-    if (!cls.allowed) { rejected.push({ path: String(rawObs ?? ''), reason: cls.reason }); continue; }
-    const obsAbs = path.resolve(absTarget, ...cls.normalizedPath.split('/'));
-    if (!isPathWithinRoot(absTarget, obsAbs) || hasSymlinkSegment(absTarget, obsAbs)) {
-      rejected.push({ path: cls.normalizedPath, reason: 'symlink' });
-      continue;
-    }
-    try {
-      const st = fs.lstatSync(obsAbs);
-      if (st.isSymbolicLink() || !st.isFile()) {
-        rejected.push({ path: cls.normalizedPath, reason: st.isSymbolicLink() ? 'symlink' : 'not_regular_file' });
-        continue;
-      }
-      clearReadOnlyRegularFile(obsAbs);
-      unlinkWithRetry(obsAbs);
-      removed.push(cls.normalizedPath);
-    } catch (err) {
-      if (!err || err.code !== 'ENOENT') rejected.push({ path: cls.normalizedPath, reason: err?.code || 'unlink_failed' });
-    }
-  }
-  return { removed, rejected };
-}
-
 function hasUserOwnedAssetsInDir(targetDir, userAssetPaths = USER_OWNED_ASSET_PATHS) {
   if (!targetDir || !fs.existsSync(targetDir)) return false;
   const absTarget = path.resolve(targetDir);
@@ -681,7 +651,6 @@ function syncPluginDirWithManifest({
 module.exports = {
   clearCdpRequireCache,
   copyUpdatedRuntimeFromRepo,
-  cleanupObsoletePathsInDir,
   hasUserOwnedAssetsInDir,
   removeManagedFilesKeepingUserAssets,
   syncPluginDirWithManifest,

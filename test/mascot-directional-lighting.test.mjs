@@ -352,8 +352,17 @@ test('4) Zero extra rAF / 0fps idle static cache / still-life 0 lighting / Law 2
     stage.dispose();
   }
 
-  const rigBytes = fs.statSync(path.join(ROOT, 'dual-mascot-rig.js')).size;
-  assert.ok(rigBytes <= 230380, `dual-mascot-rig.js (${rigBytes} B) must remain <= 230,380 B Law 2 cap`);
-  const ch10 = cdp.findChannel('mascot').build({ ...cdp.DEFAULT_CONFIG, mascot: 'crab' }, { noDiskCache: true });
-  assert.ok(Buffer.byteLength(ch10, 'utf8') <= 147456, 'Compiled Ch10 mascot must remain <= 147,456 B');
+  const rigDir = path.join(ROOT, 'vendor', 'clawd-mascot', 'rig');
+  const rigPartBytes = fs
+    .readdirSync(rigDir)
+    .filter((n) => n.endsWith('.js'))
+    .reduce((sum, n) => sum + fs.statSync(path.join(rigDir, n)).size, 0);
+  const rigBytes = fs.statSync(path.join(ROOT, 'dual-mascot-rig.js')).size + rigPartBytes;
+  assert.ok(rigBytes <= 230380, `dual-mascot-rig.js + rig/*.js (${rigBytes} B) must remain <= 230,380 B Law 2 cap`);
+  const chMascot = cdp.findChannel('mascot');
+  const ch10 = chMascot.build({ ...cdp.DEFAULT_CONFIG, mascot: 'crab' }, { noDiskCache: true });
+  assert.ok(
+    Buffer.byteLength(ch10, 'utf8') <= chMascot.budgetBytes,
+    `Compiled Ch10 mascot must remain <= ${chMascot.budgetBytes} B`
+  );
 });

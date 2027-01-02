@@ -72,14 +72,7 @@
       return false;
     }
     if (scopeA.setter && scopeB.setter) return scopeA.setter === scopeB.setter;
-    if (
-      scopeA.ctx?.setCurrentModelConfigByLabel &&
-      scopeA.ctx.setCurrentModelConfigByLabel === scopeB.ctx?.setCurrentModelConfigByLabel &&
-      !scopeA.ctx.hasConversationSelector &&
-      !scopeB.ctx?.hasConversationSelector
-    ) {
-      return true;
-    }
+    if (scopeA.ctx?.setCurrentModelConfigByLabel && scopeA.ctx.setCurrentModelConfigByLabel === scopeB.ctx?.setCurrentModelConfigByLabel && !scopeA.ctx.hasConversationSelector && !scopeB.ctx?.hasConversationSelector) return true;
     if (scopeA.pane && scopeB.pane) return scopeA.pane === scopeB.pane;
     return Boolean(!scopeA.pane && !scopeB.pane);
   }
@@ -99,9 +92,7 @@
         if (!panelScope.cid || readScope(recTrig, opts.rdFiber).cid === panelScope.cid) return recTrig;
       }
       if (panelScope.cid) {
-        for (const btn of allMain) {
-          if (opts.isVis(btn) && readScope(btn, opts.rdFiber).cid === panelScope.cid) return btn;
-        }
+        for (const btn of allMain) if (opts.isVis(btn) && readScope(btn, opts.rdFiber).cid === panelScope.cid) return btn;
       }
     }
     if (trackedOk) return tracked;
@@ -120,23 +111,18 @@
     if (profile.isOrchestrator && profile.orchestratorTunable) {
       const brand = profile.isClaude ? 'claude' : 'gemini';
       if (getAttr(btn, 'data-ces-orch-b') !== brand) btn.setAttribute?.('data-ces-orch-b', brand);
-    } else {
-      btn.removeAttribute?.('data-ces-orch-b');
-    }
+    } else btn.removeAttribute?.('data-ces-orch-b');
     const outerSpan = !profile.isOrchestrator ? btn.querySelector?.('span.min-w-0') : null;
     if (outerSpan) {
       const effortSpan = outerSpan.querySelector("span.opacity-70, [data-ces-part='trigger-effort']");
       const firstNode = outerSpan.firstChild;
       let expBase = '', expEff = '', hasExp = false;
       if (!profile.locked && profile.baseName) {
-        expBase = profile.baseName;
-        expEff = ' ' + profile.currentLabel;
-        hasExp = true;
+        expBase = profile.baseName; expEff = ' ' + profile.currentLabel; hasExp = true;
       } else if (profile.locked) {
         const parsed = profile.modelOption && helpers.parseModelLabel(profile.modelOption.label);
         expBase = parsed ? parsed.base : profile.modelOption?.label || profile.baseName || '';
-        expEff = parsed ? ' ' + parsed.effortLabel : '';
-        hasExp = true;
+        expEff = parsed ? ' ' + parsed.effortLabel : ''; hasExp = true;
       }
       if (hasExp) {
         const normFull = (expBase + expEff).replace(/\s+/g, ' ').trim();
@@ -144,19 +130,14 @@
         const baseMatch = !expBase || (firstNode?.nodeType === 3 && String(firstNode.nodeValue || '').trim() === expBase.trim());
         const effMatch = !effortSpan || helpers.sameEffTxt(effortSpan.textContent, expEff);
         const selMatch = !hasOverride && ctx?.selectedModel && ((baseMatch && effMatch) || spanFull === normFull);
-        if (selMatch) {
-          if (effortSpan) effortSpan.__cesLastText = expEff;
-        } else {
+        if (selMatch) { if (effortSpan) effortSpan.__cesLastText = expEff; }
+        else {
           if (expBase && firstNode?.nodeType === 3 && firstNode.nodeValue !== expBase) firstNode.nodeValue = expBase;
           if (effortSpan) helpers.setEffTxt(effortSpan, expEff);
         }
       }
     }
-    const trigLbl = profile.locked
-      ? profile.modelOption && helpers.parseModelLabel(profile.modelOption.label)
-        ? profile.currentLabel
-        : ''
-      : profile.currentLabel;
+    const trigLbl = profile.locked ? (profile.modelOption && helpers.parseModelLabel(profile.modelOption.label) ? profile.currentLabel : '') : profile.currentLabel;
     helpers.syncTriggerColor(doc, trigLbl, idx, count, isMax, false, Boolean(profile.isClaude), btn);
   }
 
@@ -170,24 +151,45 @@
     return null;
   }
 
+  function suppressFocusOnTarget(target, fn) {
+    if (!target || typeof target !== 'object') return fn();
+    const hadOwn = Object.prototype.hasOwnProperty.call(target, 'focus');
+    const desc = hadOwn ? Object.getOwnPropertyDescriptor(target, 'focus') : null;
+    let patched = false;
+    try { Object.defineProperty(target, 'focus', { value: () => {}, configurable: true, writable: true }); patched = true; }
+    catch { try { target.focus = () => {}; patched = true; } catch {} }
+    try { return fn(); }
+    finally {
+      if (patched) { try { if (hadOwn && desc) Object.defineProperty(target, 'focus', desc); else delete target.focus; } catch {} }
+    }
+  }
+  function runWithoutEditorFocus(editor, fn, doc) {
+    if (!editor || typeof editor !== 'object') return fn();
+    const d = doc || editor.ownerDocument || null;
+    const prevFocus = d?.activeElement || null;
+    let stoleFocus = false;
+    const onFocus = (ev) => { stoleFocus = true; ev?.stopPropagation?.(); try { editor.blur?.(); } catch {} };
+    editor.addEventListener?.('focus', onFocus, true);
+    const lex = typeof editor.__lexicalEditor === 'object' ? editor.__lexicalEditor : null;
+    try {
+      return suppressFocusOnTarget(editor, () => suppressFocusOnTarget(lex, () => {
+        const res = fn();
+        if (d?.activeElement === editor) { stoleFocus = true; try { editor.blur?.(); } catch {} }
+        if (stoleFocus && prevFocus && prevFocus !== editor && prevFocus !== d?.body) {
+          try { prevFocus.focus?.({ preventScroll: true }); } catch {}
+        }
+        return res;
+      }));
+    } finally {
+      editor.removeEventListener?.('focus', onFocus, true);
+    }
+  }
   function commitPeerOpt(doc, peerCtx, opt, trig) {
     if (!peerCtx || !opt || !isFn(peerCtx.unwrappedSetSelectedModel)) return;
     try {
-      const seat = trig?.closest?.('[data-testid="agent-input-box"],[data-testid="conversation-view"]');
-      const editor = seat?.querySelector?.('[contenteditable="true"]');
-      const prevFocus = doc?.activeElement;
-      const blurEd = () => { try { editor?.blur?.(); } catch {} };
-      editor?.addEventListener?.('focus', blurEd, true);
-      try {
-        peerCtx.unwrappedSetSelectedModel(opt);
-        peerCtx.selectedModel = opt;
-        if (editor && doc?.activeElement === editor) {
-          blurEd();
-          if (prevFocus && prevFocus !== editor) try { prevFocus.focus?.(); } catch {}
-        }
-      } finally {
-        editor?.removeEventListener?.('focus', blurEd, true);
-      }
+      const seat = trig?.closest?.('[data-testid="agent-input-box"],[data-testid="conversation-view"],[data-tiling-pane],.surface-composer-card');
+      const editor = seat?.querySelector?.('[contenteditable="true"]') || doc?.querySelector?.('[contenteditable="true"]');
+      runWithoutEditorFocus(editor, () => { peerCtx.unwrappedSetSelectedModel(opt); peerCtx.selectedModel = opt; }, doc);
     } catch {}
   }
 
@@ -251,18 +253,13 @@
   function syncPanelShell(doc, panel, previous) {
     const shell = findPanelShell(doc, panel);
     const shellAttr = 'data-ces-panel-shell', hostAttr = 'data-ces-panel-host';
-    if (previous && previous !== shell) {
-      previous.removeAttribute(shellAttr);
-      previous.removeAttribute(hostAttr);
-    }
+    if (previous && previous !== shell) { previous.removeAttribute(shellAttr); previous.removeAttribute(hostAttr); }
     if (!shell) return null;
     if (getAttr(shell, shellAttr) !== '1') shell.setAttribute(shellAttr, '1');
     // Only the primary overlay owns the Tailwind width, never a nested planner or a plain menu.
-    const host = shell.classList?.contains('agy-overlay') &&
-      !shell.matches?.('[data-nested],[data-testid="context-menu-submenu-popup"],[data-ag-cs-model-submenu="1"],[data-ag-cs-orch-l2="1"],[data-ag-cs-orch-l3="1"]');
-    if (host) {
-      if (getAttr(shell, hostAttr) !== '1') shell.setAttribute(hostAttr, '1');
-    } else if (shell.hasAttribute?.(hostAttr)) shell.removeAttribute(hostAttr);
+    const host = shell.classList?.contains('agy-overlay') && !shell.matches?.('[data-nested],[data-testid="context-menu-submenu-popup"],[data-ag-cs-model-submenu="1"],[data-ag-cs-orch-l2="1"],[data-ag-cs-orch-l3="1"]');
+    if (host) { if (getAttr(shell, hostAttr) !== '1') shell.setAttribute(hostAttr, '1'); }
+    else if (shell.hasAttribute?.(hostAttr)) shell.removeAttribute(hostAttr);
     return shell;
   }
 
@@ -301,14 +298,7 @@
         if (requireChildStore && !store.state?.floatingParentNodeId) break;
         try {
           const Ev = win?.Event || (typeof Event === 'function' ? Event : null);
-          store.setOpen(false, {
-            reason: 'none',
-            event: Ev ? new Ev('none') : {},
-            cancel() {},
-            allowPropagation() {},
-            isCanceled: false,
-            isPropagationAllowed: false,
-          });
+          store.setOpen(false, { reason: 'none', event: Ev ? new Ev('none') : {}, cancel() {}, allowPropagation() {}, isCanceled: false, isPropagationAllowed: false });
           return true;
         } catch {}
         break;
@@ -375,6 +365,15 @@
       return item && item !== panel && panel.contains(item) && USAGE_RE.test((item.textContent || '').trim()) ? item : null;
     };
 
+    const findAgentOnly = (target) => {
+      if (!isFn(target?.closest)) return null;
+      const byTid = target.closest('[data-testid="agent-selector-submenu"]');
+      if (byTid && byTid !== panel && panel.contains(byTid)) return byTid;
+      const item = target.closest('[role^="menuitem"][aria-haspopup="menu"]');
+      if (item && item !== panel && panel.contains(item) && !isEffortGroup(item) && item.querySelector?.('[data-testid="agent-selector-label"]')) return item;
+      return null;
+    };
+
     const findOrchOnly = (target) => {
       if (!isFn(target?.closest) || target.closest(L2_SELF_SEL)) return null;
       const byTid = target.closest('[data-testid="model-selector-orchestrator"]');
@@ -384,11 +383,13 @@
       return null;
     };
 
-    const findUsageTrigger = (target) => findUsageOnly(target) || findOrchOnly(target);
+    const findUsageTrigger = (target) => findUsageOnly(target) || findAgentOnly(target) || findOrchOnly(target);
     const isUsageKind = (trig) => Boolean(trig && findUsageOnly(trig));
+    const isAgentKind = (trig) => Boolean(trig && findAgentOnly(trig));
+    const isDelayedKind = (trig) => isUsageKind(trig) || isAgentKind(trig);
 
     const findExpandedTrigger = () => {
-      const sel = '[data-testid="model-selector-view-usage"],[data-testid="model-selector-orchestrator"],[aria-haspopup="menu"][aria-expanded="true"]';
+      const sel = '[data-testid="model-selector-view-usage"],[data-testid="agent-selector-submenu"],[data-testid="model-selector-orchestrator"],[aria-haspopup="menu"][aria-expanded="true"]';
       for (const cand of panel.querySelectorAll?.(sel) || []) {
         if (!cand || cand === panel) continue;
         if ((getAttr(cand, 'aria-expanded') === 'true' || cand.hasAttribute?.('data-popup-open')) && findUsageTrigger(cand)) return cand;
@@ -414,6 +415,12 @@
         for (const q of doc.querySelectorAll?.(`[aria-labelledby="${trigId}"]`) || []) {
           if (valid(q)) return q;
         }
+      }
+      if (trig && isAgentKind(trig)) {
+        for (const ov of doc.querySelectorAll?.('[data-nested][role="menu"],.agy-overlay[data-side]') || []) {
+          if (valid(ov) && ov.querySelector?.('[data-testid="agent-selector-option"]')) return ov;
+        }
+        return null;
       }
       if (trig && !isUsageKind(trig)) {
         for (const ov of doc.querySelectorAll?.('[data-ag-cs-orch-l2="1"],[data-nested][role="menu"],.agy-overlay[data-side]') || []) {
@@ -483,40 +490,21 @@
       } catch { if (on) docTracked = false; }
     };
 
-    const reset = () => {
-      clearTimers();
-      setDocTrack(false);
-      hoverReady = false;
-      openEl = null;
-      openGraceUntil = 0;
-    };
-
+    const reset = () => { clearTimers(); setDocTrack(false); hoverReady = false; openEl = null; openGraceUntil = 0; };
     const closeUsage = (trig, ev, relTarget, forceCancel) => {
-      const targetTrig = trig || openEl || hoverEl || findExpandedTrigger();
-      const hadGrace = inGraceWindow();
+      const targetTrig = trig || openEl || hoverEl || findExpandedTrigger(), hadGrace = inGraceWindow();
       reset();
       if (!targetTrig) return;
-      const pop = findUsagePopup(targetTrig);
-      const openNow = isPopupOpen(targetTrig, pop);
+      const pop = findUsagePopup(targetTrig), openNow = isPopupOpen(targetTrig, pop);
       if (!openNow && !forceCancel && !hadGrace) return;
       const pendingOpen = !openNow && (forceCancel || hadGrace);
       ghostKillUntil = pendingOpen ? Date.now() + GHOST_KILL_MS : 0;
-      const closedViaStore = Boolean(
-        (pop && dismissNestedSubmenu(win, pop, getActivePanel(), getActiveShell())) ||
-        closeSubmenuStore(win, targetTrig, true)
-      );
+      const closedViaStore = Boolean((pop && dismissNestedSubmenu(win, pop, getActivePanel(), getActiveShell())) || closeSubmenuStore(win, targetTrig, true));
       if (closedViaStore && isFn(queueMicro) && isFn(onRelease)) queueMicro(onRelease);
-      const evOpts = {
-        pointerId: ev?.pointerId || 1,
-        pointerType: ev?.pointerType || 'mouse',
-        clientX: Number.isFinite(ev?.clientX) ? ev.clientX : -9999,
-        clientY: Number.isFinite(ev?.clientY) ? ev.clientY : -9999,
-        relatedTarget: relTarget || ev?.target || doc?.body || null,
-      };
+      const evOpts = { pointerId: ev?.pointerId || 1, pointerType: ev?.pointerType || 'mouse', clientX: Number.isFinite(ev?.clientX) ? ev.clientX : -9999, clientY: Number.isFinite(ev?.clientY) ? ev.clientY : -9999, relatedTarget: relTarget || ev?.target || doc?.body || null };
       isSynthetic = true;
       try {
-        const pLeave = [['pointerout', true], ['pointerleave', false]];
-        const mLeave = [['mouseout', true], ['mouseleave', false]];
+        const pLeave = [['pointerout', true], ['pointerleave', false]], mLeave = [['mouseout', true], ['mouseleave', false]];
         fireUsageEvents(win, targetTrig, pLeave, mLeave, evOpts);
         if (pop && !closedViaStore) fireUsageEvents(win, pop, pLeave, mLeave, evOpts);
         if (!closedViaStore && doc?.dispatchEvent) fireUsageEvents(win, doc, [['pointermove', true]], [['mousemove', true]], evOpts);
@@ -525,99 +513,90 @@
         lateCancelTimer = setTimeout(() => {
           lateCancelTimer = null;
           if (!ghostKillUntil || Date.now() > ghostKillUntil) return;
-          const ghostTrig = findExpandedTrigger() || targetTrig;
-          const ghostPop = findUsagePopup(ghostTrig);
+          const ghostTrig = findExpandedTrigger() || targetTrig, ghostPop = findUsagePopup(ghostTrig);
           if (isPopupOpen(ghostTrig, ghostPop)) closeUsage(ghostTrig, ev, relTarget, false);
         }, 200);
       }
     };
-
     const liveTrig = (resetMissing) => {
       if (isSynthetic) return null;
       const t = resolveActiveTrigger();
-      if (!t) { if (resetMissing) reset(); return null; }
-      if (t.isConnected === false || panel.isConnected === false) { reset(); return null; }
+      if (!t || t.isConnected === false || panel.isConnected === false) { if (t || resetMissing) reset(); return null; }
       return t;
     };
-
     function onDocMove(ev) {
       const activeTrig = liveTrig(true);
       if (!activeTrig) return;
-      const pop = findUsagePopup(activeTrig);
-      const openNow = isPopupOpen(activeTrig, pop);
-      const inGrace = inGraceWindow();
+      const pop = findUsagePopup(activeTrig), openNow = isPopupOpen(activeTrig, pop), inGrace = inGraceWindow();
       if (openNow) openGraceUntil = 0;
       else if (!inGrace) return reset();
       if (!isInsideUsage(ev, activeTrig, pop)) closeUsage(activeTrig, ev, undefined, inGrace && !openNow);
     }
-
     function onDocDown(ev) {
       const activeTrig = liveTrig(true);
       if (!activeTrig) return;
-      const pop = findUsagePopup(activeTrig);
-      const tg = ev?.target;
+      const pop = findUsagePopup(activeTrig), tg = ev?.target;
       if (!tg || (!activeTrig.contains?.(tg) && !pop?.contains?.(tg))) closeUsage(activeTrig, ev, tg, inGraceWindow());
     }
-
     function onDocLeave(ev) {
-      const activeTrig = liveTrig(false);
-      const rel = ev?.relatedTarget;
+      const activeTrig = liveTrig(false), rel = ev?.relatedTarget;
       if (activeTrig && (!rel || rel.tagName === 'IFRAME')) closeUsage(activeTrig, ev, null, inGraceWindow());
     }
-
-    function onWinBlur(ev) {
-      const activeTrig = liveTrig(false);
-      if (activeTrig) closeUsage(activeTrig, ev, null, inGraceWindow());
-    }
-
+    function onWinBlur(ev) { const activeTrig = liveTrig(false); if (activeTrig) closeUsage(activeTrig, ev, null, inGraceWindow()); }
     const emitUsage = (trig, cx, cy, pid, ptype) => {
       if (!trig || panel.isConnected === false || trig.isConnected === false || !panel.contains(trig)) return;
       if (lateCancelTimer) { clearTimeout(lateCancelTimer); lateCancelTimer = null; }
-      ghostKillUntil = 0;
-      hoverReady = true;
-      openEl = trig;
-      openGraceUntil = Date.now() + OPEN_GRACE_MS;
-      setDocTrack(true);
-      isSynthetic = true;
+      ghostKillUntil = 0; hoverReady = true; openEl = trig; openGraceUntil = Date.now() + OPEN_GRACE_MS;
+      setDocTrack(true); isSynthetic = true;
       try {
-        fireUsageEvents(
-          win,
-          trig,
-          [['pointerenter', false], ['pointerover', true], ['pointermove', true]],
-          [['mouseenter', false], ['mouseover', true], ['mousemove', true]],
-          { pointerId: pid, pointerType: ptype, clientX: cx, clientY: cy }
-        );
+        fireUsageEvents(win, trig, [['pointerenter', false], ['pointerover', true], ['pointermove', true]], [['mouseenter', false], ['mouseover', true], ['mousemove', true]], { pointerId: pid, pointerType: ptype, clientX: cx, clientY: cy });
       } catch {} finally { isSynthetic = false; }
     };
-
     const dismissIfOutside = (ev, rel) => {
       clearHover();
       const activeTrig = resolveActiveTrigger();
-      if (activeTrig && !isInsideUsage(ev, activeTrig, findUsagePopup(activeTrig), rel)) {
-        closeUsage(activeTrig, ev, rel, inGraceWindow());
-      }
+      if (activeTrig && !isInsideUsage(ev, activeTrig, findUsagePopup(activeTrig), rel)) closeUsage(activeTrig, ev, rel, inGraceWindow());
     };
-
     const armTrigger = (trig, ev, forceGrace) => {
       const prevOpen = resolveActiveTrigger();
       if (prevOpen && prevOpen !== trig) closeUsage(prevOpen, ev, trig, inGraceWindow());
       else clearTimers();
-      ghostKillUntil = 0;
-      openEl = trig;
-      hoverReady = true;
+      ghostKillUntil = 0; openEl = trig; hoverReady = true;
       if (forceGrace || !isPopupOpen(trig, findUsagePopup(trig))) openGraceUntil = Date.now() + OPEN_GRACE_MS;
       setDocTrack(true);
     };
 
+    const clearParentHighlight = (item) => {
+      const fk = item && Object.keys(item).find((k) => k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$'));
+      for (let f = fk ? item[fk] : null, d = 0; f && d < 24; d += 1, f = f.return) {
+        const st = f.memoizedProps?.value?.parentMenu || f.memoizedProps?.value?.store;
+        if (st && !st.state?.floatingParentNodeId && isFn(st.set)) {
+          if (st.state?.activeIndex != null) { try { st.set('activeIndex', null); } catch {} }
+          return;
+        }
+      }
+    };
+
+    const clearStaleItemFocus = (target, moveOnly, footerOnly) => {
+      const sec = !footerOnly && isFn(target?.closest) ? target.closest('.ces-ag-section') : null;
+      if (!footerOnly && (!sec || !panel.contains(sec))) return;
+      const ae = doc?.activeElement;
+      const staleFocus = ae && panel.contains(ae) && (!sec || (ae !== sec && !sec.contains(ae))) && (footerOnly ? Boolean(findUsageTrigger(ae)) : Boolean(findUsageTrigger(ae) || ae.closest?.('[role^="menuitem"]')));
+      if (staleFocus) {
+        const focusHost = (sec || panel).querySelector?.('.ces-root') || getActiveShell?.() || null;
+        if (focusHost && focusHost !== ae && isFn(focusHost.focus)) { try { focusHost.focus({ preventScroll: true }); } catch {} }
+      }
+      if (moveOnly) return;
+      const hl = panel.querySelector?.('[data-highlighted]');
+      if (hl && (!sec || !sec.contains(hl)) && (!footerOnly || findUsageTrigger(hl))) clearParentHighlight(hl);
+    };
+
     const onEnter = (ev) => {
       if (isSynthetic) return;
-      if (isEffortGroup(ev.target)) { dismissIfOutside(ev); stopEv(ev); return; }
+      if (isEffortGroup(ev.target)) { dismissIfOutside(ev); clearStaleItemFocus(ev.target, false, true); stopEv(ev); return; }
       const trig = findUsageTrigger(ev.target);
-      if (!trig) { dismissIfOutside(ev); return; }
-      if (!isUsageKind(trig)) {
-        armTrigger(trig, ev, false);
-        return;
-      }
+      if (!trig) { dismissIfOutside(ev); clearStaleItemFocus(ev.target, false); return; }
+      if (!isDelayedKind(trig)) { armTrigger(trig, ev, false); return; }
       if ((hoverReady || hoverTimer) && (hoverEl === trig || openEl === trig)) {
         lastX = ev.clientX; lastY = ev.clientY;
         if (!hoverReady) stopEv(ev);
@@ -627,8 +606,7 @@
       const prevOpen = resolveActiveTrigger();
       if (prevOpen && prevOpen !== trig) closeUsage(prevOpen, ev, trig, inGraceWindow());
       else reset();
-      ghostKillUntil = 0;
-      hoverEl = trig;
+      ghostKillUntil = 0; hoverEl = trig;
       lastX = ev.clientX; lastY = ev.clientY; lastPid = ev.pointerId || 1; lastPtype = ev.pointerType || 'mouse';
       const seq = ++hoverSeq;
       hoverTimer = setTimeout(() => { hoverTimer = null; if (seq === hoverSeq) emitUsage(trig, lastX, lastY, lastPid, lastPtype); }, HOVER_DELAY_MS);
@@ -636,13 +614,10 @@
 
     const onOver = (ev) => {
       if (isSynthetic) return;
-      if (isEffortGroup(ev.target)) { dismissIfOutside(ev); stopEv(ev); return; }
+      if (isEffortGroup(ev.target)) { dismissIfOutside(ev); clearStaleItemFocus(ev.target, false, true); stopEv(ev); return; }
       const trig = findUsageTrigger(ev.target);
-      if (!trig) { dismissIfOutside(ev); return; }
-      if (!isUsageKind(trig)) {
-        if (openEl !== trig) onEnter(ev);
-        return;
-      }
+      if (!trig) { dismissIfOutside(ev); clearStaleItemFocus(ev.target, false); return; }
+      if (!isDelayedKind(trig)) { if (openEl !== trig) onEnter(ev); return; }
       if (!hoverReady) {
         if (!hoverTimer || hoverEl !== trig) onEnter(ev);
         else { lastX = ev.clientX; lastY = ev.clientY; stopEv(ev); }
@@ -665,12 +640,13 @@
       if (isEffortGroup(ev.target)) { dismissIfOutside(ev); stopEv(ev); return; }
       const trig = findUsageTrigger(ev.target);
       if (trig) {
-        if (!isUsageKind(trig)) { if (openEl !== trig) onEnter(ev); return; }
+        if (!isDelayedKind(trig)) { if (openEl !== trig) onEnter(ev); return; }
         lastX = ev.clientX; lastY = ev.clientY;
         if (!hoverReady) stopEv(ev);
         return;
       }
       dismissIfOutside(ev);
+      clearStaleItemFocus(ev.target, true);
     };
 
     const onLeave = (ev) => {
@@ -681,16 +657,18 @@
       const trig = findUsageTrigger(ev.target);
       if (trig && !hoverReady) {
         clearHover();
-        if (isUsageKind(trig)) {
+        if (isDelayedKind(trig)) {
           hoverEl = trig;
           emitUsage(trig, ev.clientX, ev.clientY, ev.pointerId || 1, ev.pointerType || 'mouse');
         }
       } else {
+        if (!trig) clearHover();
         const activeTrig = resolveActiveTrigger();
         if (activeTrig && !trig) {
           const pop = findUsagePopup(activeTrig);
           if (!pop || !pop.contains?.(ev.target)) closeUsage(activeTrig, ev, ev.target, inGraceWindow());
         }
+        if (!trig) clearStaleItemFocus(ev.target, false, !ev?.target?.closest?.('.ces-ag-section'));
       }
     };
 
@@ -719,25 +697,81 @@
         reset();
       }
     };
-
     return { onEnter, onOver, onOut, onMove, onLeave, onPointerDown, onKeyDown, syncOpen, reset, destroy: reset };
   }
+  const orchTintMap = typeof WeakMap === 'function' ? new WeakMap() : null;
+  const originalTint = new WeakMap();
+  const rememberTint = (el) => {
+    if (originalTint.has(el)) return;
+    const { color, opacity, fontWeight } = el.style;
+    originalTint.set(el, { color, opacity, fontWeight, marker: getAttr(el, 'data-ces-part') });
+  };
+  const setEffStyle = (el, col) => {
+    const st = el?.style;
+    if (!st) return;
+    const op = col ? '1' : '', fw = col ? '600' : '';
+    if (st.color !== col) st.color = col;
+    if (st.opacity !== op) st.opacity = op;
+    if (st.fontWeight !== fw) st.fontWeight = fw;
+  };
+  const dropOrchL1 = (doc, prev) => {
+    if (!prev) return;
+    if (prev.text.nodeValue === prev.base) prev.text.nodeValue = prev.full;
+    prev.badge.remove();
+    orchTintMap?.delete(doc);
+  };
+  const clearOrchTint = (doc) => {
+    dropOrchL1(doc, doc && orchTintMap?.get(doc));
+    for (const b of doc?.querySelectorAll?.('[data-ces-part="orch-effort"]') || []) b.remove();
+    for (const sp of doc?.querySelectorAll?.('[data-ces-part="orch-l2-effort"]') || []) {
+      const old = originalTint.get(sp);
+      if (!old) continue;
+      for (const key of ['color', 'opacity', 'fontWeight']) if (sp.style[key] === old.applied[key]) sp.style[key] = old[key] || '';
+      if (old.marker == null) sp.removeAttribute?.('data-ces-part'); else sp.setAttribute('data-ces-part', old.marker);
+      originalTint.delete(sp);
+    }
+  };
+  const tintOrchL1 = (doc, oRow, h) => {
+    const om = oRow?.querySelector?.('[data-testid="model-selector-orchestrator-model"]'), t = om?.childNodes?.length === 1 && om.firstChild;
+    let prev = orchTintMap?.get(doc);
+    if (prev && (prev.text !== t || t.nodeValue !== prev.base)) { dropOrchL1(doc, prev); prev = null; }
+    if (!t || t.nodeType !== 3) return;
+    if (!prev) {
+      const full = t.nodeValue, m = h.parse(full), eff = m ? h.norm(m[2]) : '';
+      if (!m || !eff || h.order.indexOf(eff) < 0) return;
+      const base = m[1].trim(), badge = doc.createElement('span');
+      badge.className = 'shrink-0 text-sm';
+      badge.setAttribute('data-ces-part', 'orch-effort');
+      badge.setAttribute('data-ag-owned', '1');
+      h.markNoTr?.(badge);
+      badge.textContent = m[2].trim();
+      prev = { text: t, full, base, eff, badge };
+      orchTintMap?.set(doc, prev);
+      t.nodeValue = base;
+    }
+    if (om.nextSibling !== prev.badge) om.parentNode.insertBefore(prev.badge, om.nextSibling);
+    setEffStyle(prev.badge, h.color(prev.base, prev.eff, true));
+  };
+  const tintOrchL2 = (row, base, h) => {
+    for (const sp of row?.querySelectorAll?.('span') || []) {
+      const ch = sp.parentNode?.children;
+      if (sp.children?.length || getAttr(sp, 'data-ces-has-icon') === '1' || !ch || Array.prototype.indexOf.call(ch, sp) <= 0) continue;
+      const eff = h.norm(sp.textContent);
+      if (!eff || h.order.indexOf(eff) < 0) continue;
+      if (!sp.style) continue;
+      rememberTint(sp);
+      sp.setAttribute('data-ces-part', 'orch-l2-effort');
+      setEffStyle(sp, h.color(base, eff, false));
+      const { color, opacity, fontWeight } = sp.style;
+      originalTint.get(sp).applied = { color, opacity, fontWeight };
+      return;
+    }
+  };
 
   return {
-    isPanelOpenCandidate,
-    findOpenPanel,
-    readScope,
-    areLinkedTriggers,
-    resolveActiveTrigger,
-    syncTriggerBtnVisual,
-    syncAllVisibleTriggers,
-    observeMultiSeats,
-    findPanelShell,
-    syncPanelShell,
-    hasVisibleNestedSubmenu,
-    releasePanelInertLock,
-    closeSubmenuStore,
-    dismissNestedSubmenu,
-    createUsageHoverGuard,
+    isPanelOpenCandidate, findOpenPanel, readScope, areLinkedTriggers, resolveActiveTrigger,
+    runWithoutEditorFocus, syncTriggerBtnVisual, syncAllVisibleTriggers, observeMultiSeats, findPanelShell,
+    syncPanelShell, hasVisibleNestedSubmenu, releasePanelInertLock, closeSubmenuStore, dismissNestedSubmenu,
+    createUsageHoverGuard, clearOrchTint, tintOrchL1, tintOrchL2,
   };
 });

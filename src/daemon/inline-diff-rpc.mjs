@@ -13,6 +13,25 @@ import {
 } from './inline-diff-filter.mjs';
 import { readSafeInlineDiff } from './inline-diff-service.mjs';
 
+function hasSymlinkAncestorSync(dirPath) {
+  let walk = path.resolve(dirPath);
+  for (let depth = 0; depth < 64; depth += 1) {
+    const parent = path.dirname(walk);
+    if (!parent || parent === walk) break;
+    const norm = walk.replace(/\\/g, '/').replace(/\/+$/, '');
+    const isDarwinSysRoot = process.platform === 'darwin' && (norm === '/var' || norm === '/tmp' || norm === '/etc');
+    if (!isDarwinSysRoot) {
+      try {
+        if (fs.lstatSync(walk).isSymbolicLink()) return true;
+      } catch (err) {
+        if (err?.code && err.code !== 'ENOENT' && err.code !== 'ENOTDIR') return true;
+      }
+    }
+    walk = parent;
+  }
+  return false;
+}
+
 export function checkInlineDiffPath({ path: rawPath = '', uri: rawUri = '', workspaceRoot = '', fallbackWorkspaceRoot = '' } = {}) {
   const uriStr = typeof rawUri === 'string' ? rawUri.trim() : '';
   const pathStr = typeof rawPath === 'string' ? rawPath.trim() : '';
@@ -89,8 +108,36 @@ export function checkInlineDiffPath({ path: rawPath = '', uri: rawUri = '', work
     if (hasBlockedInlineDiffUnc(real) || isSensitiveInlineDiffPath(real)) {
       return { ok: true, allowed: false, sensitive: true, code: 'blocked_sensitive' };
     }
-  } catch {
-    // Missing files on disk (e.g. deleted or virtual pre-write step) pass when lexical & parent checks succeed
+  } catch (err) {
+    if (err?.code && err.code !== 'ENOENT' && err.code !== 'ENOTDIR') {
+      return { ok: true, allowed: false, sensitive: false, code: 'read_failed' };
+    }
+    // Missing leaf file (e.g. deleted or virtual pre-write step): still inspect the nearest existing ancestor
+    // so a symlinked/junctioned parent directory escaping to a sensitive target can never pass checkPath.
+    let cur = path.dirname(resolved.candidatePath);
+    let checkedAncestor = false;
+    while (cur && !checkedAncestor) {
+      try {
+        const ancLst = fs.lstatSync(cur);
+        checkedAncestor = true;
+        const ancReal = canonicalRealpathSync(cur);
+        const relTail = path.relative(cur, resolved.candidatePath);
+        const projectedReal = relTail ? path.join(ancReal, relTail) : ancReal;
+        if (hasBlockedInlineDiffUnc(ancReal) || hasBlockedInlineDiffUnc(projectedReal) || isSensitiveInlineDiffPath(projectedReal)) {
+          return { ok: true, allowed: false, sensitive: true, code: 'blocked_sensitive' };
+        }
+        if (ancLst.isSymbolicLink() || hasSymlinkAncestorSync(cur)) {
+          return { ok: true, allowed: false, sensitive: false, code: 'symlink_blocked' };
+        }
+      } catch (ancErr) {
+        if (ancErr?.code && ancErr.code !== 'ENOENT' && ancErr.code !== 'ENOTDIR') {
+          return { ok: true, allowed: false, sensitive: false, code: 'read_failed' };
+        }
+        const parent = path.dirname(cur);
+        if (!parent || parent === cur) break;
+        cur = parent;
+      }
+    }
   }
 
   return { ok: true, allowed: true, sensitive: false };

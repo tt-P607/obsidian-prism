@@ -172,7 +172,7 @@ function readSmallNoFollowFileSync(filePath, maxBytes) {
     if (!fdStat.isFile() || fdStat.size > maxBytes) return null;
     const postStat = fs.lstatSync(filePath);
     if (postStat.isSymbolicLink() || !postStat.isFile()) return null;
-    if (process.platform !== 'win32' && (fdStat.ino !== postStat.ino || fdStat.dev !== postStat.dev)) {
+    if (fdStat.ino !== postStat.ino || fdStat.dev !== postStat.dev) {
       return null;
     }
     const buf = Buffer.alloc(fdStat.size);
@@ -592,6 +592,14 @@ export async function readSafeInlineDiff(rawUri, opts = {}) {
     return { ok: false, error: 'invalid_uri' };
   }
 
+  let candSt;
+  try {
+    candSt = fs.lstatSync(resolved.candidatePath);
+  } catch {
+    return { ok: false, error: 'read_failed' };
+  }
+  if (candSt.isSymbolicLink() || !candSt.isFile()) return { ok: false, error: 'not_a_file' };
+
   let st;
   try {
     st = fs.lstatSync(realPath);
@@ -599,6 +607,7 @@ export async function readSafeInlineDiff(rawUri, opts = {}) {
     return { ok: false, error: 'read_failed' };
   }
   if (!st.isFile() || st.isSymbolicLink()) return { ok: false, error: 'not_a_file' };
+  if (st.ino !== candSt.ino || st.dev !== candSt.dev) return { ok: false, error: 'read_failed' };
 
   const fileName = path.basename(realPath);
   const dir = path.dirname(realPath);
@@ -726,7 +735,8 @@ export async function readSafeInlineDiff(rawUri, opts = {}) {
         if (!fdStat.isFile()) return { ok: false, error: 'not_a_file' };
         const postStat = fs.lstatSync(realPath);
         if (postStat.isSymbolicLink() || !postStat.isFile()) return { ok: false, error: 'not_a_file' };
-        if (process.platform !== 'win32' && (fdStat.ino !== postStat.ino || fdStat.dev !== postStat.dev)) {
+        if (fdStat.ino !== postStat.ino || fdStat.dev !== postStat.dev ||
+            fdStat.ino !== st.ino || fdStat.dev !== st.dev) {
           return { ok: false, error: 'read_failed' };
         }
         fileSize = fdStat.size;

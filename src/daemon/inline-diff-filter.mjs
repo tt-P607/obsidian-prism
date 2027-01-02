@@ -1,8 +1,20 @@
 // Obsidian Prism 行内 Diff 敏感路径过滤、URI 解析与安全 Unified Diff 解析器（Tier 1）
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { isBlockedUncPath } from '../../vendor/omni-viewer/omni-server.mjs';
+import {
+  SCRATCH_DENIED_BASENAMES as AGENT_SKILL_DENIED_BASENAMES,
+  isBlockedUncOrDevicePath,
+  isWindowsShortNameSegment,
+  hasWindowsShortNameSegment,
+  hasUserShortNameOutsideOsTmp,
+  hasDotDotSegment as hasDotDotPathSegment,
+  splitCleanPathSegments,
+  hasCleanTailSegments,
+  hasCleanNonHiddenTail,
+  isAllowedGeminiSubpath,
+} from '../security/path-guard.mjs';
+
+export { isWindowsShortNameSegment, hasWindowsShortNameSegment, hasDotDotPathSegment };
 
 export const INLINE_DIFF_MAX_URI_LENGTH = 2048;
 export const INLINE_DIFF_MAX_PAYLOAD_BYTES = 16384;
@@ -38,81 +50,30 @@ export function clampPositiveInt(value, fallback, maxAllowed) {
 }
 
 export function hasBlockedInlineDiffUnc(rawInput) {
-  if (typeof rawInput !== 'string' || !rawInput) return false;
-  const s = rawInput.trim();
-  if (!s) return false;
-  if (isBlockedUncPath(s)) return true;
-  // 拦截一切双斜杠/混合斜杠前导（\\、//、\/、/\、\\?\、\\.\），防止 SMB/NetNTLMv2 凭据泄露与 NT 设备路径绕过
-  if (/^[\\/]{2}/.test(s)) return true;
-  // 拦截单斜杠变体 NT 设备/对象管理器前缀（/?/、/./、\??\、/GLOBAL/UNC/、/GLOBALROOT/Device/Mup|LanmanRedirector|WebDavRedirector）
-  if (/^[\\/](?:[?.]+[\\/])+/.test(s)) return true;
-  if (/^[\\/]globalroot[\\/]/i.test(s)) return true;
+  return isBlockedUncOrDevicePath(rawInput, {
+    allowLoopbackUnc: false,
+    allowExtendedLocalDrive: false,
+    blockReservedDeviceNames: false,
+  });
+}
+
+function isAllowedAgentDocSubpath(segs, segPairs, idx, seg) {
   if (
-    /^[\\/](?:global(?:root)?[\\/]+)*(?:unc|device[\\/]+(?:mup|lanmanredirector|webdavredirector|hgfs|vmhgfs|vboxsvr))(?:[\\/]|$)/i.test(
-      s
-    )
+    segPairs[idx].raw !== seg ||
+    !hasCleanTailSegments(segs, segPairs, idx + 1)
   ) {
-    return true;
-  }
-  return false;
-}
-
-export function isWindowsShortNameSegment(seg) {
-  const idx = seg.lastIndexOf('~');
-  if (idx < 0 || idx === seg.length - 1) return false;
-  for (let i = idx + 1; i < seg.length; i += 1) {
-    const code = seg.charCodeAt(i);
-    if (code < 48 || code > 57) return false;
-  }
-  return true;
-}
-
-export function hasWindowsShortNameSegment(candidatePath) {
-  const s = String(candidatePath || '');
-  if (process.platform !== 'win32' && !/^\/?[a-zA-Z]:[\\/]/.test(s)) {
     return false;
   }
-  const segs = s.replace(/\\/g, '/').toLowerCase().split('/');
-  for (let i = 0; i < segs.length; i += 1) {
-    if (segs[i] && isWindowsShortNameSegment(segs[i])) {
-      return true;
-    }
+  const s1 = segs[idx + 1];
+  if (!s1) return false;
+  if (seg === '.gemini') {
+    return isAllowedGeminiSubpath(segs, idx, segPairs, { allowRootDoc: true, allowPlans: true });
   }
-  return false;
-}
-
-export function hasDotDotPathSegment(rawPath) {
-  if (typeof rawPath !== 'string') return true;
-  const parts = rawPath.split(/[\\/]+/);
-  return parts.some((seg) => seg === '..');
-}
-
-const ARCHIVE_TOPLEVEL_SCRIPT_EXTS = new Set(['.mjs', '.js', '.cmd', '.sh', '.md']);
-const BLOCKED_GEMINI_PLUGIN_SEGMENTS = new Set(['dlc', 'wallpapers', 'module-memory.json', 'module-memory.json.tmp', 'project-partitions.json', 'project-partitions.json.tmp']);
-
-function isBlockedGeminiPluginSubpath(segs, geminiIdx) {
-  const relSegs = segs.slice(geminiIdx + 3).map((seg) => String(seg || '').replace(/[. ]+$/, ''));
-  for (let i = 0; i < relSegs.length; i += 1) {
-    const cur = relSegs[i];
-    if (BLOCKED_GEMINI_PLUGIN_SEGMENTS.has(cur)) return true;
-    if (cur === 'backups' && relSegs[i + 1] === 'snapshots') return true;
-  }
-  return false;
-}
-
-function isAllowedGeminiSubpath(segs, geminiIdx) {
-  if (geminiIdx + 3 >= segs.length) return false;
-  const s1 = segs[geminiIdx + 1];
-  const s2 = segs[geminiIdx + 2];
-  if (s1 === 'config' && s2 === 'plugins') {
-    return !isBlockedGeminiPluginSubpath(segs, geminiIdx);
-  }
-  if (s1 === 'config' && (s2 === 'skills' || s2 === 'rules')) return true;
-  if (s1 === 'antigravity' && (s2 === 'worktrees' || s2 === 'brain')) return true;
-  if (s1 === 'antigravity' && s2 === 'conversations_archive' && segs.length === geminiIdx + 4) {
-    const leaf = String(segs[geminiIdx + 3] || '').replace(/[. ]+$/, '');
-    const ext = path.posix.extname(leaf);
-    if (ext && ARCHIVE_TOPLEVEL_SCRIPT_EXTS.has(ext)) return true;
+  if (seg === '.codex' || seg === '.claude') {
+    const rootDoc = seg === '.codex' ? 'agents.md' : 'claude.md';
+    if (s1 === rootDoc && segs.length === idx + 2) return true;
+    if (s1 !== 'skills') return false;
+    return hasCleanNonHiddenTail(segs, segPairs, idx + 2) && !AGENT_SKILL_DENIED_BASENAMES.has(segs[segs.length - 1]);
   }
   return false;
 }
@@ -149,12 +110,15 @@ export function isSensitiveInlineDiffPath(filePath) {
   ) {
     return true;
   }
-  const rawSegs = lower.split('/').filter(Boolean);
-  const segPairs = rawSegs
-    .map((raw) => ({ raw, clean: raw.replace(/[. ]+$/, '') }))
-    .filter((p) => p.clean);
-  const segs = segPairs.map((p) => p.clean);
-  const cleanRelPath = (lower.startsWith('/') ? '/' : '') + segs.join('/');
+  const {
+    hasNonDotEmptyCleanSeg,
+    hasNonDriveColon,
+    segPairs,
+    segs,
+    cleanNorm: cleanRelPath,
+  } = splitCleanPathSegments(normalized, { allowFileUriScheme: true });
+  // 严禁静默丢弃纯点/纯空格段（如 ... / .... / .. ）与非盘符段冒号（NTFS ADS :stream），防止绕过白名单与隐藏文件拦截
+  if (hasNonDriveColon || hasNonDotEmptyCleanSeg) return true;
   if (
     cleanRelPath !== lower &&
     (INLINE_DIFF_SENSITIVE_SYS_PREFIX_RE.test(cleanRelPath) ||
@@ -164,15 +128,8 @@ export function isSensitiveInlineDiffPath(filePath) {
   }
   for (let i = 0; i < segs.length; i += 1) {
     const seg = segs[i];
-    if (seg === '.gemini') {
-      if (
-        segPairs[i].raw !== '.gemini' ||
-        (segPairs[i + 1] && segPairs[i + 1].raw !== segPairs[i + 1].clean) ||
-        (segPairs[i + 2] && segPairs[i + 2].raw !== segPairs[i + 2].clean) ||
-        !isAllowedGeminiSubpath(segs, i)
-      ) {
-        return true;
-      }
+    if (seg === '.gemini' || seg === '.codex' || seg === '.claude') {
+      if (!isAllowedAgentDocSubpath(segs, segPairs, i, seg)) return true;
       continue;
     }
     if (INLINE_DIFF_SENSITIVE_DIRS.has(seg)) return true;
@@ -283,15 +240,15 @@ export function resolveInlineDiffCandidatePath(rawUri) {
   if (hasBlockedInlineDiffUnc(candidatePath)) {
     return { ok: false, error: 'blocked_unc' };
   }
+  // 拦截 Windows NTFS 备用数据流（ADS，如 file.txt::$DATA），保持 invalid_uri 错误码契约
+  if (process.platform === 'win32' && /^[A-Za-z]:[\\/]/.test(candidatePath) && candidatePath.slice(2).includes(':')) {
+    return { ok: false, error: 'invalid_uri' };
+  }
   if (isSensitiveInlineDiffPath(candidatePath)) {
     return { ok: false, error: 'blocked_sensitive' };
   }
   if (process.platform === 'win32') {
     if (!/^[A-Za-z]:[\\/]/.test(candidatePath)) {
-      return { ok: false, error: 'invalid_uri' };
-    }
-    // 拦截 Windows NTFS 备用数据流（ADS，如 file.txt::$DATA）
-    if (candidatePath.slice(2).includes(':')) {
       return { ok: false, error: 'invalid_uri' };
     }
   } else {
@@ -302,22 +259,7 @@ export function resolveInlineDiffCandidatePath(rawUri) {
       return { ok: false, error: 'invalid_uri' };
     }
   }
-  let skipShortCheck = false;
-  if (process.platform === 'win32' && hasWindowsShortNameSegment(candidatePath)) {
-    try {
-      const tmp = path.resolve(os.tmpdir()).replace(/[\\/]+$/, '');
-      const resolved = path.resolve(candidatePath);
-      if (
-        tmp &&
-        hasWindowsShortNameSegment(tmp) &&
-        (resolved.toLowerCase() === tmp.toLowerCase() ||
-          resolved.toLowerCase().startsWith(tmp.toLowerCase() + path.sep))
-      ) {
-        skipShortCheck = !hasWindowsShortNameSegment(resolved.slice(tmp.length));
-      }
-    } catch {}
-  }
-  if (!skipShortCheck && hasWindowsShortNameSegment(candidatePath)) {
+  if (hasUserShortNameOutsideOsTmp(candidatePath)) {
     return { ok: false, error: 'blocked_sensitive' };
   }
   return { ok: true, candidatePath };

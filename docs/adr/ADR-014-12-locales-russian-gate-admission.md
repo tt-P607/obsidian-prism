@@ -9,7 +9,7 @@
 ## 决策 / Decision
 1. 正式将标准语种数组扩展为 **12 语**（末尾追加 `'ru'`），同步将 `WORKBENCH_I18N` 列数断言扩展至 12 列，并纳管 `src/runtime/i18n-ru-locale.js`。
 2. 将非 CJK 零汉字校验集合扩展至 **9 门非汉字语种**（新增 `'ru'`），并将 `hostI18n` / `swarmI18n` 预算强检扩展覆盖 `'ru'`。
-3. 明确重申：**严禁放宽 `CH1_HARD_LIMIT`（`< 450,000 B`）、[`channel-specs.cjs`](../../src/channels/channel-specs.cjs) 任何分通道 `budgetBytes`、`LEGACY_SIZE_RATCHET` 单文件棘轮、非 CJK 零汉字与零 `yue` 独立词典门禁**；俄语词典均以按需切片或紧凑共享键表形式落盘。
+3. 明确重申：**未经独立架构校准（如 Q27 `93e3b9df` 统一将 `CH1_HARD_LIMIT` 由 `< 450,000 B` 校准至 `< 512,000 B` / `500 KiB` 并见 [ADR-008](./ADR-008-budget-headroom-and-anti-obfuscation.md)，实测 12 语纯原生 `Ch1 <= 443 KB`），严禁因新增语种放宽 `CH1_HARD_LIMIT`、[`channel-specs.cjs`](../../src/channels/channel-specs.cjs) 分通道 `budgetBytes`、`LEGACY_SIZE_RATCHET` 单文件棘轮、非 CJK 零汉字与零 `yue` 独立词典门禁**；俄语词典均以按需切片或紧凑共享键表形式落盘。
 
 ## 为什么绝不能改回去 / Why Never Revert
 若不将 `ru` 纳入门禁强检，后续迭代极易造成俄语缺键、西里尔检测回归、汉字泄漏或打包超限逃逸 CI 检查。

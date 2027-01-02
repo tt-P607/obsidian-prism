@@ -17,7 +17,7 @@ function renderAbout(ct,ctx,H0){
   const cr=H.cr||((x,a,p)=>b?.callR?b.callR(x,a,p):/* CH20_ELIDE_START */Promise.resolve(x?.callRepo?x.callRepo(a,p||{}):{ok:false})/* CH20_ELIDE_END */);
   const er=H.er||((x,e)=>x?.showHumanError?x.showHumanError(e):b?.showHumanError?.(e,{ctx:x}));
   clr(ct);
-  const st=(ctx&&ctx.state)||{},ver=(ctx&&ctx.version)||st.version||gR('__agPrism')?.version||'1.1.7-beta.2';
+  const st=(ctx&&ctx.state)||{},ver=(ctx&&ctx.version)||st.version||gR('__agPrism')?.version||'1.1.7-beta.6';
   const uS=mk(d,'span','dock-muted',t(ctx,'dock.sys.updateIdle'));
   const ck=mkBt(d,t(ctx,'dock.sys.checkUpdate'),'check-update');
   const ap=mkBt(d,t(ctx,'dock.sys.applyUpdate'),'apply-update','dock-btn-primary',{disabled:true});

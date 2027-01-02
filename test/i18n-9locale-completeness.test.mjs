@@ -1,5 +1,6 @@
 // 前端 UI 9 语种全量完备性与非 CJK 零汉字泄漏回归测试
 import test from 'node:test';
+import { readSidebarClientSource } from './helpers/read-bundle-sources.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -471,7 +472,7 @@ test('P0-3: usage-core.js covers all 9 locales including tr with 0 CJK in non-CJ
 test('P0-4: sidebar-client + sidebar-i18n.json + Ch3 support all 9 locales independently with 0 CJK leaks', async () => {
   const cdp = require('../cdp.js');
   const dictPath = path.join(ROOT, 'vendor', 'sidebar-studio', 'sidebar-i18n.json');
-  const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'sidebar-studio', 'sidebar-client.js'), 'utf8');
+  const clientSrc = readSidebarClientSource(ROOT);
   const dict = JSON.parse(fs.readFileSync(dictPath, 'utf8'));
 
   assert.equal(Object.prototype.hasOwnProperty.call(dict, 'yue'), false, 'no standalone yue in sidebar-i18n.json');

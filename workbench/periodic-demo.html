@@ -886,17 +886,131 @@
     </footer>
   </div>
 
-  <script src="../vendor/periodic-picker/pbr-grain-assets.js"></script>
   <script src="../vendor/periodic-picker/audio-fx.js"></script>
   <script src="../vendor/periodic-picker/model-catalog.js"></script>
   <script src="../vendor/periodic-picker/host-bridge.js"></script>
   <script src="../vendor/periodic-picker/oled-cyber-screen.js"></script>
-  <script src="../vendor/periodic-picker/keyboard-3d-gl.js"></script>
   <script src="../vendor/periodic-picker/bento-ui.js"></script>
-  <script src="../vendor/periodic-picker/periodic-picker.js"></script>
   <script>
     (function () {
       'use strict';
+
+      var BASE = '../vendor/periodic-picker/';
+      var GL_TOP_PARTS = [
+        'gl/01-assets-and-fallback.js',
+        'gl/02-layout-and-constants.js',
+        'gl/03-math-and-color.js',
+        'gl/04-mesh-builder-and-keycap.js',
+        'gl/05-mesh-chassis-main.js',
+        'gl/06-mesh-chassis-aux.js',
+        'gl/07-mesh-switch-and-controls.js',
+        'gl/08-mesh-widgets-and-flux.js',
+        'gl/09-legend-atlas.js',
+        'gl/10-oled-deck-canvas.js',
+        'gl/11-shaders-pbr-and-solid.js',
+        'gl/12-shaders-keycap.js',
+        'gl/13-shaders-screen.js',
+      ];
+      var GL_RENDERER_PARTS = [
+        'gl/14-renderer-state-and-bounds.js',
+        'gl/15-renderer-webgl-init.js',
+        'gl/16-renderer-colors-and-layout.js',
+        'gl/17-renderer-pointer-and-orbit.js',
+        'gl/18-renderer-transforms.js',
+        'gl/19-renderer-springs-orbit.js',
+        'gl/20-renderer-springs-keys.js',
+        'gl/21-renderer-gpu-sync.js',
+        'gl/22-renderer-draw-webgl2.js',
+        'gl/23-renderer-draw-2d-and-loop.js',
+        'gl/24-renderer-pick-and-project.js',
+        'gl/25-renderer-orbit-and-fx.js',
+        'gl/26-renderer-api-and-dispose.js',
+      ];
+      var PICKER_TOP_PARTS = ['picker/top-preamble.js'];
+      var PICKER_MOUNT_PARTS = [
+        'picker/state-and-timers.js',
+        'picker/sleep-badges-and-hold.js',
+        'picker/orch-registry-and-session.js',
+        'picker/deck-payload.js',
+        'picker/layout-and-orbit.js',
+        'picker/selection-and-scene-sync.js',
+        'picker/actions-and-controls.js',
+        'picker/session-sync-and-pointer.js',
+        'picker/open-shell-builder.js',
+        'picker/open-stage-interactions.js',
+        'picker/lifecycle-open-close.js',
+        'picker/doc-handlers.js',
+        'picker/observer-and-api.js',
+      ];
+      var PBR_ANCHOR = 'var ASSET_DATA = (/* @periodic-assets:json */ null) || (root && root.__agPeriodicGrainData) || {};';
+
+      function fetchText(rel) {
+        return fetch(BASE + rel, { cache: 'no-store' }).then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status + ' loading ' + rel);
+          return r.text();
+        });
+      }
+
+      function mountBlobScript(code, label) {
+        return new Promise(function (resolve, reject) {
+          var blob = new Blob([code + '\n//# sourceURL=' + label + '\n'], { type: 'text/javascript' });
+          var url = URL.createObjectURL(blob);
+          var s = document.createElement('script');
+          s.src = url;
+          s.onload = function () { URL.revokeObjectURL(url); resolve(); };
+          s.onerror = function (err) { URL.revokeObjectURL(url); reject(err || new Error('Failed to load ' + label)); };
+          document.body.appendChild(s);
+        });
+      }
+
+      function loadAssembledBundle() {
+        var pbrP = Promise.all([fetchText('pbr-grain-assets.js'), fetchText('pbr-grain-assets.json')]).then(function (res) {
+          return res[0].indexOf(PBR_ANCHOR) >= 0
+            ? res[0].replace(PBR_ANCHOR, function () { return 'var ASSET_DATA = ' + res[1].trim() + ';'; })
+            : res[0];
+        });
+        var glP = Promise.all([
+          fetchText('keyboard-3d-gl.js'),
+          Promise.all(GL_TOP_PARTS.map(fetchText)),
+          Promise.all(GL_RENDERER_PARTS.map(fetchText)),
+        ]).then(function (res) {
+          var shell = res[0];
+          if (shell.indexOf('/* @periodic-gl:top */') < 0) return shell;
+          return shell
+            .replace('/* @periodic-gl:top */', function () { return res[1].join('\n\n'); })
+            .replace('/* @periodic-gl:renderer */', function () { return res[2].join('\n\n'); });
+        });
+        var pickerP = Promise.all([
+          fetchText('periodic-picker.js'),
+          Promise.all(PICKER_TOP_PARTS.map(fetchText)),
+          Promise.all(PICKER_MOUNT_PARTS.map(fetchText)),
+        ]).then(function (res) {
+          var shell = res[0];
+          if (shell.indexOf('/* @periodic-picker:top */') < 0) return shell;
+          return shell
+            .replace('/* @periodic-picker:top */', function () { return res[1].join('\n\n'); })
+            .replace('/* @periodic-picker:mount */', function () { return res[2].join('\n\n'); });
+        });
+        return Promise.all([pbrP, glP, pickerP]).then(function (codes) {
+          return mountBlobScript(codes[0], 'pbr-grain-assets.js')
+            .then(function () { return mountBlobScript(codes[1], 'keyboard-3d-gl.js'); })
+            .then(function () { return mountBlobScript(codes[2], 'periodic-picker.js'); });
+        });
+      }
+
+      window.__agPeriodicDemoReady = loadAssembledBundle();
+    })();
+  </script>
+  <script>
+    (function () {
+      'use strict';
+
+      var readyP = window.__agPeriodicDemoReady || Promise.resolve();
+      readyP.then(bootPeriodicDemo, function (err) {
+        console.error('[periodic-demo] Modular 3D loader requires HTTP serving from repo root:', err);
+      });
+
+      function bootPeriodicDemo() {
 
       /* 4 Periodic Element Families + 5 Non-Element 2x3 Aux Macro Pad Models */
       var MOCK_OPTIONS = [
@@ -1871,6 +1985,7 @@
         });
       } else {
         updateHeaderBadge();
+      }
       }
     })();
   </script>

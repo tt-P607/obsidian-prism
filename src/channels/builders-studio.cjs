@@ -13,6 +13,7 @@ const {
   serializeJsonForEval,
 } = require('../utils/fs-safe.cjs');
 const { reconcileConfigAliases } = require('../config/schema.cjs');
+const { isCapabilitySupported } = require('../config/theme-capabilities.cjs');
 const { resolveBundleCachePathOption } = require('../compiler/cache-validate.cjs');
 const { minifyCss } = require('../compiler/css-pack.cjs');
 const { tokenizeJs } = require('../compiler/js-tokenizer.cjs');
@@ -220,7 +221,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       if(!f||typeof f.mountPeriodicPickerStub!=='function')return{ok:false,status:'stub-factory-missing'};
       const sb=f.mountPeriodicPickerStub({root:window,doc:document});
       if(sb&&typeof sb==='object'){sb.__prismCodeHash=targetHash;sb.__prismPickerMode=targetMode;if(!window.__agPrismPeriodicStub)window.__agPrismPeriodicStub=sb}
-      try{if(!document.getElementById?.('ag-prism-periodic-stub-css')&&!document.getElementById?.('ag-prism-periodic-picker-css')&&document.createElement){const p=document.head||document.documentElement;if(p&&typeof p.appendChild==='function'){const st=document.createElement('style');st.id='ag-prism-periodic-stub-css';st.textContent='.ag-pp-mini-keycap{display:inline-flex;align-items:center;justify-content:center;gap:.5px;height:16px;padding:0 5px;margin:0 3px 0 0;border-radius:4px;box-sizing:border-box;flex:0 0 auto;background:var(--mk-bg,rgba(255,255,255,.045));color:var(--mk-fg,var(--secondary-foreground,#C8D0DF));border:1px solid var(--mk-border,rgba(218,228,255,.19));font:600 9.5px/1 var(--ag-cs-mono-stack,ui-monospace,monospace);pointer-events:none;user-select:none}.ag-pp-mk-z{font-size:8.5px;opacity:.78}html[data-ag-cs-theme="light"] .ag-pp-mini-keycap,html[data-theme="light"] .ag-pp-mini-keycap,html.light .ag-pp-mini-keycap{background:var(--mk-bg,rgba(15,23,42,.07));color:var(--mk-fg,var(--secondary-foreground,var(--foreground,#1A2434)));border-color:var(--mk-border,rgba(15,23,42,.2))}body.theme-light .ag-pp-mini-keycap,body.light-theme .ag-pp-mini-keycap,body.light .ag-pp-mini-keycap{background:var(--mk-bg,rgba(15,23,42,.07));color:var(--mk-fg,var(--secondary-foreground,var(--foreground,#1A2434)));border-color:var(--mk-border,rgba(15,23,42,.2))}';p.appendChild(st)}}}catch{}
+      try{if(!document.getElementById?.('ag-prism-periodic-stub-css')&&!document.getElementById?.('ag-prism-periodic-picker-css')&&document.createElement){const p=document.head||document.documentElement;if(p&&typeof p.appendChild==='function'){const st=document.createElement('style');st.id='ag-prism-periodic-stub-css';st.textContent='.ag-pp-mini-keycap{display:inline-flex;align-items:center;justify-content:center;gap:.5px;height:16px;padding:0 5px;margin:0 3px 0 0;border-radius:4px;box-sizing:border-box;flex:0 0 auto;background:var(--mk-bg,rgba(255,255,255,.045));color:var(--mk-fg,var(--secondary-foreground,#C8D0DF));border:1px solid var(--mk-border,rgba(218,228,255,.19));font:600 9.5px/1 var(--ag-cs-mono-stack,ui-monospace,monospace);pointer-events:none;user-select:none}.ag-pp-mk-z{font-size:8.5px;opacity:.78}html[data-ag-cs-theme="light"] .ag-pp-mini-keycap{background:var(--mk-bg,rgba(15,23,42,.07));color:var(--mk-fg,var(--secondary-foreground,var(--foreground,#1A2434)));border-color:var(--mk-border,rgba(15,23,42,.2))}';p.appendChild(st)}}}catch{}
       try{window.__agPeriodicStubHash=targetHash}catch{}
       return{ok:true,status:'stub',mode:targetMode,codeHash:targetHash};
     };
@@ -538,7 +539,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
 
   function shouldEnableHomeStudio(config = null) {
     const cfg = config && typeof config === 'object' ? reconcileConfigAliases(config) : readConfig();
-    if (cfg?.themeId && cfg.themeId !== 'classic') return false;
+    if (!isCapabilitySupported(cfg?.themeId, 'homeStudio', cfg?.themeManifest || null)) return false;
     return (cfg.homeLayout || cfg.homeMode || 'studio') === 'studio';
   }
 
@@ -579,7 +580,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       channelName: 'homeStudio',
       sig,
       fileEntries,
-      extraTag: `hs-v6-${locTag}`,
+      extraTag: `hs-v7-${locTag}`,
       opts,
       compileFn: () => {
         const stripNodeCjs = (src) =>
@@ -602,8 +603,18 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
             )
           );
         }
+        const pruneLocaleRows = (src, re) => src.replace(re, (original, prefix, table) => {
+          const rows = table.split(/\r?\n/);
+          const byLang = new Map(rows.map((row) => [row.split('|', 1)[0], row]));
+          const required = [...new Set(['en', ...keepLangs])];
+          return required.every((lang) => byLang.has(lang))
+            ? prefix + required.map((lang) => byLang.get(lang)).join('\n')
+            : original;
+        });
         for (const [fp, minCss] of activeRuntimes) {
-          const raw = fs.readFileSync(fp, 'utf8');
+          let raw = fs.readFileSync(fp, 'utf8');
+          if (fp.endsWith('home-studio-expand.js')) raw = pruneLocaleRows(raw, /(const EXPAND_I18N = Object\.freeze\(\s*Object\.fromEntries\(\s*`)([^`]+)/);
+          else if (fp.endsWith('home-studio-models-chart.js')) raw = pruneLocaleRows(raw, /(const MODELS_CHART_I18N = Object\.freeze\(Object\.fromEntries\(\s*`)([^`]+)/);
           parts.push(stripNodeCjs(minCss ? minifyEmbeddedCssTemplate(raw) : raw));
         }
         let studioSrc = stripNodeCjs(minifyEmbeddedCssTemplate(fs.readFileSync(studioPath, 'utf8')))

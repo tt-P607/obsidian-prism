@@ -8,6 +8,8 @@ import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { createRequire } from 'node:module';
 import { UpdateService } from '../sidecars/daemon/update-service.mjs';
+import { readCommonCs, readSetupCs } from './helpers/read-cs-sources.mjs';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -67,7 +69,7 @@ test('v1.1.4 composerPrismRim upgrades to on/silver/off enum with legacy boolean
     assert.equal(/[\u3400-\u9FFF\uF900-\uFAFF]/.test(latin.packs[loc].wsComposerPrismRim), false, `CJK leak in ${loc}`);
   }
 
-  const uiRuntimeSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiRuntimeSrc = readUiRuntimeSource();
   assert.match(uiRuntimeSrc, /tc:accentTone\|composerPrismRim/);
   assert.match(uiRuntimeSrc, /getPrismRimMode = \(\) => \(!isCompOn\(\) \? 'off' : normPrismRim\(cfg\.composerPrismRim\)\)/);
   assert.match(uiRuntimeSrc, /isPrismRimOn = \(\) => getPrismRimMode\(\) !== 'off'/);
@@ -90,8 +92,9 @@ test('v1.1.3 [TH-005] effortMemoryMap schema enforces bounds, orch: keys, and pr
     true
   );
 
-  // Reject invalid effort level
-  assert.equal(schema.validateConfigEntry('effortMemoryMap', { m1: 'ultra' }), false);
+  // Accept Ultra tier (Antigravity 2.43+) and reject invalid effort level
+  assert.equal(schema.validateConfigEntry('effortMemoryMap', { m1: 'ultra' }), true);
+  assert.equal(schema.validateConfigEntry('effortMemoryMap', { m1: 'extreme' }), false);
   // Reject non-object / array / null
   assert.equal(schema.validateConfigEntry('effortMemoryMap', []), false);
   assert.equal(schema.validateConfigEntry('effortMemoryMap', null), false);
@@ -338,15 +341,16 @@ test('v1.1.3 #531 UpdateService captures quick non-zero exit, delayed non-zero e
 });
 
 test('v1.1.3 #531 installer C# strictly allows only trusted Gemini NTFS Junctions', () => {
-  const cdpCs = fs.readFileSync(path.join(ROOT, 'installer', 'common', 'CdpClient.cs'), 'utf8');
-  const progCs = fs.readFileSync(path.join(ROOT, 'installer', 'setup', 'Program.cs'), 'utf8');
+  const cdpCs = readCommonCs();
+  const progCs = readSetupCs();
   assert.match(cdpCs, /TryResolveTrustedGeminiJunctionTarget/);
   assert.match(cdpCs, /tag != IO_REPARSE_TAG_MOUNT_POINT/);
   assert.match(cdpCs, /GetFinalPathNameByHandleW/);
   assert.match(cdpCs, /\\\\\?\\UNC\\/);
   assert.match(cdpCs, /windows\|programdata\|system volume information/);
   assert.match(cdpCs, /HasUnsafeReparsePointInChain[\s\S]*IsTrustedGeminiRootJunction\(walk\)/);
-  assert.match(progCs, /tag == 0xA0000003u && CdpHelper\.IsTrustedGeminiRootJunction\(cur\)/);
+  assert.match(cdpCs, /AssertNoReparsePointChain[\s\S]*tag == IO_REPARSE_TAG_MOUNT_POINT && IsTrustedGeminiRootJunction\(cur\)/);
+  assert.match(progCs, /CdpHelper\.AssertNoReparsePointChain\(/);
 });
 
 test('v1.1.3 dock eqVal compares plain objects independent of key order and tolerates cycles', () => {

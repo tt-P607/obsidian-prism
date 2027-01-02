@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readMascotRigSource } from './helpers/read-bundle-sources.mjs';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -398,7 +400,7 @@ function createMiniDom() {
 // ── 1: dual-mascot-rig 打字 0 重绘 GPU 点头 + 单帧 rAF 合并 + 末 4 字符标点识别 ──
 test('1) dual-mascot-rig: typing keeps Canvas rc frame cache 100% hit (0 redraws), coalesces burst keys in 1 rAF, GPU-nods via translate3d, and reads <=4 tail chars for ?/!', () => {
   const env = createMiniDom();
-  const rigSrc = fs.readFileSync(path.join(ROOT, 'dual-mascot-rig.js'), 'utf8');
+  const rigSrc = readMascotRigSource(ROOT);
   vm.runInNewContext(rigSrc, env.win);
   const host = env.makeEl('div', { rect: { left: 0, top: 0, width: 420, height: 60, right: 420, bottom: 60 } });
   env.body.appendChild(host);
@@ -452,7 +454,7 @@ test('1) dual-mascot-rig: typing keeps Canvas rc frame cache 100% hit (0 redraws
 test('2) ui-runtime: typing reads <=4 tail chars with 0 full ed.textContent reads, pure editor mutations skip measureCrabClearanceAll, and conv-view mount skips microtask syncTakeoverNow', async () => {
   const env = createMiniDom();
   const cdp = require(path.join(ROOT, 'cdp.js'));
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
 
   const conv = env.makeEl('div', { attrs: { 'data-testid': 'conversation-view' } });
   const ib = env.makeEl('div', { attrs: { 'data-testid': 'agent-input-box' } });
@@ -714,7 +716,7 @@ test('4) prism-rim-canvas: scrolling unrelated chat/sidebar containers and unrel
 test('5) ui-runtime & stream-choreography: runGuardedMut prefers discardMutations(), shared IO toggles data-ag-offscreen="1", streamMutating sets true, and sidebar snapshot avoids per-row qsa(button)', () => {
   const env = createMiniDom();
   const cdp = require(path.join(ROOT, 'cdp.js'));
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const scSrc = fs.readFileSync(path.join(ROOT, 'stream-choreography.js'), 'utf8');
 
   let discardCalls = 0;
@@ -766,7 +768,7 @@ test('5) ui-runtime & stream-choreography: runGuardedMut prefers discardMutation
   env.win.__agPrism.destroy();
   assert.equal(io.disconnected, true, 'destroy() must disconnect shared offscreen IO');
   assert.equal(subRunning.getAttribute('data-ag-offscreen'), null, 'destroy() must clean up all data-ag-offscreen attributes');
-  assert.equal(subUnsubCalls, 2);
+  assert.equal(subUnsubCalls, 3); // ui-runtime-route + ui-runtime-root + ui-runtime-root-style
 
   // 5c) stream-choreography: streamMutating 真实置位 + 侧栏批量扫描避免逐行 qsa('button')
   const env2 = createMiniDom();
@@ -936,7 +938,7 @@ test('6) host-workbench-enhancer & inline-diff-client: passive scroll never sets
 test('7) ui-runtime: silences 7 duplicate alert.css <style> tags (empty textContent + media=not all + disabled=true) in place without DOM removal and restores 100% on destroy', () => {
   const env = createMiniDom();
   const cdp = require(path.join(ROOT, 'cdp.js'));
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const alertCss = '/* remark-github-blockquote-alert/alert.css */\n.markdown-alert{padding:8px}' + ' /*x*/'.repeat(1000);
 
   const dupStyles = [];
@@ -1097,7 +1099,7 @@ test('9) prism-rim-canvas & ui-runtime: paint-only transitionend triggers 0 forc
   const env = createMiniDom();
   const cdp = require(path.join(ROOT, 'cdp.js'));
   const scSrc = fs.readFileSync(path.join(ROOT, 'smooth-caret.js'), 'utf8');
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   vm.runInNewContext(scSrc, env.win);
 
   const syncCalls = [];
@@ -1233,7 +1235,7 @@ test('9) prism-rim-canvas & ui-runtime: paint-only transitionend triggers 0 forc
 test('9) Optimization 3: ui-runtime splits ui-runtime-route (normal) from ui-runtime-root (low), throttling root during stream while keeping immediate route switch and Read<Write', () => {
   const domBusSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'dom-bus.js'), 'utf8');
   const cdp = require(path.join(ROOT, 'cdp.js'));
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const env = createMiniDom();
   vm.runInNewContext(domBusSrc, env.win);
   const bus = env.win.__agPrismDomBus;

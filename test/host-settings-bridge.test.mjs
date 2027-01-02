@@ -116,9 +116,9 @@ test('host-settings-bridge.cjs 满足 <= 320 行、0 :has(、0 innerHTML、0 禁
   assert.equal(typeof sandbox.__agPrismHostSettingsBridge.openNativeSettings, 'function');
 
   const spec = bridge.HOST_SETTINGS_BRIDGE_SPEC;
-  const expectedLocales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const expectedLocales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
   assert.deepEqual([...spec.locales], expectedLocales);
-  const nonCjk = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+  const nonCjk = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']);
   const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   for (const group of [spec.showThinking.labelKeywords, spec.openNativeSettings.labelKeywords, spec.appearanceNav.labelKeywords]) {
     for (const loc of expectedLocales) {
@@ -242,6 +242,26 @@ test('openNativeSettings 匹配选择器/图标/9 语关键词触发器及缺失
   assert.equal(trRes.ok, true);
   assert.equal(trRes.method, 'semantic-label');
   assert.equal(trOpened, 1);
+
+  // 3) 俄语语义标签触发器（ru 12 语覆盖）
+  const ruDoc = createMockDoc();
+  let ruOpened = 0;
+  const ruThinkSwitch = ruDoc.createElement('button');
+  ruThinkSwitch.setAttribute('role', 'switch');
+  ruThinkSwitch.setAttribute('aria-checked', 'true');
+  ruThinkSwitch.setAttribute('aria-label', 'Включить режим размышления');
+  const ruThinkRes = bridge.detectShowThinking(ruDoc);
+  assert.equal(ruThinkRes.found, true);
+  assert.equal(ruThinkRes.checked, true);
+  assert.equal(ruThinkRes.selector, 'semantic:showThinking');
+
+  const ruBtn = ruDoc.createElement('button');
+  ruBtn.textContent = 'Открыть настройки';
+  ruBtn._onClick = () => { ruOpened += 1; };
+  const ruRes = bridge.openNativeSettings(ruDoc);
+  assert.equal(ruRes.ok, true);
+  assert.equal(ruRes.method, 'semantic-label');
+  assert.equal(ruOpened, 1);
 });
 
 test('probe-host-compat.mjs 集成 settingsBridge 建议项且不破坏 brokenCritical=0 与 CLI 契约', () => {
@@ -419,8 +439,8 @@ test('host-bridge-open-appearance navigates to Appearance tab and probe/toggle r
   assert.equal(rpcHalfOpen.reason, 'appearance_nav_missing');
 });
 
-test('host-bridge-open-appearance matches localized Appearance nav labels (zh-CN 外观 / ja 外観 / de Darstellung) via semantic fallback', async () => {
-  for (const [label, useAria] of [['外观', false], ['外觀', true], ['外観', false], ['Darstellung', false], ['Giao diện', false]]) {
+test('host-bridge-open-appearance matches localized Appearance nav labels (zh-CN 外观 / ja 外観 / de Darstellung / ru Оформление) via semantic fallback', async () => {
+  for (const [label, useAria] of [['外观', false], ['外觀', true], ['外観', false], ['Darstellung', false], ['Giao diện', false], ['Оформление', false], ['Внешний вид', true]]) {
     const doc = createMockDoc();
     let clicked = 0;
     const dlg = doc.createElement('div');

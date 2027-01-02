@@ -2,18 +2,15 @@
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { discoverLocalConversations } from '../../vendor/pulse-dashboard/sidecars/panel/local-conversations.mjs';
-import { isEphemeralFork, resolveForkBase, sliceOwnGeneratorMetadata } from '../../vendor/pulse-dashboard/sidecars/panel/ephemeral-fork.mjs';
+import { isEphemeralFork, resolveForkBase } from '../../vendor/pulse-dashboard/sidecars/panel/ephemeral-fork.mjs';
 import { sanitizeSecretText } from '../../sidecars/daemon/redact.mjs';
-import { GUID_RE, RPC_ROUTE_STORAGE, LOCAL_COLD_WAKEUP_CAP } from './constants.mjs';
+import { GUID_RE, RPC_ROUTE_STORAGE } from './constants.mjs';
 import {
   normalizeUsageScopeKey,
   resolveUsageScopeKey,
   sanitizeUsageRecord,
-  hasRealUsageRecord,
   createScopedRendererClient,
-  HEAVY_TRAJECTORY_DB_BYTES,
   isHeavyTrajectory,
-  markHeavyTrajectory,
 } from './telemetry-scope.mjs';
 import { getUsageDiskCacheScope, putUsageDiskCache } from './telemetry-cache.mjs';
 import { reconcileLocalTranscriptUsage } from './telemetry-transcript-reconcile.mjs';
@@ -27,12 +24,19 @@ import {
   extractSummaryWorkspaces,
   resolveParentRefWorkspace,
   applyRecordMeta,
-  buildRollupSummaryStub,
   resolveHeavyTrajectoryRollupRecord,
   resolveLocalTranscriptRollupRecord,
   fetchFullGeneratorMetadata,
   enrichLocalDiskSummaries,
 } from './telemetry-rollup-helpers.mjs';
+import {
+  handleLocalHistoryOnlyRollup,
+  buildCachedListSummariesResponse,
+  normalizeRollupItemContext,
+  tryResolveCachedRollupItem,
+  resolveRendererProxyRollupItem,
+  resolveForkLsRollupItem,
+} from './telemetry-rollup-steps.mjs';
 
 export {
   hasAnyLocalConversationFile,
@@ -89,7 +93,7 @@ export async function fetchBackendTrajectorySummaries(tel, client, usageCore, fo
         break;
       } catch (err) {
         if (!force || attempt >= 3 || entry?.session?.closed || !/renderer_(?:context|document)_replaced/.test(err?.message)) throw err;
-        await new Promise(resolve => setTimeout(resolve, 50 * attempt));
+        await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
         if (entry?.session?.closed) throw err;
       }
     }
@@ -259,6 +263,112 @@ export async function fetchBackendTrajectorySummaries(tel, client, usageCore, fo
   }
 }
 
+async function resolveDeltaLsRollupItem({ ctx, tel, client, usageCore, scopeKey, allowDiskCache }) {
+  const { id, stepCount, lastModifiedSec, parentId, subagent, workspace, gmOffset, diskHit, diskMeta, writeMeta, summaryStub } = ctx;
+  const deltaItems = [];
+  let curOffset = gmOffset;
+  let totalGm = null;
+  while (true) {
+    const page = await client.call('GetCascadeTrajectoryGeneratorMetadata', {
+      cascadeId: id,
+      generatorMetadataOffset: curOffset,
+      includeMessages: false,
+    });
+    const chunk = page?.generatorMetadata || page?.generatorMetadatas || [];
+    if (page?.numTotalGeneratorMetadata !== undefined && page?.numTotalGeneratorMetadata !== null) {
+      totalGm = Number(page.numTotalGeneratorMetadata);
+    }
+    const rawStep = page?.rawCount !== undefined && page?.rawCount !== null ? Number(page.rawCount) : chunk.length;
+    if (!Number.isFinite(rawStep) || rawStep <= 0) break;
+    if (chunk.length) deltaItems.push(...chunk);
+    curOffset += rawStep;
+    if (totalGm !== null && curOffset >= totalGm) break;
+  }
+  if (totalGm !== null && totalGm < gmOffset) {
+    const fullMeta = await fetchFullGeneratorMetadata(client, id);
+    const realStepCount = Math.max(stepCount, Number(fullMeta?.numTotalSteps || 0));
+    const fullRec = usageCore.analyzeTrajectoryForUsage(fullMeta, { ...summaryStub, stepCount: realStepCount }, id);
+    applyRecordMeta(fullRec, workspace, parentId, diskMeta);
+    if (allowDiskCache) putUsageDiskCache(tel, id, realStepCount, lastModifiedSec, fullRec, scopeKey, writeMeta);
+    return {
+      healedWs: false,
+      record: { id, mode: 'full', subagent, ...(parentId ? { parentId } : {}), ...(workspace ? { workspace } : {}), record: fullRec },
+    };
+  }
+  const nextGmCount = totalGm !== null ? Math.max(curOffset, totalGm) : curOffset;
+  const deltaSummary = {
+    ...summaryStub,
+    lastModifiedTime: lastModifiedSec > 0 ? { seconds: lastModifiedSec } : { seconds: Math.floor(Date.now() / 1000) },
+    createdTime: lastModifiedSec > 0 ? { seconds: lastModifiedSec } : undefined,
+  };
+  const deltaRec = usageCore.analyzeTrajectoryForUsage(
+    { numTotalSteps: stepCount, numTotalGeneratorMetadata: nextGmCount, trajectory: { cascadeId: id, steps: [], generatorMetadata: deltaItems } },
+    deltaSummary,
+    id
+  );
+  applyRecordMeta(deltaRec, workspace, parentId, null);
+  if (allowDiskCache && diskHit?.record?.days && typeof usageCore.mergeUsageRecordDelta === 'function') {
+    const merged = usageCore.mergeUsageRecordDelta(sanitizeUsageRecord(id, diskHit.record), deltaRec, {
+      cascadeId: id, stepCount, lastModifiedSec, gmCount: nextGmCount, subagent, workspace, parentId,
+    });
+    putUsageDiskCache(tel, id, stepCount, lastModifiedSec, merged, scopeKey, diskMeta);
+  }
+  return {
+    healedWs: false,
+    record: {
+      id, mode: 'delta', gmCount: nextGmCount, stepCount, lastModifiedSec, subagent,
+      ...(parentId ? { parentId } : {}), ...(workspace ? { workspace } : {}), delta: deltaRec,
+    },
+  };
+}
+
+async function resolveFullLsRollupItem({ ctx, tel, client, usageCore, backendPack, diskCache, scopeKey, allowDiskCache }) {
+  const { id, lowId, stepCount, lastModifiedSec, parentId, subagent, workspace, needsWsHeal, diskMeta, writeMeta, summaryStub } = ctx;
+  const fullMeta = await fetchFullGeneratorMetadata(client, id);
+  const realStepCount = Math.max(needsWsHeal ? 0 : stepCount, Number(fullMeta?.numTotalSteps || 0));
+  const fullRec = usageCore.analyzeTrajectoryForUsage(fullMeta, { ...summaryStub, stepCount: realStepCount }, id);
+  const recWs = String(fullRec?.workspace || '').trim() || workspace || resolveParentRefWorkspace(fullMeta, lowId, backendPack, diskCache);
+  applyRecordMeta(fullRec, recWs, parentId, diskMeta);
+  let healedWs = false;
+  if (allowDiskCache) {
+    putUsageDiskCache(tel, id, realStepCount, lastModifiedSec, fullRec, scopeKey, writeMeta);
+    if (needsWsHeal) healedWs = true;
+  }
+  return {
+    healedWs,
+    record: { id, mode: 'full', subagent, ...(parentId ? { parentId } : {}), ...(recWs ? { workspace: recWs } : {}), record: fullRec },
+  };
+}
+
+async function resolveSingleRollupItem({ ctx, tel, client, usageCore, opts, backendPack, diskCache, scopeKey, allowDiskCache }) {
+  try {
+    if (client?.server?.mode === 'renderer-proxy') {
+      const localTxRec = await resolveLocalTranscriptRollupRecord(ctx.txCtx, true);
+      if (localTxRec) return { healedWs: ctx.needsWsHeal, record: localTxRec };
+    }
+    if (isHeavyTrajectory(tel, ctx.id, { dbSize: ctx.itemDbSize })) {
+      const heavyRec = await resolveHeavyTrajectoryRollupRecord({
+        ...ctx.txCtx, client, usageCore, diskHit: ctx.diskHit, sanitizeUsageRecord, summaryStub: ctx.summaryStub,
+      });
+      return { healedWs: false, record: heavyRec };
+    }
+    if (client?.server?.mode === 'renderer-proxy' && typeof client.trajectory === 'function') {
+      return await resolveRendererProxyRollupItem({ ctx, tel, client, usageCore, opts, backendPack, diskCache, scopeKey, allowDiskCache });
+    }
+    if (ctx.isForkConv) {
+      return await resolveForkLsRollupItem({ ctx, tel, client, usageCore, backendPack, diskCache, scopeKey, allowDiskCache });
+    }
+    if (!ctx.needsWsHeal && ctx.gmOffset > 0) {
+      return await resolveDeltaLsRollupItem({ ctx, tel, client, usageCore, scopeKey, allowDiskCache });
+    }
+    return await resolveFullLsRollupItem({ ctx, tel, client, usageCore, backendPack, diskCache, scopeKey, allowDiskCache });
+  } catch (err) {
+    const fallbackRec = await resolveLocalTranscriptRollupRecord(ctx.txCtx).catch(() => null);
+    if (fallbackRec) return { healedWs: ctx.needsWsHeal, record: fallbackRec };
+    return { healedWs: false, record: { id: ctx.id, mode: 'error', error: sanitizeSecretText(err?.message || 'fetch failed') } };
+  }
+}
+
 export async function fetchUsageRollupBatch(tel, rawItems, opts = {}) {
   const usageCore = require(path.join(tel._rootDir, 'usage-core.js'));
   const entry = opts?.entry || null;
@@ -274,59 +384,7 @@ export async function fetchUsageRollupBatch(tel, rawItems, opts = {}) {
   return RPC_ROUTE_STORAGE.run(routeState, async () => {
     // Issue #548: when telemetryModule === 'off', allow read-only local disk cache & transcript.jsonl history with zero remote/quota RPC.
     if (opts?.localHistoryOnly === true) {
-      const isRemoteEntry = Boolean(entry?.remoteAuthority && /^(?:ssh|remote|wsl|dev-container):/i.test(String(entry.remoteAuthority)));
-      if (scopeKey !== 'local' || isRemoteEntry) {
-        return { ok: true, disabled: true, scopeKey, records: [], summaries: [] };
-      }
-      const diskCache = getUsageDiskCacheScope(tel, 'local', false);
-      if (action === 'list-summaries') {
-        const localList = [];
-        const localById = new Map();
-        await enrichLocalDiskSummaries(tel, 'local', null, localList, localById, getUsageDiskCacheScope);
-        await reconcileLocalTranscriptUsage(tel, diskCache, { putUsageDiskCache, sanitizeUsageRecord, usageCore }).catch(() => {});
-        const cachedRecords = [];
-        const presentIds = new Set();
-        for (const s of localList) {
-          const sid = String(s?.id || '').trim();
-          if (!sid) continue;
-          const lowerId = sid.toLowerCase();
-          presentIds.add(lowerId);
-          const hit = diskCache.get(lowerId);
-          if (hit?.record?.days && !(s.isFork && !hit.forkSliced)) {
-            const clean = sanitizeUsageRecord(sid, hit.record);
-            cachedRecords.push({ id: sid, mode: 'full', record: hit.forkSliced && !clean.forkSliced ? { ...clean, forkSliced: 1 } : clean });
-          }
-        }
-        for (const [key, hit] of diskCache.entries()) {
-          if (presentIds.has(key) || !hit?.record?.days || !hasRealUsageRecord(hit.record)) continue;
-          const cleanArchived = sanitizeUsageRecord(hit.record.cascadeId || key, hit.record);
-          cachedRecords.push({ id: cleanArchived.cascadeId || key, mode: 'full', archived: true, record: cleanArchived });
-        }
-        return { ok: true, scopeKey: 'local', records: cachedRecords, summaries: localList, incomplete: true, localHistoryOnly: true };
-      }
-      const list = Array.isArray(rawItems) ? rawItems.slice(0, 16) : [];
-      const records = [];
-      for (const item of list) {
-        const id = String(item?.id || '');
-        if (!GUID_RE.test(id)) continue;
-        const lowId = id.toLowerCase();
-        const isForkConv = Boolean(isEphemeralFork(item));
-        const hit = diskCache.get(lowId);
-        if (hit?.record?.days && hasRealUsageRecord(hit.record) && !(isForkConv && !hit.forkSliced)) {
-          const clean = sanitizeUsageRecord(id, hit.record);
-          records.push({ id, mode: 'full', record: hit.forkSliced && !clean.forkSliced ? { ...clean, forkSliced: 1 } : clean });
-          continue;
-        }
-        const txRec = await resolveLocalTranscriptRollupRecord({
-          tel, id, stepCount: Math.max(0, Number(item?.stepCount || 0)),
-          lastModifiedSec: Math.max(0, Number(item?.lastModifiedSec || 0)),
-          isForkConv, allowForkTranscript: isForkConv, effSubagent: Boolean(item?.subagent),
-          effParentId: String(item?.parentId || ''), scopeKey: 'local',
-          allowDiskCache: true, writeMeta: isForkConv ? { forkSliced: 1 } : null, putUsageDiskCache,
-        }, false).catch(() => null);
-        if (txRec) records.push(txRec);
-      }
-      return { ok: true, scopeKey: 'local', records, localHistoryOnly: true };
+      return handleLocalHistoryOnlyRollup({ tel, action, rawItems, entry, scopeKey, usageCore });
     }
     const hasEntrySession = Boolean(entry && entry.session && !entry.session.closed);
     const entryScopeVerified = Boolean(entry && entry._usageScopeVerified === true);
@@ -351,31 +409,10 @@ export async function fetchUsageRollupBatch(tel, rawItems, opts = {}) {
     const diskCache = allowDiskCache ? getUsageDiskCacheScope(tel, scopeKey, false) : new Map();
 
     if (action === 'list-summaries') {
-      if (backendPack.failed) return { ok: false, scopeKey, records: [], summaries: [] };
-      if (scopeKey === 'local' && allowDiskCache) {
+      if (!backendPack.failed && scopeKey === 'local' && allowDiskCache) {
         await reconcileLocalTranscriptUsage(tel, diskCache, { putUsageDiskCache, sanitizeUsageRecord, usageCore }).catch(() => {});
       }
-      const cachedRecords = [];
-      const presentIds = new Set();
-      for (const s of backendPack.list) {
-        const sid = String(s?.id || '').trim();
-        if (!sid) continue;
-        const lowerId = sid.toLowerCase();
-        presentIds.add(lowerId);
-        const hit = diskCache.get(lowerId);
-        if (hit?.record?.days && !(s.isFork && !hit.forkSliced)) {
-          const clean = sanitizeUsageRecord(sid, hit.record);
-          cachedRecords.push({ id: sid, mode: 'full', record: hit.forkSliced && !clean.forkSliced ? { ...clean, forkSliced: 1 } : clean });
-        }
-      }
-      for (const [key, hit] of diskCache.entries()) {
-        if (backendPack.incomplete || presentIds.has(key)) continue;
-        if (hit?.record?.days && hasRealUsageRecord(hit.record)) {
-          const cleanArchived = sanitizeUsageRecord(hit.record.cascadeId || key, hit.record);
-          cachedRecords.push({ id: cleanArchived.cascadeId || key, mode: 'full', archived: true, record: cleanArchived });
-        }
-      }
-      return { ok: true, scopeKey, records: cachedRecords, summaries: backendPack.list, incomplete: backendPack.incomplete };
+      return buildCachedListSummariesResponse({ backendPack, diskCache, scopeKey });
     }
 
     const list = Array.isArray(rawItems) ? rawItems.slice(0, 16) : [];
@@ -388,361 +425,16 @@ export async function fetchUsageRollupBatch(tel, rawItems, opts = {}) {
     const records = [];
     let healedAnyWs = false;
     for (const item of list) {
-      const id = String(item?.id || '');
-      if (!GUID_RE.test(id)) continue;
-      const lowId = id.toLowerCase();
-      const backendSum = backendPack.byId.get(lowId) || null;
-      const hasRpcSum = Boolean(backendSum && !backendSum._localDisk);
-      const stepCount = Math.max(0, Number(item.stepCount || backendSum?.stepCount || 0));
-      const lastModifiedSec = Math.max(0, Number(item.lastModifiedSec || backendSum?.lastModifiedSec || 0));
-      const createdSec = Math.max(0, Number(item.createdSec || backendSum?.createdSec || lastModifiedSec || 0));
-      const itemDbMtimeSec = Math.max(0, Number(item.dbMtimeSec || backendSum?.dbMtimeSec || backendSum?._localDisk?.dbMtimeSec || 0));
-      const itemDbSize = Math.max(0, Number(item.dbSize || backendSum?.dbSize || backendSum?._localDisk?.dbSize || 0));
-      if (itemDbSize > HEAVY_TRAJECTORY_DB_BYTES) {
-        markHeavyTrajectory(tel, lowId, `db=${Math.round(itemDbSize / 1048576)}MB`);
-      }
-      const rawItemPid = String(item.parentId || '').trim();
-      const rawItemRid = String(item.rootId || '').trim();
-      const itemSelfPoison = Boolean(
-        (rawItemPid && rawItemPid.toLowerCase() === lowId) || (!rawItemPid && rawItemRid && rawItemRid.toLowerCase() === lowId)
-      );
-      const isForkConv = Boolean(isEphemeralFork(item) || backendSum?.isFork);
-      const forkBase = Math.max(0, Number(backendSum?.forkBase || item?.forkBase || 0));
-      const rawPid = String((itemSelfPoison ? '' : rawItemPid) || backendSum?.parentId || '').trim();
-      const parentId = rawPid && rawPid.toLowerCase() !== lowId ? rawPid : '';
-      const rawRid = String((itemSelfPoison ? '' : rawItemRid) || backendSum?.rootId || '').trim();
-      const rootId = rawRid && rawRid.toLowerCase() !== lowId ? rawRid : '';
-      const subagent = Boolean((itemSelfPoison ? false : item.subagent) || backendSum?.subagent || parentId || rootId);
-      const effParentId = isForkConv ? '' : parentId;
-      const effRootId = isForkConv ? '' : rootId;
-      const effSubagent = isForkConv ? false : subagent;
-      const workspace = String(item.workspace || backendSum?.workspace || '');
-      const workspaces =
-        Array.isArray(item.workspaces) && item.workspaces.length ? item.workspaces : backendSum?.workspaces || [];
-      const gmOffset = Math.max(0, Math.floor(Number(item.gmOffset || 0)));
-      const diskHit = diskCache.get(lowId) || null;
-      if (opts?.cachedOnly === true) {
-        if (diskHit?.record?.days && !(isForkConv && !diskHit.forkSliced)) {
-          const cleanHitRec = sanitizeUsageRecord(id, diskHit.record);
-          const outHitRec = diskHit.forkSliced && !cleanHitRec.forkSliced ? { ...cleanHitRec, forkSliced: 1 } : cleanHitRec;
-          records.push({
-            id, mode: 'full', subagent: isForkConv ? false : Boolean(outHitRec.subagent || effSubagent),
-            ...(effParentId ? { parentId: effParentId } : {}), ...(workspace ? { workspace } : {}), record: outHitRec,
-          });
-        }
+      const ctx = normalizeRollupItemContext({ tel, item, backendPack, diskCache, scopeKey, allowDiskCache });
+      if (!ctx) continue;
+      const cached = tryResolveCachedRollupItem(ctx, opts);
+      if (cached.handled) {
+        if (cached.record) records.push(cached.record);
         continue;
       }
-      const needsWsHeal = Boolean(
-        !hasRpcSum && diskHit && !diskHit.wsResolved && hasRealUsageRecord(diskHit.record) &&
-          !String(diskHit.record?.workspace || '').trim() && !workspace
-      );
-      const needsForkHeal = Boolean(isForkConv && diskHit && !diskHit.forkSliced);
-      const writeDbMtime = itemDbMtimeSec || (needsWsHeal ? Number(diskHit?.dbMtimeSec || 0) : 0);
-      const writeDbSize = itemDbSize || (needsWsHeal ? Number(diskHit?.dbSize || 0) : 0);
-      const diskMeta = writeDbMtime > 0 || writeDbSize > 0 ? { dbMtimeSec: writeDbMtime, dbSize: writeDbSize } : null;
-      const writeMeta = { ...(diskMeta || {}), wsResolved: 1 };
-      if (!opts?.force && !needsWsHeal && !needsForkHeal && diskHit && diskHit.record?.days) {
-        const hasReal = hasRealUsageRecord(diskHit.record);
-        const hitByStepAndMtime =
-          stepCount > 0 && lastModifiedSec > 0 && diskHit.stepCount === stepCount && diskHit.lastModifiedSec === lastModifiedSec && hasReal;
-        const hitByDbFingerprint =
-          itemDbMtimeSec > 0 && itemDbSize > 0 && diskHit.dbMtimeSec === itemDbMtimeSec && diskHit.dbSize === itemDbSize && (stepCount === 0 || hasReal);
-        const hitByLegacyZeroStep =
-          stepCount === 0 &&
-          lastModifiedSec > 0 &&
-          diskHit.lastModifiedSec === lastModifiedSec &&
-          (diskHit.stepCount > 0 || hasReal);
-        if (hitByStepAndMtime || hitByDbFingerprint || hitByLegacyZeroStep) {
-          const cleanHitRec = sanitizeUsageRecord(id, diskHit.record);
-          const outHitRec = diskHit.forkSliced && !cleanHitRec.forkSliced ? { ...cleanHitRec, forkSliced: 1 } : cleanHitRec;
-          records.push({
-            id,
-            mode: 'full',
-            subagent: isForkConv ? false : Boolean(outHitRec.subagent || effSubagent),
-            ...(effParentId ? { parentId: effParentId } : {}),
-            ...(workspace ? { workspace } : {}),
-            record: outHitRec,
-          });
-          continue;
-        }
-      }
-      const { wsMeta, summaryStub } = buildRollupSummaryStub({
-        stepCount, lastModifiedSec, createdSec, effParentId, effRootId, effSubagent, workspaces,
-      });
-      const txCtx = { tel, id, stepCount, lastModifiedSec, isForkConv, effSubagent, effParentId, workspace, diskMeta, scopeKey, allowDiskCache, writeMeta, putUsageDiskCache };
-      try {
-        if (client?.server?.mode === 'renderer-proxy') {
-          const r = await resolveLocalTranscriptRollupRecord(txCtx, true);
-          if (r) { if (needsWsHeal) healedAnyWs = true; records.push(r); continue; }
-        }
-        if (isHeavyTrajectory(tel, id, { dbSize: itemDbSize })) {
-          records.push(await resolveHeavyTrajectoryRollupRecord({
-            ...txCtx, client, usageCore, diskHit, sanitizeUsageRecord, summaryStub,
-          }));
-          continue;
-        }
-        if (client?.server?.mode === 'renderer-proxy' && typeof client.trajectory === 'function') {
-          let fullTraj = await client.trajectory(id, { force: Boolean(opts?.force), summary: summaryStub, requireFull: true });
-          if (fullTraj?.unchanged === true && !fullTraj?.trajectory) {
-            fullTraj = await client.trajectory(id, { force: true, summary: summaryStub, requireFull: true });
-          }
-          if (fullTraj?.unchanged === true && !fullTraj?.trajectory) {
-            throw new Error('trajectory_body_missing');
-          }
-          recordDiscoveredSubagents(tel, id, fullTraj, workspace, scopeKey);
-          const isForkTraj = isEphemeralFork(fullTraj?.trajectory);
-          const effFork = isForkConv || isForkTraj;
-          const effSub = effFork ? false : effSubagent;
-          const effPid = effFork ? '' : effParentId;
-          const forkSliceNeeded = Boolean(effFork && diskHit && !diskHit.forkSliced);
-          const allSteps = Array.isArray(fullTraj?.trajectory?.steps) ? fullTraj.trajectory.steps : [];
-          const allGms = Array.isArray(fullTraj?.trajectory?.generatorMetadata) ? fullTraj.trajectory.generatorMetadata : [];
-          const forkWriteMeta = effFork && (fullTraj?.trajectory?._forkSliced === true || !allGms.length) ? { ...writeMeta, forkSliced: 1 } : writeMeta;
-          const baseStepCount = needsWsHeal || needsForkHeal || forkSliceNeeded ? 0 : stepCount;
-          const realStepCount =
-            isForkTraj && fullTraj?.trajectory?._forkSliced === true
-              ? Math.max(0, Number(fullTraj?.numTotalSteps ?? allSteps.length), allSteps.length)
-              : Math.max(baseStepCount, Number(fullTraj?.numTotalSteps || 0), allSteps.length);
-          const totalGm = Math.max(Number(fullTraj?.numTotalGeneratorMetadata || 0), allGms.length);
-          const firstStepTs = allSteps.find((s) => s?.metadata?.createdAt)?.metadata?.createdAt;
-          let lastStepTs = null;
-          for (let si = allSteps.length - 1; si >= 0; si -= 1) {
-            const stepMeta = allSteps[si]?.metadata;
-            if (stepMeta && (stepMeta.completedAt || stepMeta.createdAt)) {
-              lastStepTs = allSteps[si];
-              break;
-            }
-          }
-          const realLastModSec =
-            lastModifiedSec ||
-            (lastStepTs ? Math.floor((Date.parse(lastStepTs.metadata.completedAt || lastStepTs.metadata.createdAt) || 0) / 1000) : 0);
-          const realCreatedSec =
-            (firstStepTs ? Math.floor((Date.parse(firstStepTs) || 0) / 1000) : 0) || createdSec || realLastModSec;
-          const baseStub = effFork
-            ? {
-                ...(wsMeta.length ? { workspaces: wsMeta } : {}),
-                trajectoryMetadata: wsMeta.length ? { workspaces: wsMeta } : {},
-              }
-            : summaryStub;
-          const enrichedStub = {
-            ...baseStub,
-            stepCount: realStepCount,
-            ...(realLastModSec > 0 ? { lastModifiedTime: { seconds: realLastModSec } } : {}),
-            ...(realCreatedSec > 0 ? { createdTime: { seconds: realCreatedSec } } : {}),
-          };
-          if (!needsWsHeal && !needsForkHeal && !forkSliceNeeded && gmOffset > 0 && totalGm >= gmOffset) {
-            const deltaItems = allGms.slice(gmOffset);
-            const deltaRec = usageCore.analyzeTrajectoryForUsage(
-              {
-                numTotalSteps: realStepCount,
-                numTotalGeneratorMetadata: totalGm,
-                trajectory: {
-                  cascadeId: id, steps: allSteps, generatorMetadata: deltaItems,
-                  ...(fullTraj?.trajectory?.metadata ? { metadata: fullTraj.trajectory.metadata } : {}),
-                  ...(fullTraj?.trajectory?.parentReferences ? { parentReferences: fullTraj.trajectory.parentReferences } : {}),
-                },
-              },
-              enrichedStub,
-              id
-            );
-            const recWs = String(deltaRec?.workspace || '').trim() || workspace || resolveParentRefWorkspace(fullTraj, lowId, backendPack, diskCache);
-            if (recWs && deltaRec && typeof deltaRec === 'object' && !deltaRec.workspace) deltaRec.workspace = recWs;
-            if (effPid && deltaRec && typeof deltaRec === 'object' && !deltaRec.parentId) deltaRec.parentId = effPid;
-            if (allowDiskCache && diskHit?.record?.days && typeof usageCore.mergeUsageRecordDelta === 'function') {
-              const effSteps = Math.max(baseStepCount, realStepCount);
-              const effModSec = Math.max(lastModifiedSec, realLastModSec);
-              const merged = usageCore.mergeUsageRecordDelta(sanitizeUsageRecord(id, diskHit.record), deltaRec, {
-                cascadeId: id, stepCount: effSteps, lastModifiedSec: effModSec, gmCount: totalGm, subagent: effSub,
-                ...(recWs ? { workspace: recWs } : {}), parentId: effPid,
-              });
-              putUsageDiskCache(tel, id, effSteps, effModSec, merged, scopeKey, forkWriteMeta);
-            }
-            records.push({
-              id, mode: 'delta', gmCount: totalGm, stepCount: realStepCount, lastModifiedSec: realLastModSec, subagent: effSub,
-              ...(effPid ? { parentId: effPid } : {}), ...(recWs ? { workspace: recWs } : {}), delta: deltaRec,
-            });
-          } else {
-            const fullRec = usageCore.analyzeTrajectoryForUsage(fullTraj, enrichedStub, id);
-            const recWs = String(fullRec?.workspace || '').trim() || workspace || resolveParentRefWorkspace(fullTraj, lowId, backendPack, diskCache);
-            applyRecordMeta(fullRec, recWs, effPid, diskMeta);
-            if (effFork && forkWriteMeta.forkSliced) fullRec.forkSliced = 1;
-            if (allowDiskCache && (!effFork || forkWriteMeta.forkSliced)) {
-              putUsageDiskCache(tel, id, Math.max(baseStepCount, realStepCount), Math.max(lastModifiedSec, realLastModSec), fullRec, scopeKey, forkWriteMeta);
-              if (needsWsHeal) healedAnyWs = true;
-            }
-            records.push({
-              id, mode: 'full', subagent: effSub, ...(effPid ? { parentId: effPid } : {}), ...(recWs ? { workspace: recWs } : {}), record: fullRec,
-            });
-          }
-        } else if (isForkConv) {
-          let effForkBase = forkBase;
-          let effCreatedSec = createdSec;
-          let rawStepsLen = 0;
-          let trajRes = null;
-          let rawMetaRes = null;
-          if (effForkBase <= 0 && !isHeavyTrajectory(tel, id, { dbSize: itemDbSize })) {
-            trajRes = await client.call('GetCascadeTrajectory', { cascadeId: id }).catch(() => null);
-            const trajObj = trajRes?.trajectory;
-            if (trajObj && typeof trajObj === 'object') {
-              rawStepsLen = Math.max(Number(trajRes.numTotalSteps || 0), Array.isArray(trajObj.steps) ? trajObj.steps.length : 0);
-              effForkBase = resolveForkBase(trajObj, id, rawStepsLen || stepCount);
-              if (!effCreatedSec) {
-                effCreatedSec = toSummarySec(usageCore, trajObj.metadata?.createdAt || trajObj.createdTime) || createdSec;
-              }
-              if (Array.isArray(trajObj.generatorMetadata) && trajObj.generatorMetadata.length > 0) {
-                rawMetaRes = trajRes;
-              }
-            }
-          }
-          if (!rawMetaRes) {
-            if (effForkBase <= 0) {
-              const txForkRec = await resolveLocalTranscriptRollupRecord({ ...txCtx, allowForkTranscript: true, writeMeta: { ...writeMeta, forkSliced: 1 } }, false);
-              if (txForkRec) { if (needsWsHeal) healedAnyWs = true; records.push(txForkRec); continue; }
-            }
-            rawMetaRes = await fetchFullGeneratorMetadata(client, id);
-          }
-          const allRawGms = Array.isArray(rawMetaRes?.trajectory?.generatorMetadata) ? rawMetaRes.trajectory.generatorMetadata : [];
-          if (effForkBase <= 0) {
-            if (allRawGms.length > 0) {
-              const txForkRec = await resolveLocalTranscriptRollupRecord({ ...txCtx, allowForkTranscript: true, writeMeta: { ...writeMeta, forkSliced: 1 } }, false);
-              if (txForkRec) { if (needsWsHeal) healedAnyWs = true; records.push(txForkRec); continue; }
-              records.push({ id, mode: 'error', error: 'fork_slice_unavailable' });
-              continue;
-            }
-            const emptyRec = usageCore.analyzeTrajectoryForUsage(
-              { numTotalSteps: 0, numTotalGeneratorMetadata: 0, trajectory: { cascadeId: id, steps: [], generatorMetadata: [] } },
-              { ...summaryStub, stepCount: 0, ...(effCreatedSec > 0 ? { createdTime: { seconds: effCreatedSec } } : {}) },
-              id
-            );
-            applyRecordMeta(emptyRec, workspace || resolveParentRefWorkspace(trajRes || rawMetaRes, lowId, backendPack, diskCache), '', diskMeta);
-            records.push({ id, mode: 'full', subagent: false, ...(emptyRec.workspace ? { workspace: emptyRec.workspace } : {}), record: emptyRec });
-            continue;
-          }
-          const forkWriteMeta = { ...writeMeta, forkSliced: 1 };
-          const ownGms = sliceOwnGeneratorMetadata(allRawGms, effForkBase, effCreatedSec);
-          const lsTotalSteps = Math.max(rawStepsLen, Number(rawMetaRes?.numTotalSteps || 0));
-          const ownLsSteps = effForkBase > 0 && lsTotalSteps > 0 ? Math.max(0, lsTotalSteps - effForkBase) : lsTotalSteps;
-          const realStepCount = Math.max(needsWsHeal || needsForkHeal ? 0 : stepCount, ownLsSteps);
-          const totalOwnGm = ownGms.length;
-          const forkSummaryStub = {
-            ...summaryStub,
-            stepCount: realStepCount,
-            ...(effCreatedSec > 0 ? { createdTime: { seconds: effCreatedSec } } : {}),
-          };
-          if (!needsWsHeal && !needsForkHeal && gmOffset > 0 && totalOwnGm >= gmOffset) {
-            const deltaItems = ownGms.slice(gmOffset);
-            const deltaSummary = {
-              ...forkSummaryStub,
-              lastModifiedTime: lastModifiedSec > 0 ? { seconds: lastModifiedSec } : { seconds: Math.floor(Date.now() / 1000) },
-            };
-            const deltaRec = usageCore.analyzeTrajectoryForUsage(
-              { numTotalSteps: realStepCount, numTotalGeneratorMetadata: totalOwnGm, trajectory: { cascadeId: id, steps: [], generatorMetadata: deltaItems } },
-              deltaSummary,
-              id
-            );
-            const recWs = String(deltaRec?.workspace || '').trim() || workspace || resolveParentRefWorkspace(trajRes || rawMetaRes, lowId, backendPack, diskCache);
-            applyRecordMeta(deltaRec, recWs, '', null);
-            if (allowDiskCache && diskHit?.record?.days && typeof usageCore.mergeUsageRecordDelta === 'function') {
-              const merged = usageCore.mergeUsageRecordDelta(sanitizeUsageRecord(id, diskHit.record), deltaRec, {
-                cascadeId: id, stepCount: realStepCount, lastModifiedSec, gmCount: totalOwnGm, subagent: false,
-                ...(recWs ? { workspace: recWs } : {}), parentId: '',
-              });
-              merged.forkSliced = 1;
-              putUsageDiskCache(tel, id, realStepCount, lastModifiedSec, merged, scopeKey, forkWriteMeta);
-            }
-            records.push({
-              id, mode: 'delta', gmCount: totalOwnGm, stepCount: realStepCount, lastModifiedSec, subagent: false,
-              ...(recWs ? { workspace: recWs } : {}), delta: deltaRec,
-            });
-          } else {
-            const fullRec = usageCore.analyzeTrajectoryForUsage(
-              { numTotalSteps: realStepCount, numTotalGeneratorMetadata: totalOwnGm, trajectory: { cascadeId: id, steps: [], generatorMetadata: ownGms } },
-              forkSummaryStub,
-              id
-            );
-            const recWs = String(fullRec?.workspace || '').trim() || workspace || resolveParentRefWorkspace(trajRes || rawMetaRes, lowId, backendPack, diskCache);
-            applyRecordMeta(fullRec, recWs, '', diskMeta);
-            fullRec.forkSliced = 1;
-            if (allowDiskCache) {
-              putUsageDiskCache(tel, id, realStepCount, lastModifiedSec, fullRec, scopeKey, forkWriteMeta);
-              if (needsWsHeal) healedAnyWs = true;
-            }
-            records.push({
-              id, mode: 'full', subagent: false, ...(recWs ? { workspace: recWs } : {}), record: fullRec,
-            });
-          }
-        } else if (!needsWsHeal && gmOffset > 0) {
-          const deltaItems = [];
-          let curOffset = gmOffset;
-          let totalGm = null;
-          while (true) {
-            const page = await client.call('GetCascadeTrajectoryGeneratorMetadata', {
-              cascadeId: id,
-              generatorMetadataOffset: curOffset,
-              includeMessages: false,
-            });
-            const chunk = page?.generatorMetadata || page?.generatorMetadatas || [];
-            if (page?.numTotalGeneratorMetadata !== undefined && page?.numTotalGeneratorMetadata !== null) {
-              totalGm = Number(page.numTotalGeneratorMetadata);
-            }
-            const rawStep = page?.rawCount !== undefined && page?.rawCount !== null ? Number(page.rawCount) : chunk.length;
-            if (!Number.isFinite(rawStep) || rawStep <= 0) break;
-            if (chunk.length) deltaItems.push(...chunk);
-            curOffset += rawStep;
-            if (totalGm !== null && curOffset >= totalGm) break;
-          }
-          if (totalGm !== null && totalGm < gmOffset) {
-            const fullMeta = await fetchFullGeneratorMetadata(client, id);
-            const realStepCount = Math.max(stepCount, Number(fullMeta?.numTotalSteps || 0));
-            const fullRec = usageCore.analyzeTrajectoryForUsage(fullMeta, { ...summaryStub, stepCount: realStepCount }, id);
-            applyRecordMeta(fullRec, workspace, parentId, diskMeta);
-            if (allowDiskCache) putUsageDiskCache(tel, id, realStepCount, lastModifiedSec, fullRec, scopeKey, writeMeta);
-            records.push({
-              id, mode: 'full', subagent, ...(parentId ? { parentId } : {}), ...(workspace ? { workspace } : {}), record: fullRec,
-            });
-          } else {
-            const nextGmCount = totalGm !== null ? Math.max(curOffset, totalGm) : curOffset;
-            const deltaSummary = {
-              ...summaryStub,
-              lastModifiedTime: lastModifiedSec > 0 ? { seconds: lastModifiedSec } : { seconds: Math.floor(Date.now() / 1000) },
-              createdTime: lastModifiedSec > 0 ? { seconds: lastModifiedSec } : undefined,
-            };
-            const deltaRec = usageCore.analyzeTrajectoryForUsage(
-              { numTotalSteps: stepCount, numTotalGeneratorMetadata: nextGmCount, trajectory: { cascadeId: id, steps: [], generatorMetadata: deltaItems } },
-              deltaSummary,
-              id
-            );
-            applyRecordMeta(deltaRec, workspace, parentId, null);
-            if (allowDiskCache && diskHit?.record?.days && typeof usageCore.mergeUsageRecordDelta === 'function') {
-              const merged = usageCore.mergeUsageRecordDelta(sanitizeUsageRecord(id, diskHit.record), deltaRec, {
-                cascadeId: id, stepCount, lastModifiedSec, gmCount: nextGmCount, subagent, workspace, parentId,
-              });
-              putUsageDiskCache(tel, id, stepCount, lastModifiedSec, merged, scopeKey, diskMeta);
-            }
-            records.push({
-              id, mode: 'delta', gmCount: nextGmCount, stepCount, lastModifiedSec, subagent,
-              ...(parentId ? { parentId } : {}), ...(workspace ? { workspace } : {}), delta: deltaRec,
-            });
-          }
-        } else {
-          const fullMeta = await fetchFullGeneratorMetadata(client, id);
-          const realStepCount = Math.max(needsWsHeal ? 0 : stepCount, Number(fullMeta?.numTotalSteps || 0));
-          const fullRec = usageCore.analyzeTrajectoryForUsage(fullMeta, { ...summaryStub, stepCount: realStepCount }, id);
-          const recWs = String(fullRec?.workspace || '').trim() || workspace || resolveParentRefWorkspace(fullMeta, lowId, backendPack, diskCache);
-          applyRecordMeta(fullRec, recWs, parentId, diskMeta);
-          if (allowDiskCache) {
-            putUsageDiskCache(tel, id, realStepCount, lastModifiedSec, fullRec, scopeKey, writeMeta);
-            if (needsWsHeal) healedAnyWs = true;
-          }
-          records.push({
-            id, mode: 'full', subagent, ...(parentId ? { parentId } : {}), ...(recWs ? { workspace: recWs } : {}), record: fullRec,
-          });
-        }
-      } catch (err) {
-        const r = await resolveLocalTranscriptRollupRecord(txCtx).catch(() => null);
-        if (r) { if (needsWsHeal) healedAnyWs = true; records.push(r); continue; }
-        records.push({ id, mode: 'error', error: sanitizeSecretText(err?.message || 'fetch failed') });
-      }
+      const res = await resolveSingleRollupItem({ ctx, tel, client, usageCore, opts, backendPack, diskCache, scopeKey, allowDiskCache });
+      if (res.healedWs) healedAnyWs = true;
+      if (res.record) records.push(res.record);
     }
     if (healedAnyWs && tel._backendSummariesCache instanceof Map) tel._backendSummariesCache.clear();
     return wantSummaries ? { ok: true, scopeKey, records, summaries: backendPack.list } : { ok: true, scopeKey, records };

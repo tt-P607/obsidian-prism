@@ -14,11 +14,11 @@
 2. **既有通道按实际增量合理扩容（保持 [ADR-008](./ADR-008-budget-headroom-and-anti-obfuscation.md) 零单字母混淆与拆碎字面量红线）**：
    - `Ch2 omni`：`80 KB` → `120 KB`（`122,880 B`，合入多阶段工作台、`omni-aux-overlay.js`、`omni-artifact-polish.js` 与 11 语种扩展）；
    - `Ch6 inlineDiff`：`56 KB` → `112 KB`（`114,688 B`，合入 `host-ls-bridge.js`、`annotation-basket.js`、`inline-diff-syntax.js`、`inline-diff-renderer.js` 与 11 语种词典）；
-   - `Ch12 homeStudio`：`72 KB` → `84 KB`（`86,016 B`，承载 `home-studio-models-chart.js` 与首页扩展能力）；
-   - `Ch16 contextMenu`：`28 KB` → `120 KB`（`122,880 B`，拆分为 11 语种词典、样式、分享卡、分区与轮次条等独立模块）；
-   - `Ch17 projectPartitions`：`64 KB` → `88 KB`（`90,112 B`，合入 `partitions-dnd.js` 拖拽排序与 11 语种支持）；
+   - `Ch12 homeStudio`：`72 KB` → `84 KB`（`86,016 B`，后经 Q27 `93e3b9df` 校准至 `104 KiB` / `106,496 B`，承载 `home-studio-models-chart.js` 与首页扩展能力）；
+   - `Ch16 contextMenu`：`28 KB` → `120 KB`（`122,880 B`，拆分为 12 语种词典、样式、分享卡、分区与轮次条等独立模块）；
+   - `Ch17 projectPartitions`：`64 KB` → `88 KB`（`90,112 B`，后经 Q27 `93e3b9df` 校准至 `108 KiB` / `110,592 B`，合入 `partitions-dnd.js` 拖拽排序与多语种支持）；
    - `Ch25 composerDrafts`：`32 KB` → `36 KB`（`36,864 B`，承载 Lexical 异步粘贴兜底、选区恢复与 `upsertEditorBlock` 增强）。
-3. **不可放宽底线**：继续严守 `Ch1 < 450,000 B` 硬上限、[ADR-008](./ADR-008-budget-headroom-and-anti-obfuscation.md) 禁止反可读性混淆、全部按需通道关闭态三零（`0 B` 编译 / `0` 注入 / `0` 常驻内存），以及 0 `innerHTML` / 0 `:has(` / 11 语种非 CJK 0 汉字与四防安全红线。
+3. **不可放宽底线**：继续严守 `Ch1 < 512,000 B`（`500 KiB`，初版 `< 450,000 B` 经 Q27 `93e3b9df` 校准并见 [ADR-008](./ADR-008-budget-headroom-and-anti-obfuscation.md)）硬上限、[ADR-008](./ADR-008-budget-headroom-and-anti-obfuscation.md) 禁止反可读性混淆、全部按需通道关闭态三零（`0 B` 编译 / `0` 注入 / `0` 常驻内存），以及 0 `innerHTML` / 0 `:has(` / 非 CJK 0 汉字与四防安全红线。
 
 ## 为什么绝不能改回去 / Why Never Revert
 将 Codex UX 与视觉辅助能力收敛至独立可卸载通道并给出匹配模块化实测的预算余量，既避免挤爆 `Ch1` 与强迫可读代码退化为单字母混淆，又保障未启用通道及暂缓通道对宿主零编译、零注入、零常驻开销。

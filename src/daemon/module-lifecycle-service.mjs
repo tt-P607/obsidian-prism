@@ -421,7 +421,14 @@ export function disableModule(baseDir, moduleId, currentCfg = null, opts = {}) {
     nextCfg.features = withFeat(cfg, 'wallpaper', false);
     patchFiles(findWpConfigs(roots, opts), WP_FILE, writes, (c) => {
       remSide.wallpaperEnabled = c.enabled !== false;
-      if (isPreTheme(c.preWallpaperTheme) && cfg.themeOverride !== c.preWallpaperTheme && !has(remCfg, 'themeOverride')) {
+      const hasUnifiedHostMode = c.preWallpaperHostMode === 1 || c.preWallpaperHostMode === 2 || c.preWallpaperHostMode === 3;
+      if (hasUnifiedHostMode) {
+        if (cfg.themeOverride && cfg.themeOverride !== 'auto' && !has(remCfg, 'themeOverride')) {
+          remCfg.themeOverride = cfg.themeOverride;
+          nextCfg.themeOverride = 'auto';
+          undoExtra = { themeOverride: cfg.themeOverride };
+        }
+      } else if (isPreTheme(c.preWallpaperTheme) && cfg.themeOverride !== c.preWallpaperTheme && !has(remCfg, 'themeOverride')) {
         remCfg.themeOverride = cfg.themeOverride ?? 'auto';
         nextCfg.themeOverride = c.preWallpaperTheme;
         undoExtra = { themeOverride: cfg.themeOverride };

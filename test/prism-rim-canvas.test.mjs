@@ -3,8 +3,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { createSettingsMiniDom } from './helpers/mini-dom.mjs';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
@@ -366,7 +369,7 @@ test('同一 surface-composer-card 节点圆角从 28px 切换为 10px/14px/6px 
   }
 
   // 验证 ui-runtime.js 监听 data-ag-prism-mode 与 data-ag-cs-corners 变更时均调用 invRim()
-  const uiRt = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiRt = readUiRuntimeSource();
   assert.ok(uiRt.includes('data-ag-cs-corners'), 'ui-runtime.js ROOT_ATTR_FILTER 必须包含 data-ag-cs-corners');
   assert.match(
     uiRt,
@@ -1027,12 +1030,102 @@ test('Wave F: prism-rim-canvas 消费 --ag-wp-prism-0..3 壁纸四色光谱（�
   assert.equal(rimSrc.includes('15,23,42'), false, 'prism-rim-canvas.js 必须彻底消除暗炭色 15,23,42');
   assert.equal(rimSrc.includes('rgba(30,64,175,.52)'), false, 'prism-rim-canvas.js 必须彻底消除 rgba(30,64,175,.52)');
 
-  // ui-runtime.js side-question-panel & side-question-card 棱镜边挂载与清理契约校验
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
-  assert.ok(uiSrc.includes("T_SQ = 'side-question-panel'") && uiSrc.includes("T_SQC = 'side-question-card'"), 'ui-runtime.js 必须声明 side-question-panel 与 side-question-card 常量');
-  assert.ok(uiSrc.includes('Q_RIM_SEL') && uiSrc.includes('_ts(T_SQ)},${_ts(T_SQC)}'), 'Q_RIM_SEL 必须纳入 side-question-panel 与 side-question-card');
-  assert.ok(uiSrc.includes('ATTR_OBSERVED_TIDS') && uiSrc.includes('T_SQ, T_SQC'), 'ATTR_OBSERVED_TIDS 必须包含 T_SQ 与 T_SQC');
-  assert.ok(uiSrc.includes("['ag-prism-wp-vars-updated', onWpVars"), 'WIN_LISTENERS 必须注册 ag-prism-wp-vars-updated 并在 teardownCore 对称解绑');
+  // ui-runtime.js side-question-panel & side-question-card 棱镜边挂载与清理行为契约校验
+  {
+    const { doc, makeEl } = createSettingsMiniDom();
+    const conv = makeEl('div', doc);
+    conv.setAttribute('data-testid', 'conversation-view');
+    const sq = makeEl('div', doc);
+    sq.setAttribute('data-testid', 'side-question-panel');
+    const sqc = makeEl('div', doc);
+    sqc.setAttribute('data-testid', 'side-question-card');
+    sq.appendChild(sqc);
+    conv.appendChild(sq);
+    doc.body.appendChild(conv);
+
+    let rootMutCb = null;
+    let wpSpecRefreshCalls = 0;
+    let mountNewCalls = 0;
+    const winEv = new Map();
+    const rafs = [];
+    const mockBus = {
+      subscribe: (id, cb) => { if (id === 'ui-runtime-root') rootMutCb = cb; return () => {}; },
+      scheduleTask() {},
+      cancelGroup() {},
+      cancelTask() {},
+      measure: (_k, fn) => fn?.(),
+      mutate: (_k, fn) => fn?.(),
+      isBusy: () => false,
+      isStreaming: () => false,
+    };
+    const win = {
+      document: doc,
+      location: { href: 'vscode-file://host/workbench.html' },
+      performance: { now: () => 1000 },
+      matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+      getComputedStyle: () => ({ getPropertyValue: () => '' }),
+      requestAnimationFrame: (fn) => { rafs.push(fn); return rafs.length; },
+      cancelAnimationFrame() {},
+      setTimeout: (fn) => { fn(); return 1; },
+      clearTimeout() {},
+      setInterval: () => 1,
+      clearInterval: () => {},
+      addEventListener: (t, fn) => { if (!winEv.has(t)) winEv.set(t, new Set()); winEv.get(t).add(fn); },
+      removeEventListener: (t, fn) => { winEv.get(t)?.delete(fn); },
+      dispatchEvent: (ev) => { for (const fn of [...(winEv.get(ev.type) || [])]) fn(ev); },
+      __agDomBus: mockBus,
+      __agPrismDomBus: mockBus,
+      __agPrismRimCanvas: {
+        createPrismRimCanvasController: () => ({
+          getLastPointerPos: () => ({ x: -1, y: -1 }),
+          mountNewBoxes: () => { mountNewCalls++; },
+          refreshWpSpec: () => { wpSpecRefreshCalls++; },
+          markDirty() {},
+          cancelPendingRaf() {},
+          destroy() {},
+        }),
+      },
+    };
+    win.window = win;
+    win.globalThis = win;
+    const sb = {
+      window: win, globalThis: win, document: doc,
+      performance: win.performance, matchMedia: win.matchMedia, getComputedStyle: win.getComputedStyle,
+      requestAnimationFrame: win.requestAnimationFrame, cancelAnimationFrame: win.cancelAnimationFrame,
+      setTimeout: win.setTimeout, clearTimeout: win.clearTimeout,
+      setInterval: win.setInterval, clearInterval: win.clearInterval, console,
+    };
+    vm.runInNewContext(readUiRuntimeSource(), sb, { filename: 'ui-runtime.js' });
+    win.__agCsUiMain({ theme: 'dark', composerRestyle: true, prismRim: 'on', composerPrismRim: true });
+
+    assert.equal(sq.getAttribute('data-ag-cs-prism-box'), '1', 'side-question-panel must receive prism rim box attr');
+    assert.equal(sqc.getAttribute('data-ag-cs-prism-box'), '1', 'side-question-card must receive prism rim box attr');
+    assert.ok(mountNewCalls >= 1, 'prismRimCtl.mountNewBoxes must run for side-question cards');
+
+    // Verify attribute mutations on side-question-panel / side-question-card are observed and trigger rim re-eval
+    assert.equal(typeof rootMutCb, 'function');
+    sq.removeAttribute('data-ag-cs-prism-box');
+    sqc.removeAttribute('data-ag-cs-prism-box');
+    rootMutCb([
+      { type: 'attributes', target: sq, attributeName: 'class' },
+      { type: 'attributes', target: sqc, attributeName: 'hidden' },
+    ]);
+    while (rafs.length) rafs.shift()?.(1016);
+    assert.equal(sq.getAttribute('data-ag-cs-prism-box'), '1', 'Mutating side-question-panel class must re-sync prism rim box');
+    assert.equal(sqc.getAttribute('data-ag-cs-prism-box'), '1', 'Mutating side-question-card hidden must re-sync prism rim box');
+
+    // Verify ag-prism-wp-vars-updated listener registers and unbinds symmetrically on destroy()
+    const beforeWp = wpSpecRefreshCalls;
+    win.dispatchEvent({ type: 'ag-prism-wp-vars-updated' });
+    while (rafs.length) rafs.shift()?.(1032);
+    assert.equal(wpSpecRefreshCalls, beforeWp + 1, 'ag-prism-wp-vars-updated must refresh prism rim wp spec');
+
+    win.__agPrism.destroy();
+    assert.equal(winEv.get('ag-prism-wp-vars-updated')?.size || 0, 0, 'destroy() must remove ag-prism-wp-vars-updated listener');
+    win.dispatchEvent({ type: 'ag-prism-wp-vars-updated' });
+    while (rafs.length) rafs.shift()?.(1048);
+    assert.equal(wpSpecRefreshCalls, beforeWp + 1, 'Destroyed runtime must ignore ag-prism-wp-vars-updated');
+  }
 });
 
 test('Wave Q Track 1: prism-rim-canvas 优先消费 --ag-wp-glow-0..3（缺失时回退 --ag-wp-prism-0..3）且保持零热路径 getComputedStyle', () => {

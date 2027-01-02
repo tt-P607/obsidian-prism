@@ -1,8 +1,21 @@
 // Antigravity 宿主 UI 弹性选择器契约注册表（L0 纯数据与只读求值叶子模块，0 副作用、0 外部依赖）
 'use strict';
 
-const CONTRACT_TIERS = Object.freeze({ CRITICAL: 'critical', MAJOR: 'major', OPTIONAL: 'optional' });
 const PROBE_STATUSES = Object.freeze({ OK: 'OK', FALLBACK_ONLY: 'FALLBACK_ONLY', BROKEN_CRITICAL: 'BROKEN_CRITICAL' });
+
+const HOST_COMPAT_RETIREMENT_POLICY = Object.freeze({
+  currentHostWindow: '2.43.x',
+  activeWindowDepth: 2,
+  legacyCutoffHostVersion: '2.36.x',
+});
+
+const mkLayer = (tuple, extra) =>
+  Object.freeze({
+    selector: tuple[0],
+    description: tuple[1],
+    ...(tuple[2] ? { retireAfterHostVersion: tuple[2] } : null),
+    ...(extra || null),
+  });
 
 const mkContract = (id, tier, scope, sinceHostVersion, affectedModules, primary, fallback, structural, deferOn) =>
   Object.freeze({
@@ -12,106 +25,179 @@ const mkContract = (id, tier, scope, sinceHostVersion, affectedModules, primary,
     sinceHostVersion,
     ...(deferOn && { deferOn }),
     affectedModules: Object.freeze(affectedModules),
-    primary: Object.freeze({ selector: primary[0], description: primary[1] }),
-    fallback: Object.freeze({ selector: fallback[0], description: fallback[1] }),
-    structural: Object.freeze({ selector: structural[0], description: structural[1], fragile: true }),
+    primary: mkLayer(primary),
+    fallback: mkLayer(fallback),
+    structural: mkLayer(structural, { fragile: true }),
   });
 
-// 13 条核心宿主 UI 契约：主锚点（稳定 data-testid/role）-> 语义降级（.agy-*）-> 结构兜底（标注 fragile: true）
+// 13 条核心宿主 UI 契约：主锚点（稳定 data-testid/role）-> 语义降级（.agy-*）-> 结构兜底（标注 fragile: true 与退役窗口）
 const HOST_SELECTOR_CONTRACTS = Object.freeze([
   mkContract(
     'sidebarSplit', 'critical', 'shell', '2.33.0',
     ['style.css', 'ui-runtime.js', 'host-workbench-enhancer.js'],
     ['[data-testid="sidebar-split"]', '主侧栏分屏容器稳定测试锚点'],
-    ['[data-testid="conversation-list-sidebar"], .agy-shell [data-testid="sidebar-sash"]', '会话列表侧栏或分屏拖拽条语义锚点'],
-    ['.agy-shell aside, .agy-shell nav', '侧栏结构标签兜底']
+    ['[data-testid="conversation-list-sidebar"], .agy-shell [data-testid="sidebar-sash"]', '会话列表侧栏或分屏拖拽条语义锚点', '2.46.0'],
+    ['.agy-shell aside, .agy-shell nav', '侧栏结构标签兜底', '2.45.0']
   ),
   mkContract(
     'hoverCardPortal', 'optional', 'overlay', '2.34.0',
     ['style.css', 'ui-runtime.js', 'vendor/wallpaper/optics-css-surfaces.js'],
     ['[data-hover-card-popup], [data-radix-popper-content-wrapper], [data-testid="hover-card-content"]', 'Base UI HoverCard 弹层或 Radix 浮层 Portal 内容节点'],
-    ['.agy-overlay[role="tooltip"], .agy-popover', '宿主语义浮层类'],
-    ['body > div[style*="translate"]', '顶层定位弹层结构兜底']
+    ['.agy-overlay[role="tooltip"], .agy-popover', '宿主语义浮层类', '2.45.0'],
+    ['body > div[style*="translate"]', '顶层定位弹层结构兜底', '2.45.0']
   ),
   mkContract(
     'modelSelectorTrigger', 'critical', 'conversation', '2.33.0',
     ['ui-runtime.js', 'vendor/periodic-picker/periodic-picker.js', 'vendor/effort-slider/slider-coexist.js'],
     ['[data-testid="model-selector-trigger"]', '模型切换触发按钮稳定锚点'],
-    ['button[aria-haspopup="listbox"][aria-label*="model" i], .agy-model-trigger', '模型触发按钮 ARIA/语义类兜底'],
-    ['.agy-composer-footer button[aria-expanded], [data-testid="composer-footer"] button[aria-expanded]', '输入区底栏展开按钮结构兜底']
+    ['button[aria-haspopup="listbox"][aria-label*="model" i], .agy-model-trigger', '模型触发按钮 ARIA/语义类兜底', '2.45.0'],
+    ['.agy-composer-footer button[aria-expanded], [data-testid="composer-footer"] button[aria-expanded]', '输入区底栏展开按钮结构兜底', '2.45.0']
   ),
   mkContract(
     'modelSelectorPanel', 'optional', 'overlay', '2.33.0',
     ['style.css', 'ui-runtime.js', 'vendor/periodic-picker/periodic-picker.js'],
     ['[data-testid="model-selector-panel"]', '模型选择浮层面板稳定锚点（2.38.0 迁移至 Base UI Portal 级联菜单）'],
-    ['[role="listbox"][aria-label*="model" i], .agy-fastpick', '模型列表角色或快速选择浮层语义类'],
-    ['[data-base-ui-portal] [role="menu"], [data-radix-popper-content-wrapper] [role="menu"]', 'Base UI / Radix 弹出菜单结构兜底']
+    ['[role="listbox"][aria-label*="model" i], .agy-fastpick', '模型列表角色或快速选择浮层语义类', '2.45.0'],
+    ['[data-base-ui-portal] [role="menu"], [data-radix-popper-content-wrapper] [role="menu"]', 'Base UI / Radix 弹出菜单结构兜底', '2.45.0']
   ),
   mkContract(
     'composerFooter', 'major', 'conversation', '2.33.0',
     ['style.css', 'ui-runtime.js', 'vendor/effort-slider/slider-coexist.js'],
     ['.agy-composer-footer', '输入编排器底部操作栏稳定锚点（2.37.0 起采用语义类 .agy-composer-footer）'],
-    ['[data-testid="input-box-bottom-toolbar"], [data-testid="agent-input-box"] footer, [data-testid="composer-footer"], [data-testid="agent-input-footer"]', '输入底栏工具条、footer 子节点及已降级的 2.35/2.36 testid 语义兜底'],
-    ['[data-testid="agent-input-box"] > div:last-child', '输入框末位子容器结构兜底']
+    ['[data-testid="input-box-bottom-toolbar"], [data-testid="agent-input-box"] footer, [data-testid="composer-footer"], [data-testid="agent-input-footer"]', '输入底栏工具条、footer 子节点及已降级的 2.35/2.36 testid 语义兜底', '2.45.0'],
+    ['[data-testid="agent-input-box"] > div:last-child', '输入框末位子容器结构兜底', '2.45.0']
   ),
   mkContract(
     'composerEditor', 'critical', 'conversation', '2.33.0',
     ['style.css', 'ui-runtime.js', 'smooth-caret.js', 'vendor/prompt-suggester/suggester-client.js'],
     ['[data-testid="agent-input-box"], [data-testid="composer-editor"]', '对话输入框核心容器锚点'],
-    ['.agy-composer [contenteditable="true"], .ProseMirror[contenteditable="true"]', '富文本可编辑区语义类'],
-    ['div[role="textbox"][contenteditable="true"]', '通用 textbox 可编辑节点兜底']
+    ['.agy-composer [contenteditable="true"], .ProseMirror[contenteditable="true"]', '富文本可编辑区语义类', '2.45.0'],
+    ['div[role="textbox"][contenteditable="true"]', '通用 textbox 可编辑节点兜底', '2.45.0']
   ),
   mkContract(
     'conversationView', 'critical', 'conversation', '2.33.0',
     ['style.css', 'ui-runtime.js', 'stream-choreography.js', 'conv-aura.js', 'context-menu-btw.js'],
     ['[data-testid="conversation-view"], [data-cascade-id]', '主对话流容器或 cascade 会话锚点'],
-    ['.agy-conversation, [data-testid="chat-panel"]', '对话流语义类'],
-    ['main [data-testid*="conversation"]', '主内容区模糊 conversation 属性兜底']
+    ['.agy-conversation, [data-testid="chat-panel"]', '对话流语义类', '2.45.0'],
+    ['main [data-testid*="conversation"]', '主内容区模糊 conversation 属性兜底', '2.45.0']
   ),
   mkContract(
     'autoscrollViewport', 'major', 'conversation', '2.34.0',
     ['style.css', 'ui-runtime.js', 'host-workbench-enhancer.js'],
     ['[data-testid="autoscroll-viewport"], [data-ag-autoscroll="true"]', '对话自动滚动视口稳定锚点'],
-    ['.agy-scroll-viewport, [data-testid="conversation-view"] [data-radix-scroll-area-viewport]', 'Radix 滚动视口或语义类'],
-    ['[data-testid="conversation-view"] .overflow-y-auto', 'Tailwind 纵滚类结构兜底']
+    ['.agy-scroll-viewport, [data-testid="conversation-view"] [data-radix-scroll-area-viewport]', 'Radix 滚动视口或语义类', '2.45.0'],
+    ['[data-testid="conversation-view"] .overflow-y-auto', 'Tailwind 纵滚类结构兜底', '2.45.0']
   ),
   mkContract(
     'overviewPanelHost', 'major', 'conversation', '2.34.0',
     ['style.css', 'ui-runtime.js', 'vendor/omni-viewer/omni-client.js'],
     ['[data-testid="overview-panel-host"], [data-testid="overview-panel"]', '右侧概览/辅助宿主面板锚点'],
-    ['[data-testid="aux-pane-split"], [data-testid="overview-panel-host-sibling"]', '辅助分屏或兄弟容器锚点'],
-    ['.agy-shell aside:last-of-type', '外壳尾部侧栏结构兜底'],
+    ['[data-testid="aux-pane-split"], [data-testid="overview-panel-host-sibling"]', '辅助分屏或兄弟容器锚点', '2.46.0'],
+    ['.agy-shell aside:last-of-type', '外壳尾部侧栏结构兜底', '2.45.0'],
     '.agy-home' // 2.43 keeps aux-pane-split mounted on home without an overview panel.
   ),
   mkContract(
     'chatBackdropChain', 'critical', 'shell', '2.33.0',
     ['style.css', 'ui-runtime.js', 'home-ripple-host.js', 'conv-aura.js'],
     ['.agy-shell, [data-testid="chat-backdrop-root"]', '宿主最外层背景链根壳体'],
-    ['body.theme-standalone, body.monaco-workbench', 'Standalone/Workbench 根主题宿主类'],
-    ['.agy-layout-vars', '布局变量承载节点兜底']
+    ['body.theme-standalone, body.monaco-workbench', 'Standalone/Workbench 根主题宿主类', '2.45.0'],
+    ['.agy-layout-vars', '布局变量承载节点兜底', '2.45.0']
   ),
   mkContract(
     'stepPlan', 'optional', 'overlay', '2.34.0',
     ['style.css', 'ui-runtime.js', 'vendor/thought-translator/thought-client.js'],
     ['[data-testid="step-plan-chip"], [data-testid="thinking-collapsible-trigger"], [data-testid="tool-group-collapsible"], [data-testid="worked-for-collapsible"]', '任务计划/思维步骤与折叠工具卡片稳定锚点（2.37.0+ 主干）'],
-    ['[data-testid="step-plan"], [data-testid="agent-plan-card"], [data-testid*="thought"], [data-testid*="plan-step"]', '已降级的 2.35/2.36 testid 与思考/步骤属性模糊语义兜底'],
-    ['[data-testid="conversation-view"] details', '折叠详情结构标签兜底']
+    ['[data-testid="step-plan"], [data-testid="agent-plan-card"], [data-testid*="thought"], [data-testid*="plan-step"]', '已降级的 2.35/2.36 testid 与思考/步骤属性模糊语义兜底', '2.45.0'],
+    ['[data-testid="conversation-view"] details', '折叠详情结构标签兜底', '2.45.0']
   ),
   mkContract(
     'sideQuestionButton', 'optional', 'overlay', '2.35.0',
     ['context-menu-btw.js', 'ui-runtime.js'],
     ['[data-testid="side-question-toolbar-button"]', '侧边追问 (/btw) 原生触发按钮锚点（2.38.0 空闲态按需隐藏，仅运行态/侧边追问态挂出）'],
-    ['[data-testid="side-question-button"], [data-testid="btw-button"], button[aria-label*="side question" i]:not([data-testid="model-selector-trigger"]), button[aria-label*="/btw" i]:not([data-testid="model-selector-trigger"])', '已降级的 2.35/2.36 testid 与侧边追问 ARIA 标签语义兜底（排除 2.41+ 模型选择器 aria-label 中提及 /btw 的误匹配）'],
-    ['.agy-composer-footer button[title*="btw" i], [data-testid="composer-footer"] button[title*="btw" i]', '底栏 title 模糊结构兜底']
+    ['[data-testid="side-question-button"], [data-testid="btw-button"], button[aria-label*="side question" i]:not([data-testid="model-selector-trigger"]), button[aria-label*="/btw" i]:not([data-testid="model-selector-trigger"])', '已降级的 2.35/2.36 testid 与侧边追问 ARIA 标签语义兜底（排除 2.41+ 模型选择器 aria-label 中提及 /btw 的误匹配）', '2.45.0'],
+    ['.agy-composer-footer button[title*="btw" i], [data-testid="composer-footer"] button[title*="btw" i]', '底栏 title 模糊结构兜底', '2.45.0']
   ),
   mkContract(
     'mainContentBody', 'critical', 'shell', '2.33.0',
     ['style.css', 'ui-runtime.js', 'home-studio-panel.js', 'host-workbench-enhancer.js'],
     ['[data-testid="main-content-body"], [data-testid="pane-titlebar-toolbar"]', '主工作区内容主体与标题栏锚点'],
-    ['.agy-shell main, .agy-home, .agy-shell .surface-glass', '主内容语义标签或首页/毛玻璃容器'],
-    ['.agy-shell > div', '外壳直系子容器结构兜底']
+    ['.agy-shell main, .agy-home, .agy-shell .surface-glass', '主内容语义标签或首页/毛玻璃容器', '2.46.0'],
+    ['.agy-shell > div', '外壳直系子容器结构兜底', '2.45.0']
   ),
 ]);
+
+// 超出 N-2 窗口的历史兼容兜底与原生接替补丁退役台账（仅标注元数据，不盲删仍在用的兼容选择）
+const HOST_LEGACY_COMPAT_LEDGER = Object.freeze([
+  Object.freeze({
+    id: 'markdown-single-tilde-guard',
+    kind: 'runtime-shim',
+    sinceHostVersion: '2.35.0',
+    nativeSinceHostVersion: '2.43.0',
+    retireAfterHostVersion: '2.45.0',
+    status: 'auto-yield-on-2.43+',
+    affectedModules: Object.freeze(['src/runtime/markdown-single-tilde-guard.js', 'src/compiler/ch1-templates.cjs']),
+    note: '2.43.0+ 原生启用 singleTilde:false，默认静默退场，保留 force 强制开关兼容老宿主，计划于 >=2.45.0 评估正式移除。',
+  }),
+  Object.freeze({
+    id: 'legacy-monaco-workbench-and-shell-div',
+    kind: 'selector-fallback',
+    sinceHostVersion: '2.33.0',
+    retireAfterHostVersion: '2.45.0',
+    status: 'scheduled-for-retirement',
+    affectedModules: Object.freeze(['src/compat/host-selectors.cjs', 'style.css']),
+    note: 'v2.33 时代 body.monaco-workbench 与 .agy-shell > div 过宽兜底，保留兼容旧版并计划在 >=2.45.0 窗口清理。',
+  }),
+  Object.freeze({
+    id: 'legacy-v235-v236-testids',
+    kind: 'selector-fallback',
+    sinceHostVersion: '2.35.0',
+    retireAfterHostVersion: '2.45.0',
+    status: 'degraded-to-fallback',
+    affectedModules: Object.freeze(['src/compat/host-selectors.cjs']),
+    note: 'v2.35/v2.36 旧 testid（composer-footer / agent-input-footer / step-plan / agent-plan-card / side-question-button / btw-button）已降级至 fallback 层。',
+  }),
+  Object.freeze({
+    id: 'legacy-window-controls-reserve',
+    kind: 'interaction-selector',
+    sinceHostVersion: '2.36.0',
+    retireAfterHostVersion: '2.45.0',
+    status: 'scheduled-for-retirement',
+    affectedModules: Object.freeze(['src/compat/host-selectors.cjs', 'style.css']),
+    note: '2.38.0 起自绘窗口控制锚点已稳定为 [data-testid="custom-window-controls"]，legacy-window-controls-reserve 保留至 >=2.45.0 复核退役。',
+  }),
+  Object.freeze({
+    id: 'overview-panel-row-review-detail-probe',
+    kind: 'advisory-probe',
+    sinceHostVersion: '2.37.0',
+    retireAfterHostVersion: '2.45.0',
+    status: 'probe-only',
+    affectedModules: Object.freeze(['scripts/probe-host-compat.mjs']),
+    note: '2.43.1 已从主样式与 Ch22 退役，仅保留在只读探针 advisory 清单中观测老宿主。',
+  }),
+]);
+
+function getSelectorRetirementEntries(contracts = HOST_SELECTOR_CONTRACTS) {
+  const list = Array.isArray(contracts) ? contracts : HOST_SELECTOR_CONTRACTS;
+  const entries = [];
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    for (const layer of ['fallback', 'structural']) {
+      const spec = c?.[layer];
+      if (!spec?.retireAfterHostVersion) continue;
+      entries.push(
+        Object.freeze({
+          contractId: c.id,
+          layer,
+          sinceHostVersion: c.sinceHostVersion,
+          retireAfterHostVersion: spec.retireAfterHostVersion,
+          fragile: Boolean(spec.fragile),
+          selector: spec.selector,
+        })
+      );
+    }
+  }
+  return Object.freeze(entries);
+}
 
 function safeQueryAll(doc, selector) {
   if (!doc || typeof doc.querySelectorAll !== 'function' || !selector) return [];
@@ -173,10 +259,17 @@ function evaluateSelectorsInDoc(doc, opts = {}) {
     }
 
     const geom = inspectMatchGeometry(matchedNodes);
+    const matchedRetireAfterHostVersion =
+      matchedLayer === 'fallback'
+        ? c.fallback?.retireAfterHostVersion || null
+        : matchedLayer === 'structural'
+          ? c.structural?.retireAfterHostVersion || null
+          : null;
     results.push({
       id: c.id, tier: c.tier, scope: c.scope || 'shell', status, matchedLayer, fragile,
       count: matchedNodes.length, visibleCount: geom.visibleCount, sampleRect: geom.sampleRect,
       sinceHostVersion: c.sinceHostVersion,
+      matchedRetireAfterHostVersion,
       affectedModules: Array.isArray(c.affectedModules) ? [...c.affectedModules] : [],
       matchedSelector,
     });
@@ -200,7 +293,9 @@ function buildLiveProbeExpression(contracts = HOST_SELECTOR_CONTRACTS, opts = {}
     contracts.map((c) => ({
       id: c.id, tier: c.tier, scope: c.scope || 'shell', sinceHostVersion: c.sinceHostVersion,
       affectedModules: c.affectedModules, primary: c.primary.selector, fallback: c.fallback.selector,
+      fallbackRetireAfter: c.fallback.retireAfterHostVersion || null,
       deferOn: c.deferOn, structural: c.structural.selector, structuralFragile: c.structural.fragile !== false,
+      structuralRetireAfter: c.structural.retireAfterHostVersion || null,
     }))
   );
   const shellOnlyFlag = opts.snapshotShellOnly === true ? 'true' : 'false';
@@ -224,14 +319,14 @@ function buildLiveProbeExpression(contracts = HOST_SELECTOR_CONTRACTS, opts = {}
   const results = contracts.map((c) => {
     const p = qsa(c.primary), defer = !p.length && c.deferOn && qsa(c.deferOn).length;
     const f = p.length || defer ? [] : qsa(c.fallback), s = p.length || defer || f.length ? [] : qsa(c.structural);
-    let matchedLayer = 'none', nodes = [], status = 'MISSING', fragile = false, matchedSelector = '';
+    let matchedLayer = 'none', nodes = [], status = 'MISSING', fragile = false, matchedSelector = '', matchedRetireAfterHostVersion = null;
     if (p.length) { matchedLayer = 'primary'; nodes = p; status = 'OK'; matchedSelector = c.primary; primary += 1; }
-    else if (f.length) { matchedLayer = 'fallback'; nodes = f; status = 'FALLBACK_ONLY'; matchedSelector = c.fallback; fallback += 1; if (c.tier === 'critical' || c.tier === 'major') degradedCore += 1; }
-    else if (s.length) { matchedLayer = 'structural'; nodes = s; status = 'FALLBACK_ONLY'; fragile = c.structuralFragile; matchedSelector = c.structural; structural += 1; if (c.tier === 'critical' || c.tier === 'major') degradedCore += 1; }
+    else if (f.length) { matchedLayer = 'fallback'; nodes = f; status = 'FALLBACK_ONLY'; matchedSelector = c.fallback; matchedRetireAfterHostVersion = c.fallbackRetireAfter; fallback += 1; if (c.tier === 'critical' || c.tier === 'major') degradedCore += 1; }
+    else if (s.length) { matchedLayer = 'structural'; nodes = s; status = 'FALLBACK_ONLY'; fragile = c.structuralFragile; matchedSelector = c.structural; matchedRetireAfterHostVersion = c.structuralRetireAfter; structural += 1; if (c.tier === 'critical' || c.tier === 'major') degradedCore += 1; }
     else if (defer || (shellOnly && c.scope !== 'shell')) { status = 'DEFERRED_DYNAMIC'; deferred += 1; }
     else { status = c.tier === 'critical' ? 'BROKEN_CRITICAL' : 'MISSING'; missing += 1; if (c.tier === 'critical') brokenCritical += 1; }
     const g = geom(nodes);
-    return { id: c.id, tier: c.tier, scope: c.scope, status, matchedLayer, fragile, count: nodes.length, visibleCount: g.visibleCount, sampleRect: g.sampleRect, sinceHostVersion: c.sinceHostVersion, affectedModules: c.affectedModules, matchedSelector };
+    return { id: c.id, tier: c.tier, scope: c.scope, status, matchedLayer, fragile, count: nodes.length, visibleCount: g.visibleCount, sampleRect: g.sampleRect, sinceHostVersion: c.sinceHostVersion, matchedRetireAfterHostVersion, affectedModules: c.affectedModules, matchedSelector };
   });
   const overallStatus = brokenCritical > 0 ? 'BROKEN_CRITICAL' : (degradedCore > 0 ? 'FALLBACK_ONLY' : 'OK');
   return {
@@ -342,10 +437,12 @@ const HOST_INTERACTION_SELECTORS = Object.freeze({
 });
 
 module.exports = {
-  CONTRACT_TIERS,
   PROBE_STATUSES,
+  HOST_COMPAT_RETIREMENT_POLICY,
   HOST_SELECTOR_CONTRACTS,
+  HOST_LEGACY_COMPAT_LEDGER,
   HOST_INTERACTION_SELECTORS,
+  getSelectorRetirementEntries,
   evaluateSelectorsInDoc,
   buildLiveProbeExpression,
 };

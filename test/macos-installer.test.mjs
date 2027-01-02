@@ -420,10 +420,13 @@ test('macOS Swift installer & LaunchAgent contracts enforce KeepAlive <true/>, n
   const reconcileMatch = cdpSwift.match(/static func reconcileConfigAliases\([\s\S]*?\n    \}/);
   assert.ok(reconcileMatch, 'macOS CdpClient must define reconcileConfigAliases');
   const reconcileBlock = reconcileMatch[0];
+  const genSwift = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'GeneratedSsot.g.swift'), 'utf8');
+  assert.ok(reconcileBlock.includes('GeneratedSsot.boolToOnOffKeys'), 'Swift reconcileConfigAliases must consume GeneratedSsot.boolToOnOffKeys');
   for (const key of ['telemetryModule', 'effortSliderModule', 'omniModule', 'sidebarStudio', 'autoUpdate']) {
-    assert.ok(reconcileBlock.includes(`"${key}"`), `Swift reconcileConfigAliases must normalize boolean ${key} -> on/off`);
+    assert.ok(genSwift.includes(`"${key}"`), `GeneratedSsot.g.swift boolToOnOffKeys must include ${key}`);
   }
-  assert.ok(reconcileBlock.includes('out["palette"]?.stringValue == "claude"') && reconcileBlock.includes('.string("warm")'));
+  assert.ok(reconcileBlock.includes('GeneratedSsot.legacyValueMaps'), 'Swift reconcileConfigAliases must consume GeneratedSsot.legacyValueMaps');
+  assert.ok(genSwift.includes('("palette", "claude", "warm")'), 'GeneratedSsot.g.swift legacyValueMaps must map palette claude -> warm');
   assert.ok(reconcileBlock.includes('out["mascot"]?.stringValue == "dual"') && reconcileBlock.includes('.string("crab")'));
 
   const refreshFnMatch = cdpSwift.match(/static func buildConfigRefreshExpression\([\s\S]*?\n    \}/);
@@ -1252,6 +1255,9 @@ test('macOS Cold-start event-driven Launch Guard (default-on with opt-out): Laun
   assert.ok(launchGuardSwift.includes('case skipUnconfirmedCooldown'), 'Policy exposes unconfirmed cooldown decision');
   assert.ok(launchGuardSwift.includes('case skipBurstLimit'), 'Policy exposes sliding burst-window circuit breaker');
   assert.ok(launchGuardSwift.includes('defaultMaxColdStartUptimeMs: Int64 = 5000'), 'Policy enforces <=5s cold-start window gate');
+  assert.ok(launchGuardSwift.includes('defaultStartupSweepMaxUptimeMs: Int64 = 45000'), 'Policy defines bounded startup sweep window for login/Session Restore races');
+  assert.ok(launchGuardSwift.includes('NSWorkspace.shared.runningApplications'), 'LaunchGuard sweeps already-running cold-booted Antigravity instances on startup');
+  assert.ok(launchGuardSwift.includes('CdpHelper.stateFileMatchesHost('), 'LaunchGuard startup sweep skips hosts already tracked in .relaunch-prompt-state.json');
   assert.ok(launchGuardSwift.includes('static func hasRemoteDebuggingPortFlag('), 'LaunchGuard.swift defines word-boundary CDP flag matcher');
   assert.ok(launchGuardSwift.includes('static func isHostPluginExplicitlyDisabled('), 'LaunchGuard.swift checks host config.json plugin enabled flag');
   assert.ok(launchGuardSwift.includes('static func requestNativeGracefulQuit(pid: Int32) -> Bool'), 'LaunchGuard.swift supports native NSRunningApplication.terminate()');
@@ -1265,6 +1271,12 @@ test('macOS Cold-start event-driven Launch Guard (default-on with opt-out): Laun
   assert.equal(launchGuardSwift.includes('forceTerminate'), false, 'LaunchGuard must never call forceTerminate()');
   assert.equal(launchGuardSwift.includes('SIGKILL'), false, 'LaunchGuard must never use SIGKILL');
   assert.equal(launchGuardSwift.includes('app.asar'), false, 'LaunchGuard must never touch app.asar');
+
+  assert.match(launchGuardSwift, /guard let started = app\.launchDate/);
+  assert.match(launchGuardSwift, /reserveSilentAttempt\(in: baseDir, at: now\)/);
+  assert.match(cdpSwift, /if abortIfStillAlive && !quitSent \{ return false \}/);
+  assert.match(cdpSwift, /if !aliveFamilyPids\.isEmpty && !abortIfStillAlive/);
+  assert.match(cdpSwift, /if abortIfStillAlive && !isCurrentBareInstance\(host\)/);
 
   // 3) CdpClient.swift fail-closed abortIfStillAlive & native-quit first before AppleScript fallback
   assert.ok(cdpSwift.includes('abortIfStillAlive: Bool = false'), 'relaunchAntigravityWithCdp supports fail-closed abortIfStillAlive for silent relaunch');
@@ -1330,9 +1342,9 @@ test('macOS Watcher process queries route all stdout captures through CdpHelper.
   assert.equal((launchGuardSwift.match(/\bPipe\(\)/g) || []).length, 0, 'LaunchGuard.swift must have 0 raw Pipe() allocations');
   assert.equal((watcherSwift.match(/\bPipe\(\)/g) || []).length, 0, 'Watcher/main.swift must have 0 raw Pipe() allocations');
 
-  // 3) All 8 subprocess output queries route through CdpHelper.readProcessOutput
+  // 3) All 7 subprocess output queries route through CdpHelper.readProcessOutput
   assert.equal((cdpSwift.match(/CdpHelper\.readProcessOutput\(/g) || []).length, 5, 'CdpClient.swift must route all 5 queries through CdpHelper.readProcessOutput');
-  assert.equal((launchGuardSwift.match(/CdpHelper\.readProcessOutput\(/g) || []).length, 2, 'LaunchGuard.swift must route both ps queries through CdpHelper.readProcessOutput');
+  assert.equal((launchGuardSwift.match(/CdpHelper\.readProcessOutput\(/g) || []).length, 1, 'LaunchGuard.swift must route the remaining ps query through CdpHelper.readProcessOutput');
   assert.equal((watcherSwift.match(/CdpHelper\.readProcessOutput\(/g) || []).length, 1, 'Watcher/main.swift must route ps query through CdpHelper.readProcessOutput');
 });
 

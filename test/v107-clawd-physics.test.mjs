@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readMascotRigSource } from './helpers/read-bundle-sources.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -702,7 +703,7 @@ test('mini-crab fast dash uses smooth .1s linear transition (0 steps()) and chas
   assert.equal(/steps\(/i.test(v2MiniMatch[0]), false, 'v2-components.css .ag-v2-mini-crab-canvas must not use steps()');
 
   // 2) Runtime chase: sprinting mini-crab crossing past stationary pets & other mini-crabs suffers 0 enforceGroundSeparation pullback
-  const rigSrc = fs.readFileSync(path.join(ROOT, 'dual-mascot-rig.js'), 'utf8');
+  const rigSrc = readMascotRigSource(ROOT);
   const scheduledTimers = [];
   let timerSeq = 1;
   let vmNow = 20000;

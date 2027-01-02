@@ -184,11 +184,6 @@ export function modelContextReference(model){
  return fam?{...fam,capacitySource:'model-reference'}:null;
 }
 export function modelContextCapacity(model){return modelContextReference(model)?.tokens??null;}
-export function modelCompressionLimit(_model){
- // The inspected host schema has no compaction-threshold field. Neither the
- // provider's capacity nor the host's maxContextTokens proves a trigger value.
- return null;
-}
 const CONTEXT_SOURCES=new Set([
  'Antigravity context window metadata',
  'Antigravity context window usage',

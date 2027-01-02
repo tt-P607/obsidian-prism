@@ -618,6 +618,8 @@ function composeDefaultWindowsShortcutDirs(env, regDesktopDirs = []) {
     e.OneDriveConsumer ? path.join(e.OneDriveConsumer, 'Desktop') : '',
     path.join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
     path.join(appData, 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'TaskBar'),
+    path.join(appData, 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'StartMenu'),
+    path.join(appData, 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'ImplicitAppShortcuts'),
     path.join(publicDir, 'Desktop'),
     path.join(programData, 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
   ].filter(Boolean);

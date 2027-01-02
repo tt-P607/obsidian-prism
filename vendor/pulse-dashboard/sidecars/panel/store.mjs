@@ -9,7 +9,7 @@ import { quotaAccountHash, quotaContextKey } from '../../../../src/daemon/quota-
 import { AntigravityClient } from './client.mjs';
 import { quotaMetrics, trajectoryMetrics } from './metrics.mjs';
 import { QuotaPaceTracker } from './quota-pace-tracker.mjs';
-import { extractModelEnums, extractModelLabelMap } from './renderer-rpc-normalizers.mjs';
+import { cacheableTrajectory, extractModelEnums, extractModelLabelMap } from './renderer-rpc-normalizers.mjs';
 import { SessionHistory, usableMetrics, reconcileMetrics, safeMetrics } from './history.mjs';
 import { TranscriptReader } from './transcript.mjs';
 import { DelegatedUsage } from './delegated-usage.mjs';
@@ -19,6 +19,8 @@ import { platformPaths } from '../../compat/platform.mjs';
 import {
   parseResetMs,
   isUsableWin,
+  carryWeekly,
+  liveWeekly,
   mergeQuotaPair,
   normalizeQuotaList,
   collectQuotaAnchors,
@@ -110,9 +112,12 @@ export class MetricsStore {
   _identityEmail = null;
   quota = null;
   quotaAt = 0;
+  quotaSummaryAt = 0;
   quotaDegraded = false;
   quotaDegradedCount = 0;
   quotaDegradedRetryAfter = 0;
+  quotaWeeklyMissingCount = 0;
+  quotaWeeklyRetryAfter = 0;
   quotaStaleReason = null;
   lastResetRefreshAttemptAt = 0;
   quotaFailureCount = 0;
@@ -143,6 +148,7 @@ export class MetricsStore {
     this.client.resetTrajectories?.();
     this.quota = null;
     this.quotaAt = 0;
+    this.quotaSummaryAt = 0;
     this.lastResetRefreshAttemptAt = 0;
     this.paceTracker.reset();
     this._resetQuotaState(clearUser);
@@ -165,6 +171,8 @@ export class MetricsStore {
     this.quotaDegraded = false;
     this.quotaDegradedCount = 0;
     this.quotaDegradedRetryAfter = 0;
+    this.quotaWeeklyMissingCount = 0;
+    this.quotaWeeklyRetryAfter = 0;
     this.quotaStaleReason = null;
     this.quotaFailureCount = 0;
     this.quotaRetryAfter = 0;
@@ -229,7 +237,7 @@ export class MetricsStore {
         const w = g?.windows?.[k];
         if (!w || w.available === false || w.disabled === true) return false;
         const ms = parseResetMs(w);
-        return Number.isFinite(ms) && ms <= now && this.quotaAt < ms;
+        return Number.isFinite(ms) && ms <= now && (this.quotaAt < ms || w.expired === true);
       }));
     const applyLiveExpiry = (groups) => {
       if (!Array.isArray(groups)) return groups;
@@ -258,6 +266,7 @@ export class MetricsStore {
       this.userStatusAt = 0;
       this.quotaRetryAfter = 0;
       this.quotaDegradedRetryAfter = 0;
+      this.quotaWeeklyRetryAfter = 0;
     } else {
       if (now < this.quotaRetryAfter) {
         if (this.quota) this.quota = applyLiveExpiry(this.quota);
@@ -267,8 +276,9 @@ export class MetricsStore {
         if (this.quota) this.quota = applyLiveExpiry(this.quota);
         return;
       }
+      const weeklyDue = this.quotaWeeklyRetryAfter > 0 && now >= this.quotaWeeklyRetryAfter;
       const freshAt = this.userStatusAt || this.quotaAt || 0;
-      if (!resetDue && !this.quotaDegraded && this.quota && now - freshAt < USER_STATUS_TTL_MS) {
+      if (!resetDue && !weeklyDue && !this.quotaDegraded && this.quota && now - freshAt < USER_STATUS_TTL_MS) {
         this.quota = applyLiveExpiry(this.quota);
         return;
       }
@@ -335,13 +345,28 @@ export class MetricsStore {
         });
         for (const lg of liveById.values()) fbQuota.push(lg);
       }
+      if (identity && !this.isUsingLocalGeminiApiKey) fbQuota = carryWeekly(this.quota, fbQuota, nowTs);
       if (fbQuota.length >= 1) {
+        const hasAnyWeekly = fbQuota.some(g => liveWeekly(g, nowTs));
         this.quota = this.paceTracker.annotate(identity, fbQuota, nowTs);
         this.quotaAt = nowTs;
+        if (hasValidSummary && summaryAt > 0) this.quotaSummaryAt = Math.max(this.quotaSummaryAt, summaryAt);
         this.quotaDegraded = false;
         this.quotaDegradedCount = 0;
         this.quotaDegradedRetryAfter = 0;
         this.quotaStaleReason = null;
+        if (!hasAnyWeekly && !this.isUsingLocalGeminiApiKey) {
+          const weeklyBackoffs = [10000, 20000, 40000];
+          if (this.quotaWeeklyMissingCount < weeklyBackoffs.length) {
+            this.quotaWeeklyRetryAfter = nowTs + weeklyBackoffs[this.quotaWeeklyMissingCount];
+            this.quotaWeeklyMissingCount += 1;
+          } else {
+            this.quotaWeeklyRetryAfter = 0;
+          }
+        } else {
+          this.quotaWeeklyMissingCount = 0;
+          this.quotaWeeklyRetryAfter = 0;
+        }
         return;
       }
       if (this.isUsingLocalGeminiApiKey) {
@@ -492,6 +517,33 @@ export class MetricsStore {
     return started;
   }
 
+  applyPiggybackQuota(rx) {
+    if (!rx || typeof rx !== 'object' || this.isUsingLocalGeminiApiKey || (!this.quota?.length && !this.userStatusAt)) return false;
+    if (!this.identity || rx.accountHash !== this.identity || !rx.epoch || rx.epoch !== this.userStatus?.quotaEpoch) return false;
+    const rxAt = Number(rx.at || 0);
+    if (!Number.isFinite(rxAt) || rxAt <= 0 || rxAt <= (this.quotaSummaryAt || 0)) return false;
+    const summaryGroups = rx.summary?.groups;
+    if (!Array.isArray(summaryGroups) || !summaryGroups.length) return false;
+    const nowTs = Date.now();
+    const nextQuota = carryWeekly(this.quota, normalizeQuotaList(quotaMetrics(rx.summary, nowTs)), nowTs);
+    if (!nextQuota.some((g) => ['5h', 'weekly'].some((k) => isUsableWin(g?.windows?.[k])))) return false;
+    this.quota = this.paceTracker.annotate(this.identity, nextQuota, nowTs);
+    this.quotaSummaryAt = rxAt;
+    this.quotaAt = nowTs;
+    this.quotaDegraded = false;
+    this.quotaDegradedCount = 0;
+    this.quotaDegradedRetryAfter = 0;
+    this.quotaStaleReason = null;
+    if (nextQuota.some(g => liveWeekly(g, nowTs))) {
+      this.quotaWeeklyMissingCount = 0;
+      this.quotaWeeklyRetryAfter = 0;
+    } else if (!this.quotaWeeklyRetryAfter && !this.quotaWeeklyMissingCount) {
+      this.quotaWeeklyRetryAfter = nowTs + 10000;
+      this.quotaWeeklyMissingCount = 1;
+    }
+    return true;
+  }
+
   async session(id, force = false, opts = null) {
     if (!GUID.test(id)) throw new Error('会话标识无效');
     if (!this.owned()) throw new Error('后台已重新连接，请等待刷新');
@@ -548,9 +600,11 @@ export class MetricsStore {
         ...(useIncremental ? { lastStepCount: entry.lastStepCount, lastStepSig: entry.lastStepSig } : {}),
       });
       if (!current()) throw new Error('后台已重新连接，请等待刷新');
+      if (raw?._rxQuota) this.applyPiggybackQuota(raw._rxQuota);
       if (raw && raw.unchanged === true && !entry.data) {
         raw = await this.client.trajectory(id, { force: true, freshContext: true, isCurrent: current });
         if (!current()) throw new Error('后台已重新连接，请等待刷新');
+        if (raw?._rxQuota) this.applyPiggybackQuota(raw._rxQuota);
       }
       if (raw && raw.unchanged === true && entry.data) {
         entry.collection = null;
@@ -560,6 +614,7 @@ export class MetricsStore {
         if (typeof raw.lastStepSig === 'string' && raw.lastStepSig) entry.lastStepSig = raw.lastStepSig;
         return entry.data;
       }
+      if (raw?._rxQuota) raw = cacheableTrajectory(raw);
       if (this.onTrajectory) {
         try {
           const result = await this.onTrajectory(scope, id, raw, { isCurrent: current, guardKey: entry });

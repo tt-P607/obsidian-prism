@@ -67,86 +67,206 @@ function resolveLocalSpecifier(fromRel, spec) {
   return null;
 }
 
-// Legacy monolith ratchet (Constitution Law 2):
-// Any file NOT in this table MUST stay <= 800 lines AND <= 40,960 bytes (40 KB).
-// Legacy files listed here may shrink or stay flat, NEVER grow above baseline.
-// (+16 B byte-tolerance solely accommodates future SemVer string length variance like beta.10; line counts are strictly 0-growth.)
+// Legacy monolith ratchet (Constitution Law 2 — ADR-015 readability-first governance):
+// Structural cohesion is governed by line count (<= 800 lines for new/normal modules; legacy monoliths
+// may shrink or stay flat in lines, NEVER grow). Raw-source byte ceilings are strictly generous
+// anti-blob/anti-binary guards (128 KiB for normal modules; max(curLines * 160, 131072) on legacy
+// non-CSS monoliths; explicit asset cap for static CSS/dictionaries/generated files) so readable
+// formatting, descriptive identifiers, and JSDoc are NEVER penalized.
+// Compiled/injected CDP payload byte limits remain strictly enforced by Law 4 (bundle-budget.test.mjs).
 const NEW_FILE_MAX_LINES = 800;
-const NEW_FILE_MAX_BYTES = 40960;
+const NEW_FILE_MAX_BYTES = 131072; // 128 KiB anti-blob ceiling (~160 B/line, never forces hand-golfing)
+const LEGACY_READABILITY_BYTES_PER_LINE = 160;
 const VERSION_LEN_SLACK_BYTES = 16;
+const ANTI_OBFUSCATION_LINE_LEN = 500;
+const ANTI_OBFUSCATION_MIN_SEMICOLONS = 4;
 
+// Static dictionaries, stylesheets, embedded asset packs, and codegen outputs are classified separately
+// from handwritten business logic so anti-hand-obfuscation checks never misflag pure static data.
+const STATIC_ASSET_OR_GENERATED_RE =
+  /(?:\.css$|\.g\.(?:cs|swift)$|^i18n-locales\.js$|^vendor\/host-i18n\/|^vendor\/prism-dock\/dock-i18n-|^vendor\/prism-dock\/dock-theme-covers\.js$|^vendor\/sidebar-studio\/modules\/01-assets-and-css\.js$|^vendor\/periodic-picker\/(?:model-catalog|bento-ui)\.js$|^vendor\/periodic-picker\/pbr-grain-assets|^src\/daemon\/dock-human-errors\.mjs$|^sidecars\/daemon\/storage-guard-i18n\.mjs$|^vendor\/thought-translator\/thought-settings-i18n-|^src\/utils\/service-messages-|^src\/runtime\/(?:i18n-ext-|mascot-bond-i18n)|-styles?\.js$|^vendor\/wallpaper\/optics-css|^vendor\/pulse-dashboard\/capsule-skin\.js$|^src\/runtime\/mascot-codex-theme\.js$)/;
+
+const EMBEDDED_CONST_DECL_RE =
+  /^(?:export\s+)?(?:const|let|var)\s+[A-Z0-9_]*(?:CSS|STYLE|SVG|HTML|TPL|TEMPLATE|I18N|DICT|STRINGS)\s*=\s*['"`]/;
+
+function stripJsStringBodies(line) {
+  let out = '';
+  for (let i = 0; i < line.length; ) {
+    const ch = line[i];
+    if (ch !== "'" && ch !== '"' && ch !== '`') {
+      out += ch;
+      i += 1;
+      continue;
+    }
+    const q = ch;
+    out += q;
+    i += 1;
+    while (i < line.length) {
+      if (line[i] === '\\') {
+        i += 2;
+        continue;
+      }
+      if (q === '`' && line[i] === '$' && line[i + 1] === '{') {
+        out += '${';
+        i += 2;
+        for (let depth = 1; i < line.length && depth > 0; i += 1) {
+          if (line[i] === '{') depth += 1;
+          else if (line[i] === '}') depth -= 1;
+          out += line[i];
+        }
+        continue;
+      }
+      if (line[i] === q) {
+        i += 1;
+        break;
+      }
+      i += 1;
+    }
+    out += q;
+  }
+  return out;
+}
+
+function isEmbeddedStringOrCssLine(line) {
+  const t = line.trim();
+  const isNamedConst = EMBEDDED_CONST_DECL_RE.test(t);
+  const startsWithQuote = /^['"`]/.test(t);
+  if (!isNamedConst && !startsWithQuote) return false;
+  const skeleton = stripJsStringBodies(t).trim();
+  if (startsWithQuote && !isNamedConst) {
+    return /[{:};]/.test(t) && /^(?:''|""|``)(?:\s*\+\s*(?:''|""|``))*\s*[,+;]?$/.test(skeleton);
+  }
+  const withoutTrailingSemi = skeleton.replace(/;\s*$/, '');
+  return (
+    withoutTrailingSemi.length <= 240 &&
+    !withoutTrailingSemi.includes(';') &&
+    !/\b(?:function|class|eval|Function)\b/.test(withoutTrailingSemi)
+  );
+}
+
+// Pre-ADR-015 legacy business files containing dense single lines (>500 chars & >=4 semicolons).
+// Strictly non-growing ratchet: existing entries may only shrink or stay flat; ALL new or
+// un-grandfathered non-asset business files must have 0 such hand-compressed lines (rely on esbuild).
+const LEGACY_DENSE_LINE_RATCHET = Object.freeze({
+  'context-menu-btw.js': 2,
+  'sidecars/daemon/storage-guard-ui.mjs': 1,
+  'src/cdp/cli-fast-refresh.cjs': 1,
+  'src/channels/builder-holiday-snow.cjs': 1,
+  'src/channels/builder-visual-accents.cjs': 3,
+  'src/channels/builders-addons.cjs': 9,
+  'src/channels/builders-ch25.cjs': 1,
+  'src/channels/builders-ch26.cjs': 4,
+  'src/channels/builders-ch30.cjs': 2,
+  'src/channels/builders-mascot-bond.cjs': 2,
+  'src/channels/builders-prism-dock.cjs': 1,
+  'src/channels/builders-runtime.cjs': 3,
+  'src/channels/builders-studio.cjs': 1,
+  'src/channels/builders-telemetry.cjs': 1,
+  'src/channels/external-telemetry-restore.cjs': 2,
+  'src/channels/prism-dock-gallery-bundle.cjs': 1,
+  'src/channels/teardown.cjs': 1,
+  'src/compat/host-settings-bridge.cjs': 2,
+  'src/compiler/css-pack.cjs': 1,
+  'src/compiler/pack-deflate-b91.cjs': 1,
+  'src/daemon/prism-dock-rpc.mjs': 2,
+  'src/daemon/wallpaper-studio-server.mjs': 2,
+  'src/runtime/home-studio-expand.js': 1,
+  'src/runtime/home-studio-models-chart.js': 1,
+  'src/runtime/orch-crystal-panel.js': 1,
+  'src/runtime/ripple-worker.js': 5,
+  'src/runtime/strict-input-focus.js': 3,
+  'vendor/clawd-mascot/rig/02-sprite-atlas.js': 1,
+  'vendor/clawd-mascot/rig/07-stage-crabs-and-render.js': 1,
+  'vendor/conv-reorder/conv-reorder-client.js': 1,
+  'vendor/custom-assets/custom-assets-client.js': 1,
+  'vendor/omni-viewer/omni-artifact-polish.js': 4,
+  'vendor/omni-viewer/omni-client.js': 2,
+  'vendor/omni-viewer/omni-server.mjs': 1,
+  'vendor/omni-viewer/workbench-page.mjs': 1,
+  'vendor/periodic-picker/host-bridge.js': 2,
+  'vendor/periodic-picker/periodic-2d-view.js': 2,
+  'vendor/prism-dock/dock-bridges.js': 7,
+  'vendor/prism-dock/dock-host-trigger.js': 10,
+  'vendor/prism-dock/dock-shell.js': 12,
+  'vendor/prism-dock/dock-tab-ai-profiles.js': 3,
+  'vendor/prism-dock/dock-tab-ai.js': 6,
+  'vendor/prism-dock/dock-tab-appearance.js': 6,
+  'vendor/prism-dock/dock-tab-mascot.js': 2,
+  'vendor/prism-dock/dock-tab-system-about.js': 1,
+  'vendor/prism-dock/dock-tab-system-modules.js': 3,
+  'vendor/prism-dock/dock-tab-system.js': 3,
+  'vendor/prism-dock/dock-tab-themes.js': 3,
+  'vendor/prism-dock/dock-tab-wallpaper-optics.js': 3,
+  'vendor/prism-dock/dock-tab-wallpaper.js': 2,
+  'vendor/prism-dock/dock-tab-workspace.js': 5,
+  'vendor/prism-dock/dock-ui-kit.js': 2,
+  'vendor/prism-dock/dock-wp-gallery-filter.js': 2,
+  'vendor/prism-dock/dock-wp-gallery.js': 4,
+  'vendor/project-partitions/partitions-dnd.js': 2,
+  'vendor/project-partitions/partitions-host.js': 1,
+  'vendor/pulse-dashboard/sidecars/panel/disk-statistics.mjs': 2,
+  'vendor/pulse-dashboard/sidecars/panel/usage.mjs': 2,
+  'vendor/sidebar-studio/modules/06-slots-and-chat-chrome.js': 2,
+  'vendor/thought-translator/thought-settings-ui.js': 5,
+  'vendor/wallpaper/live-scene-worker-src.js': 5,
+  'vendor/wallpaper/runtime-curator.js': 1,
+});
+
+// Active legacy monoliths (>800 lines) and tightened split-facade ceilings (<=430 lines).
+// Deleted ghosts and the 11 files already refactored <=800 lines have been graduated out.
 const LEGACY_SIZE_RATCHET = Object.freeze({
   'cdp.js': { maxLines: 300, maxBytes: 15360 },
-  'conv-aura.js': { maxLines: 1269, maxBytes: 49696 },
   'crystal-prism-core.js': { maxLines: 1203, maxBytes: 46570 },
-  'dual-mascot-rig.js': { maxLines: 5460, maxBytes: 230380 },
-  'home-ripple-host.js': { maxLines: 851, maxBytes: 40960 },
-  'home-studio-panel.js': { maxLines: 1112, maxBytes: 63268 },
+  'dual-mascot-rig.js': { maxLines: 260, maxBytes: 22528 },
   'host-workbench-enhancer.js': { maxLines: 2136, maxBytes: 92160 },
-  'i18n-locales.js': { maxLines: 1890, maxBytes: 125941 },
-  'inject.js': { maxLines: 1359, maxBytes: 63566 },
-  'installer/common/CdpClient.cs': { maxLines: 4819, maxBytes: 230283 },
+  'i18n-locales.js': { maxLines: 1890, maxBytes: 125941, category: 'i18n-dictionary' },
+  'inject.js': { maxLines: 200, maxBytes: 8192 },
+  'installer/common/CdpClient.cs': { maxLines: 140, maxBytes: 8192 },
   'installer/macos/Common/CdpClient.swift': { maxLines: 2418, maxBytes: 121111 },
   'installer/macos/Setup/main.swift': { maxLines: 3216, maxBytes: 154603 },
   'installer/macos/Watcher/main.swift': { maxLines: 1556, maxBytes: 73129 },
-  'installer/setup/Program.cs': { maxLines: 3787, maxBytes: 185248 },
+  'installer/setup/Program.cs': { maxLines: 430, maxBytes: 26624 },
   'installer/watcher/Program.cs': { maxLines: 1843, maxBytes: 99905 },
-  'ripple-core.js': { maxLines: 2540, maxBytes: 110141 },
-  'settings-panel.js': { maxLines: 3709, maxBytes: 187138 },
-  'sidecars/daemon/addon-registry.mjs': { maxLines: 1247, maxBytes: 44160 },
-  'sidecars/daemon/conversation-archive.mjs': { maxLines: 3618, maxBytes: 139431 },
+  'ripple-core.js': { maxLines: 40, maxBytes: 2048 },
+  'sidecars/daemon/addon-registry.mjs': { maxLines: 250, maxBytes: 10240 },
+  'sidecars/daemon/conversation-archive.mjs': { maxLines: 200, maxBytes: 8192 },
   'sidecars/daemon/main.mjs': { maxLines: 180, maxBytes: 10240 },
-  'sidecars/daemon/update-service.mjs': { maxLines: 821, maxBytes: 27675 },
   'stream-choreography.js': { maxLines: 1775, maxBytes: 73728 },
-  'style.css': { maxLines: 960, maxBytes: 221184 },
-  'tools/install-plugin.cjs': { maxLines: 2395, maxBytes: 91058 },
-  'tools/patch-asar.cjs': { maxLines: 1402, maxBytes: 44329 },
-  'ui-runtime.js': { maxLines: 3125, maxBytes: 163840 },
-  'usage-core.js': { maxLines: 832, maxBytes: 38862 },
+  'style.css': { maxLines: 960, maxBytes: 221184, category: 'css-asset' },
+  'tools/install-plugin.cjs': { maxLines: 220, maxBytes: 12288 },
+  'ui-runtime.js': { maxLines: 250, maxBytes: 10240 },
   'vendor/clawd-mascot/octopath-stage-webgl.js': { maxLines: 1920, maxBytes: 83926 },
-  'vendor/clawd-mascot/tavern-atlas-data.js': { maxLines: 39, maxBytes: 236452 },
   'vendor/effort-slider/upstream-client.js': { maxLines: 2525, maxBytes: 147456 },
   'vendor/host-i18n/host-i18n-runtime.js': { maxLines: 4060, maxBytes: 149504 },
   'vendor/host-i18n/swarm-i18n-runtime.js': { maxLines: 1117, maxBytes: 35924 },
-  'vendor/inline-diff/inline-diff-client.js': { maxLines: 1460, maxBytes: 69394 },
   'vendor/omni-viewer/omni-client.js': { maxLines: 3240, maxBytes: 133430 },
   'vendor/omni-viewer/omni-server.mjs': { maxLines: 1413, maxBytes: 52674 },
   'vendor/omni-viewer/workbench-page.mjs': { maxLines: 2937, maxBytes: 117057 },
-  'vendor/periodic-picker/bento-ui.js': { maxLines: 3138, maxBytes: 194699 },
+  'vendor/periodic-picker/bento-ui.js': { maxLines: 3138, maxBytes: 194699, category: 'ui-catalog' },
   'vendor/periodic-picker/host-bridge.js': { maxLines: 1761, maxBytes: 72885 },
-  'vendor/periodic-picker/keyboard-3d-gl.js': { maxLines: 12818, maxBytes: 578998 },
-  'vendor/periodic-picker/model-catalog.js': { maxLines: 1796, maxBytes: 70612 },
+  'vendor/periodic-picker/keyboard-3d-gl.js': { maxLines: 120, maxBytes: 6144 },
+  'vendor/periodic-picker/model-catalog.js': { maxLines: 1796, maxBytes: 70612, category: 'i18n-dictionary' },
   'vendor/periodic-picker/oled-cyber-screen.js': { maxLines: 3174, maxBytes: 124737 },
-  'vendor/periodic-picker/pbr-grain-assets.js': { maxLines: 138, maxBytes: 304988 },
-  'vendor/periodic-picker/periodic-picker.js': { maxLines: 6914, maxBytes: 317665 },
+  'vendor/periodic-picker/pbr-grain-assets.js': { maxLines: 120, maxBytes: 4096, category: 'static-asset' },
+  'vendor/periodic-picker/periodic-picker.js': { maxLines: 160, maxBytes: 7168 },
   'vendor/prompt-suggester/suggester-client.js': { maxLines: 1409, maxBytes: 53927 },
-  'vendor/prompt-suggester/suggester-service.mjs': { maxLines: 1005, maxBytes: 36688 },
-  'vendor/prompt-suggester/suggester-settings-ui.js': { maxLines: 1062, maxBytes: 50170 },
-  'vendor/pulse-dashboard/compat/inline-widget.cjs': { maxLines: 1547, maxBytes: 142214 },
-  'vendor/pulse-dashboard/compat/usage-ui.cjs': { maxLines: 400, maxBytes: 60734 },
   'vendor/pulse-dashboard/inline-fallback.js': { maxLines: 1317, maxBytes: 59912 },
   'vendor/pulse-dashboard/sidecars/panel/renderer-rpc-adapter.mjs': { maxLines: 1495, maxBytes: 75285 },
-  'vendor/pulse-dashboard/sidecars/panel/usage.mjs': { maxLines: 806, maxBytes: 62178 },
-  'vendor/sidebar-studio/sidebar-client.js': { maxLines: 5620, maxBytes: 290544 },
+  'vendor/sidebar-studio/sidebar-client.js': { maxLines: 400, maxBytes: 16384 },
   'vendor/sidebar-studio/sidebar-service.mjs': { maxLines: 4294, maxBytes: 168999 },
   'vendor/sidebar-studio/state-machine.mjs': { maxLines: 2896, maxBytes: 104931 },
   'vendor/thought-translator/thought-client.js': { maxLines: 4314, maxBytes: 172032 },
   'vendor/thought-translator/thought-settings-ui.js': { maxLines: 2224, maxBytes: 110194 },
   'vendor/thought-translator/translator-service.mjs': { maxLines: 4453, maxBytes: 176883 },
-  'vendor/wallpaper/wallpaper-client.js': { maxLines: 855, maxBytes: 40960 },
-  'vendor/wallpaper/wallpaper-service.mjs': { maxLines: 1791, maxBytes: 58950 },
   'vial-core.js': { maxLines: 1776, maxBytes: 74852 },
-  'workbench/app.js': { maxLines: 4832, maxBytes: 224677 },
-  'workbench/replica.js': { maxLines: 1803, maxBytes: 95421 },
-  'workbench/server.cjs': { maxLines: 924, maxBytes: 32965 },
-  'workbench/studio.js': { maxLines: 3175, maxBytes: 136197 },
-  'workbench/styles/studio-preview.css': { maxLines: 2555, maxBytes: 67388 },
-  'workbench/styles/v2-components.css': { maxLines: 4319, maxBytes: 111849 },
-  'workbench/styles/workbench-shell.css': { maxLines: 940, maxBytes: 21186 },
+  'workbench/app.js': { maxLines: 4832, maxBytes: 224677, category: 'workbench-tool' },
+  'workbench/replica.js': { maxLines: 1803, maxBytes: 95421, category: 'workbench-tool' },
+  'workbench/server.cjs': { maxLines: 924, maxBytes: 32965, category: 'workbench-tool' },
+  'workbench/studio.js': { maxLines: 3175, maxBytes: 136197, category: 'workbench-tool' },
+  'workbench/styles/studio-preview.css': { maxLines: 2555, maxBytes: 67388, category: 'css-asset' },
+  'workbench/styles/v2-components.css': { maxLines: 4319, maxBytes: 111849, category: 'css-asset' },
+  'workbench/styles/workbench-shell.css': { maxLines: 940, maxBytes: 21186, category: 'css-asset' },
 });
-
-// Borealis prebuilt engine bundles were decoupled to RMvdesi/prism-borealis-console (DLC).
-const ADR013_PREBUILT_ENGINE_RATCHET = Object.freeze({});
 
 // Legacy CSS --_* and <=4-char short variables in style.css (Constitution Law 6: strictly non-growing).
 const LEGACY_SHORT_OR_UNDERSCORE_CSS_VARS = new Set([
@@ -180,18 +300,29 @@ function getSrcInternalLayer(rel) {
 
 function isBrowserOnlyModule(rel) {
   if (!rel.includes('/') && rel.endsWith('.js') && !ROOT_NODE_SCRIPTS.has(rel)) return true;
-  if (/^vendor\/.*(?:-client|-settings-ui)\.js$/.test(rel)) return true;
-  if (/^vendor\/(?:host-i18n|clawd-mascot|periodic-picker)\/.*\.js$/.test(rel)) return true;
-  if (rel === 'vendor/pulse-dashboard/inline-fallback.js') return true;
+  if (rel.startsWith('src/runtime/') && rel.endsWith('.js')) return true;
+  if (rel.startsWith('vendor/') && rel.endsWith('.js') && !rel.includes('/sidecars/')) return true;
   return false;
 }
 
 const ALL_FILES = listRepoFiles();
 
 test('Law 1: Zero external runtime node_modules dependencies, 0 static/Worker cycles, and strict L0->L4 DAG layering', () => {
-  // 1) Zero runtime dependencies in package.json
+  // 1) Zero runtime dependencies in package.json (dev-only build/lint tooling is permitted in devDependencies
+  //    strictly outside end-user synced/shipped plugin payloads)
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal(Object.keys(pkg.dependencies || {}).length, 0, 'package.json must declare 0 runtime dependencies');
+  const declaredDevDeps = new Set(Object.keys(pkg.devDependencies || {}));
+  const cdp = require(path.join(ROOT, 'cdp.js'));
+  const shippedRootFiles = new Set(Array.isArray(cdp.SYNC_ROOT_FILES) ? cdp.SYNC_ROOT_FILES : []);
+  const shippedSubdirs = new Set(Array.isArray(cdp.SYNC_SUBDIRS) ? cdp.SYNC_SUBDIRS : []);
+  for (const devOnlyFile of ['biome.json', 'package-lock.json', 'node_modules']) {
+    assert.equal(shippedRootFiles.has(devOnlyFile), false, `Dev-only artifact "${devOnlyFile}" must never be synced to end-user plugin`);
+    assert.equal(shippedSubdirs.has(devOnlyFile), false, `Dev-only directory "${devOnlyFile}" must never be synced to end-user plugin`);
+  }
+  const DEV_ONLY_BUILD_IMPORTS = Object.freeze({
+    'scripts/build-channels.mjs': new Set(['esbuild']),
+  });
 
   // 2) Build full static dependency graph (import / export-from / require / dynamic import / new Worker(new URL(...)))
   const codeFiles = ALL_FILES.filter((f) => /\.(?:mjs|cjs|js)$/.test(f) && !f.startsWith('test/'));
@@ -252,12 +383,13 @@ test('Law 1: Zero external runtime node_modules dependencies, 0 static/Worker cy
         }
       } else if (spec.startsWith('/') && f.startsWith('workbench/')) {
         // Browser HTTP ESM route served by workbench/server.cjs (e.g. /shared/sidebar-state-machine.mjs)
-      } else if (spec === 'electron' && f === 'tools/patch-asar.cjs') {
-        // Legacy Electron host-internal snippet string inside tools/patch-asar.cjs --clean-legacy
       } else if (!spec.includes('${') && !spec.startsWith('http://') && !spec.startsWith('https://')) {
-        // Guard against real third-party npm imports
-        const barePkg = spec.split('/')[0];
-        if (!isNodeBuiltin(barePkg) && !spec.startsWith('file:')) {
+        // Guard against real third-party npm imports (allowlisted build-time scripts may dynamically import declared devDependencies)
+        const barePkg = spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0];
+        const allowedDevSet = DEV_ONLY_BUILD_IMPORTS[f];
+        if (allowedDevSet && allowedDevSet.has(barePkg) && declaredDevDeps.has(barePkg)) {
+          // Permitted build-time-only optional devDependency (never bundled into shipped runtime payloads)
+        } else if (!isNodeBuiltin(barePkg) && !spec.startsWith('file:')) {
           externalDeps.push(`${f} -> "${spec}"`);
         }
       }
@@ -302,37 +434,78 @@ test('Law 1: Zero external runtime node_modules dependencies, 0 static/Worker cy
   assert.deepEqual(cycles, [], `Static/Worker circular dependencies detected:\n${cycles.join('\n')}`);
 });
 
-test('Law 2: Module size & monolith ratchet (new files <= 800 lines / 40 KB; legacy monoliths non-growing)', () => {
+test('Law 2: Module structural cohesion, readability-first anti-obfuscation & monolith line ratchet (<= 800 L / 128 KiB anti-blob; curLines-based legacy ceiling)', () => {
   const violations = [];
+  for (const ghost of Object.keys(LEGACY_SIZE_RATCHET)) {
+    if (!fs.existsSync(path.join(ROOT, ghost))) {
+      violations.push(`${ghost}: ghost entry in LEGACY_SIZE_RATCHET no longer exists on disk (remove stale exemption)`);
+    }
+  }
   for (const f of ALL_FILES) {
     if (!/\.(?:mjs|cjs|js|css|cs|swift)$/.test(f) || f.startsWith('test/')) continue;
     const buf = fs.readFileSync(path.join(ROOT, f));
-    const lines = buf.toString('utf8').split(/\r?\n/).length;
+    const text = buf.toString('utf8');
+    const fileLines = text.split(/\r?\n/);
+    const lines = fileLines.length;
     const bytes = buf.length;
-    const baseline = LEGACY_SIZE_RATCHET[f] || ADR013_PREBUILT_ENGINE_RATCHET[f];
+    const baseline = LEGACY_SIZE_RATCHET[f];
 
     if (baseline) {
       if (lines > baseline.maxLines) {
         violations.push(`${f}: grew from ${baseline.maxLines} -> ${lines} lines (legacy monolith must not grow)`);
       }
-      if (bytes > baseline.maxBytes + VERSION_LEN_SLACK_BYTES) {
-        violations.push(`${f}: grew from ${baseline.maxBytes} -> ${bytes} bytes (legacy monolith must not grow)`);
+      const isCssAsset = baseline.category === 'css-asset' || f.endsWith('.css');
+      const legacyBlobCeiling = isCssAsset
+        ? Math.max(baseline.maxBytes + VERSION_LEN_SLACK_BYTES, lines * LEGACY_READABILITY_BYTES_PER_LINE, NEW_FILE_MAX_BYTES)
+        : Math.max(lines * LEGACY_READABILITY_BYTES_PER_LINE, NEW_FILE_MAX_BYTES);
+      if (bytes > legacyBlobCeiling) {
+        violations.push(`${f}: ${bytes} B exceeds curLines-based anti-blob ceiling ${legacyBlobCeiling} B (${lines} lines)`);
       }
     } else {
       if (lines > NEW_FILE_MAX_LINES || bytes > NEW_FILE_MAX_BYTES) {
         violations.push(
-          `${f}: ${lines} lines / ${bytes} B exceeds new-module cap (${NEW_FILE_MAX_LINES} lines / ${NEW_FILE_MAX_BYTES} B)`
+          `${f}: ${lines} lines / ${bytes} B exceeds module cap (${NEW_FILE_MAX_LINES} lines / ${NEW_FILE_MAX_BYTES} B anti-blob)`
+        );
+      }
+    }
+
+    // ADR-015 anti-hand-obfuscation ratchet for non-asset handwritten JS business source:
+    // Block >500-char semicolon-dense lines (>=4 ';') in new/un-grandfathered files; rely on build-time esbuild.
+    if (/\.(?:mjs|cjs|js)$/.test(f) && !f.startsWith('workbench/') && !STATIC_ASSET_OR_GENERATED_RE.test(f)) {
+      let denseCount = 0;
+      let firstDenseLine = 0;
+      for (let idx = 0; idx < fileLines.length; idx += 1) {
+        const line = fileLines[idx];
+        if (
+          line.length > ANTI_OBFUSCATION_LINE_LEN &&
+          (line.match(/;/g) || []).length >= ANTI_OBFUSCATION_MIN_SEMICOLONS &&
+          !isEmbeddedStringOrCssLine(line)
+        ) {
+          denseCount += 1;
+          if (!firstDenseLine) firstDenseLine = idx + 1;
+        }
+      }
+      const allowedDense = LEGACY_DENSE_LINE_RATCHET[f] || 0;
+      if (denseCount > allowedDense) {
+        violations.push(
+          `${f}: ${denseCount} hand-compressed line(s) (>${ANTI_OBFUSCATION_LINE_LEN} chars & >=${ANTI_OBFUSCATION_MIN_SEMICOLONS} ';', first at L${firstDenseLine}; allowed <= ${allowedDense}) — write readable multi-line source and let build-time esbuild minify`
         );
       }
     }
   }
-  assert.deepEqual(violations, [], `File size ratchet violations:\n${violations.join('\n')}`);
+  assert.deepEqual(violations, [], `File size / readability ratchet violations:\n${violations.join('\n')}`);
 });
 
-test('Law 6a: style.css anti-rot gate (0 :has(, 100% ASCII, balanced delimiters, non-growing --_* / short CSS vars)', () => {
+test('Law 6a: style.css, src/theme/*.css, and vendor/**/*.css anti-rot gate (0 :has(, 100% ASCII, balanced delimiters, non-growing --_* / short CSS vars)', () => {
   const cssPath = path.join(ROOT, 'style.css');
   const cssText = fs.readFileSync(cssPath, 'utf8');
   assertCssHygiene(cssText, 'style.css');
+  for (const rel of ALL_FILES) {
+    if (!rel.endsWith('.css')) continue;
+    if (rel.startsWith('src/theme/') || rel.startsWith('vendor/')) {
+      assertCssHygiene(fs.readFileSync(path.join(ROOT, rel), 'utf8'), rel);
+    }
+  }
   const declaredVars = new Set([...cssText.matchAll(/(--[A-Za-z0-9_-]+)\s*:/g)].map((m) => m[1]));
   const badNewVars = [];
   for (const v of declaredVars) {

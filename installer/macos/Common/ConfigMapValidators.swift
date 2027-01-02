@@ -50,7 +50,7 @@ enum ConfigMapValidators {
 
     static func validateEffortMemoryMap(_ raw: JsonValue) -> [String: JsonValue]? {
         guard case .object(let dict) = raw, dict.count <= 32 else { return nil }
-        let allowed: Set<String> = ["low", "medium", "high", "xhigh", "max"]
+        let allowed: Set<String> = ["low", "medium", "high", "xhigh", "ultra", "max"]
         var out: [String: JsonValue] = [:]
         for (k, v) in dict {
             if k == "__proto__" || k == "constructor" || k == "prototype" { return nil }

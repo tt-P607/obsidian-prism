@@ -38,6 +38,7 @@
       plaqueLeft: 272,
       convInputTop: 0,
       convInputHeight: 0,
+      mainNoBleed: false,
     };
   }
 
@@ -77,6 +78,7 @@
     'plaqueLeft',
     'convInputTop',
     'convInputHeight',
+    'mainNoBleed',
   ];
 
   function haveLayoutMetricsChanged(prev, next) {
@@ -144,6 +146,16 @@
       return !r || (r.width > 40 && r.height > 40);
     };
 
+    const visibleNodes = (parent, selector) => {
+      const nodes = parent?.querySelectorAll?.(selector);
+      const candidates = nodes ? [...nodes] : [parent?.querySelector?.(selector)];
+      return candidates.filter(el => el && !el.hidden && el.style?.display !== 'none' && isVisibleWithRect(el, readRect(el)));
+    };
+    const mainBodyEl = visibleNodes(doc, '[data-main-content-body]')[0];
+    const mainScrolls = visibleNodes(mainBodyEl, '[data-testid="autoscroll-viewport"]');
+    const mainNoBleed = Boolean(mainBodyEl && (!mainScrolls.length ||
+      visibleNodes(mainBodyEl, 'iframe,webview').some(embed => !mainScrolls.some(view => view.contains?.(embed)))));
+
     // Phase 2 (Pure Geometry Computation)
     const pathname = String((win && win.location && win.location.pathname) || '');
     const isConvRoute = /^\/c\//.test(pathname);
@@ -158,7 +170,6 @@
     if (!hasConvView && (isVisibleWithRect(homeMarkerEl, homeMarkerRect) || homeModeAttr)) {
       scene = 'home';
     }
-
     const auxRightOpen = Boolean(
       auxTargetRect &&
         auxTargetRect.width > 40 &&
@@ -213,7 +224,7 @@
     if (observerCtx && observerCtx.resizeObserver && observerCtx.observedResizeNodes && observerCtx.enabled) {
       const ro = observerCtx.resizeObserver;
       const set = observerCtx.observedResizeNodes;
-      const wantNodes = [doc.body, auxSplit.first, auxSplit.last, convSeat, sidePanelEl, ovEl, sbEl].filter(Boolean);
+      const wantNodes = [doc.body, auxSplit.first, auxSplit.last, convSeat, mainBodyEl, sidePanelEl, ovEl, sbEl].filter(Boolean);
       for (const oldNode of [...set]) {
         if (!oldNode.isConnected) {
           try { ro.unobserve?.(oldNode); } catch {}
@@ -256,6 +267,7 @@
       plaqueLeft,
       convInputTop,
       convInputHeight,
+      mainNoBleed,
     };
     if (observerCtx && observerCtx.prevMetrics) {
       Object.defineProperty(metrics, '_changed', {

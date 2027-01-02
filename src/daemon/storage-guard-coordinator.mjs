@@ -462,6 +462,7 @@ export async function checkStorageGuardAndNotify(upd, _testOverrides = null) {
       showCompactAction: true,
       showFlushCacheAction: true,
       includeBrainDefault: true,
+      allowBusyOnlineFallback: shouldPreferOnlineFallbackWhenBusy(_testOverrides),
     },
     copy: {
       title: ui.storageGuardTitle || 'Memory & Conversation DB Guard',

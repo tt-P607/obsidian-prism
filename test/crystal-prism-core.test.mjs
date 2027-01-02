@@ -643,3 +643,178 @@ test('Issue #369: Orchestrator slider initial mount invokes _syP() on tunable mo
     'Orchestrator .ces-knob must be 26px x 26px with -13px centering margin inside the 28px track'
   );
 });
+
+test('Orchestrator crystal bar stays visible under ambient=0 and tracks --ces-fill mutations while idle', () => {
+  const fs = require('node:fs');
+  const cssSrc = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+  const orchPanelMod = require('../src/runtime/orch-crystal-panel.js');
+
+  for (const val of ['0', '0.35', '0.7']) {
+    const line = cssSrc.split('\n').find((l) => l.includes(`[data-ag-cs-ambient="${val}"]`));
+    assert.ok(line, `style.css must define ambient="${val}" rule`);
+    assert.equal(line.includes('.ag-cs-orch-canvas'), false, `ambient="${val}" must not hide or dim interactive .ag-cs-orch-canvas`);
+  }
+
+  const prevDoc = globalThis.document;
+  const prevMo = globalThis.MutationObserver;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCaf = globalThis.cancelAnimationFrame;
+  const observed = [];
+  let disconnected = 0;
+  const rafs = [];
+  let stepCalls = 0;
+  let lastFillRatio = null;
+
+  globalThis.MutationObserver = class FakeMO {
+    constructor(cb) { this.cb = cb; }
+    observe(target, opts) { observed.push({ target, opts, cb: this.cb }); }
+    disconnect() { disconnected += 1; }
+  };
+  globalThis.requestAnimationFrame = (fn) => { rafs.push(fn); return rafs.length; };
+  globalThis.cancelAnimationFrame = () => {};
+
+  const makeEl = (tag, attrs = {}, cls = []) => {
+    const a = new Map(Object.entries(attrs));
+    const c = new Set(cls);
+    const props = new Map();
+    const children = [];
+    const el = {
+      tagName: tag.toUpperCase(),
+      isConnected: true,
+      parentElement: null,
+      children,
+      clientWidth: 240,
+      style: {
+        setProperty(k, v) { props.set(k, String(v)); },
+        getPropertyValue(k) { return props.get(k) || ''; },
+        removeProperty(k) { props.delete(k); },
+      },
+      get className() { return [...c].join(' '); },
+      set className(v) { c.clear(); String(v || '').split(/\s+/).filter(Boolean).forEach((x) => c.add(x)); },
+      classList: { add: (...xs) => xs.forEach((x) => c.add(x)), remove: (...xs) => xs.forEach((x) => c.delete(x)), contains: (x) => c.has(x) },
+      get firstChild() { return children[0] || null; },
+      setAttribute(k, v) { a.set(k, String(v)); },
+      getAttribute(k) { return a.has(k) ? a.get(k) : null; },
+      hasAttribute(k) { return a.has(k); },
+      removeAttribute(k) { a.delete(k); },
+      appendChild(n) { n.parentElement = el; children.push(n); return n; },
+      insertBefore(n, ref) { n.parentElement = el; const i = ref ? children.indexOf(ref) : -1; if (i >= 0) children.splice(i, 0, n); else children.unshift(n); return n; },
+      remove() { el.isConnected = false; },
+      addEventListener() {},
+      removeEventListener() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 240, height: 28 }),
+      querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const match = (n, s) => s.split(',').some((p) => {
+          p = p.trim();
+          if (p.includes(':not([data-testid="orchestrator-effort-bar"])')) return n.classList.contains('ces-ag-effort-row') && n.getAttribute('data-testid') !== 'orchestrator-effort-bar';
+          if (p.startsWith('.')) return n.classList.contains(p.slice(1));
+          const am = /^([a-z]*)\[([^\]=]+)(?:="([^"]*)")?\]$/i.exec(p);
+          if (am) return (!am[1] || n.tagName === am[1].toUpperCase()) && n.hasAttribute(am[2]) && (am[3] === undefined || n.getAttribute(am[2]) === am[3]);
+          return false;
+        });
+        const walk = (node) => { for (const ch of node.children) { if (match(ch, sel)) out.push(ch); walk(ch); } };
+        walk(el);
+        return out;
+      },
+    };
+    return el;
+  };
+
+  try {
+    const panel = makeEl('div', { 'data-testid': 'model-selector-panel', 'data-ces-orch-tunable': 'true' });
+    const orchRow = makeEl('div', { 'data-testid': 'model-selector-orchestrator', 'data-ces-model-selected': 'true' });
+    const sec = makeEl('div', { class: 'ces-ag-section' }, ['ces-ag-section']);
+    const effRow = makeEl('div', {}, ['ces-ag-effort-row']);
+    const trk = makeEl('div', {}, ['ces-track']);
+    trk.style.setProperty('--ces-fill', '80px');
+    effRow.appendChild(trk);
+    sec.appendChild(effRow);
+    panel.appendChild(orchRow);
+    panel.appendChild(sec);
+
+    const htmlEl = makeEl('html', { 'data-ag-cs-ambient': '0', 'data-ag-cs-effort-slider': 'on' });
+    globalThis.document = {
+      hidden: false,
+      documentElement: htmlEl,
+      createElement: (tag) => makeEl(tag),
+      querySelector: (s) => (s === '[data-testid="model-selector-panel"]' ? panel : null),
+      querySelectorAll: (s) => (s === '[data-testid="model-selector-panel"]' ? [panel] : []),
+    };
+
+    const fakeCore = {
+      mountCrystalPrismBar(_cv, opts) {
+        return {
+          step() { stepCalls += 1; lastFillRatio = opts.getState().fillRatio; return true; },
+          isIdle: () => true,
+          isMotionHot: () => false,
+          isContextLost: () => false,
+          setReduceMotion() {},
+          invalidate() {},
+          wake() {},
+          dispose() {},
+        };
+      },
+    };
+
+    const ctl = orchPanelMod.createOrchCrystalPanelController({
+      crystalPrismCore: fakeCore,
+      isDestroyed: () => false,
+      isZh: () => false,
+      isDarkTheme: () => true,
+      motionReduced: () => false,
+      getMinFrameGapMs: () => 0,
+      canMountRealCanvas: () => true,
+      getLastPointerPos: () => null,
+      setAttrIfChanged: (el, k, v) => el.setAttribute(k, v),
+      getCfg: () => ({ effortSliderModule: 'on' }),
+      readButtonLabelWithoutGlyph: () => 'Orchestrator',
+      stripTranslatedEffortSuffix: (s) => s,
+      syncModelMenuAttrs: () => {},
+      clearPanelRowGlyphs: () => {},
+    });
+
+    const drainRafs = () => {
+      let frameNow = performance.now() + 64;
+      for (let i = 0; rafs.length && i < 16; i += 1) {
+        frameNow += 64;
+        rafs.shift()(frameNow);
+      }
+      assert.equal(rafs.length, 0, 'rAF queue must drain cleanly without spinning');
+    };
+
+    ctl.syncModelSelectorPanel({ isOrchestrator: true });
+    drainRafs();
+    assert.equal(observed.length, 1, 'Tunable Orchestrator track must attach a style MutationObserver for --ces-fill');
+    assert.deepEqual(observed[0].opts, { attributes: true, attributeFilter: ['style'] });
+    const stepsBefore = stepCalls;
+
+    // Simulate keyboard / slow drag updating --ces-fill while idle at ambient=0
+    trk.style.setProperty('--ces-fill', '180px');
+    observed[0].cb();
+    assert.ok(rafs.length > 0, '--ces-fill change while idle must schedule a redraw frame');
+    drainRafs();
+    assert.ok(stepCalls > stepsBefore, 'Scheduled frame must redraw crystal bar with new fillRatio');
+    assert.equal(lastFillRatio, 180 / 240);
+
+    ctl.teardownCrystalMount();
+    assert.equal(disconnected, 1, 'Teardown must disconnect the --ces-fill MutationObserver');
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.MutationObserver = prevMo;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.cancelAnimationFrame = prevCaf;
+  }
+});
+
+test('Ch14 mixed B91 parts preserve literal accesses in the WebGL frame loop', () => {
+  const cdp = require('../cdp.js');
+  const expression = cdp.buildEffortSliderChannelExpression({ effortSliderModule: 'on' }, { noDiskCache: true });
+  assert.match(expression, /__agB91/);
+  assert.match(expression, /use strict/);
+  for (const name of ['uniform1f', 'uniform2f']) {
+    const calls = expression.split('.' + name + '(').length - 1;
+    assert.equal(calls, name === 'uniform1f' ? 7 : 4);
+  }
+});

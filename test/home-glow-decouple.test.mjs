@@ -6,6 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -372,144 +373,27 @@ test('Issue #149 home-ripple-host independently controls homeGlow and homeRipple
   }
 });
 
-test('Issue #149 9-locale i18n copy (0 CJK in non-CJK) and settings-ext-beta4 homeGlow toggle row', () => {
-  const i18nSrc = fs.readFileSync(path.join(ROOT, 'src/runtime/i18n-ext-beta4.js'), 'utf8');
-  const sb = { globalThis: null };
-  sb.globalThis = sb;
-  sb.window = sb;
-  vm.runInNewContext(i18nSrc, sb);
-
-  const ext = sb.__agPrismI18nExtBeta4;
-  assert.ok(ext, 'i18n-ext-beta4 must register __agPrismI18nExtBeta4');
-  const langs = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-  const nonCjk = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr']);
-  for (const lang of langs) {
-    const s = ext.getStrings(lang);
-    assert.ok(s?.setHomeGlowTitle, `${lang} missing setHomeGlowTitle`);
-    assert.ok(s?.setHomeGlowDesc, `${lang} missing setHomeGlowDesc`);
-    if (nonCjk.has(lang)) {
-      assert.equal(CJK_RE.test(s.setHomeGlowTitle), false, `${lang} title must have 0 CJK`);
-      assert.equal(CJK_RE.test(s.setHomeGlowDesc), false, `${lang} desc must have 0 CJK`);
+test('Issue #149 12-locale Prism Dock i18n copy (0 CJK in non-CJK) and Dock Appearance homeGlow toggle wiring', async () => {
+  const { CANONICAL_12_LOCALES, NON_CJK_12_LOCALES, loadDockI18nPacks } = await import('./helpers/load-dock-i18n.mjs');
+  const dockPacks = loadDockI18nPacks(ROOT);
+  for (const lang of CANONICAL_12_LOCALES) {
+    const s = dockPacks[lang];
+    assert.ok(s, `Missing Dock i18n pack for ${lang}`);
+    for (const k of ['appHomeGlow', 'ovMotion', 'ovHomeOff']) {
+      assert.ok(typeof s[k] === 'string' && s[k].trim().length > 0, `Dock[${lang}].${k} missing`);
+      if (NON_CJK_12_LOCALES.has(lang)) {
+        assert.equal(CJK_RE.test(s[k]), false, `Dock[${lang}].${k} must have 0 CJK: "${s[k]}"`);
+      }
     }
   }
 
-  // Verify schema.cjs & Dock Appearance presets + ui-runtime integration (Ch9 is now a lightweight Dock bridge)
+  // Verify schema.cjs & Dock Appearance presets + toggle/override wiring + ui-runtime integration
   const { CONFIG_SCHEMA } = require(path.join(ROOT, 'src', 'config', 'schema.cjs'));
   assert.equal(CONFIG_SCHEMA.homeGlow.default, true);
-  assert.ok(/eco:F\(\{[^}]*homeGlow:!1/.test(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-tab-appearance.js'), 'utf8')));
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-tab-appearance.js'), 'utf8');
+  assert.ok(/eco:F\(\{[^}]*homeGlow:!1/.test(appSrc), 'Dock Appearance eco preset must disable homeGlow');
+  assert.ok(/wR\('homeGlow','appHomeGlow',(?:mOv\(1\)|mergeHint\(mOv\(1\),)/.test(appSrc), 'Dock Appearance must mount homeGlow toggle with motion/homeLayout override hint');
+  const uiSrc = readUiRuntimeSource();
   assert.ok(uiSrc.includes("'homeGlow'"), 'ui-runtime.js must include homeGlow in BT_KEYS');
   assert.ok(uiSrc.includes('isGlowAllowed:'), 'ui-runtime.js must pass isGlowAllowed to home-ripple-host');
-
-  // Verify settings-ext-beta4 renders homeGlow row directly after homeRipple and persists changes
-  const extUiSrc = fs.readFileSync(path.join(ROOT, 'src/runtime/settings-ext-beta4.js'), 'utf8');
-  const uiSb = { globalThis: null, __agPrismI18nExtBeta4: ext };
-  uiSb.globalThis = uiSb;
-  uiSb.window = uiSb;
-  vm.runInNewContext(extUiSrc, uiSb);
-
-  const saved = [];
-  const makeNode = (tag) => {
-    const attrs = new Map();
-    const cls = new Set();
-    const evs = new Map();
-    const n = {
-      tagName: tag.toUpperCase(),
-      className: '',
-      textContent: '',
-      type: '',
-      style: {},
-      disabled: false,
-      parentElement: null,
-      children: [],
-      classList: {
-        add(c) { cls.add(c); },
-        remove(c) { cls.delete(c); },
-        toggle(c, on) { if (on) cls.add(c); else cls.delete(c); },
-        contains(c) { return cls.has(c); },
-      },
-      setAttribute(k, v) { attrs.set(k, String(v)); },
-      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
-      removeAttribute(k) { attrs.delete(k); },
-      appendChild(ch) { ch.parentElement = this; this.children.push(ch); return ch; },
-      insertBefore(ch, ref) {
-        ch.parentElement = this;
-        const i = ref ? this.children.indexOf(ref) : -1;
-        if (i >= 0) this.children.splice(i, 0, ch);
-        else this.children.push(ch);
-        return ch;
-      },
-      get nextSibling() {
-        if (!this.parentElement) return null;
-        const i = this.parentElement.children.indexOf(this);
-        return i >= 0 ? this.parentElement.children[i + 1] || null : null;
-      },
-      addEventListener(t, fn) { evs.set(t, fn); },
-      click() { evs.get('click')?.({ stopPropagation() {} }); },
-      _matches(sel) {
-        const mTagAttr = sel.match(/^([a-z]+)\[([^=]+)="([^"]+)"\]$/i);
-        if (mTagAttr) return this.tagName === mTagAttr[1].toUpperCase() && this.getAttribute(mTagAttr[2]) === mTagAttr[3];
-        const mAttr = sel.match(/^\[([^=]+)="([^"]+)"\]$/);
-        if (mAttr) return this.getAttribute(mAttr[1]) === mAttr[2];
-        const mTag = sel.match(/^([a-z]+)\.([a-z0-9_-]+)$/i);
-        if (mTag) return this.tagName === mTag[1].toUpperCase() && this.className.split(/\s+/).includes(mTag[2]);
-        if (sel.startsWith('.')) return this.className.split(/\s+/).includes(sel.slice(1));
-        return false;
-      },
-      querySelector(sel) {
-        for (const ch of this.children) {
-          if (ch._matches(sel)) return ch;
-          const sub = ch.querySelector(sel);
-          if (sub) return sub;
-        }
-        return null;
-      },
-      querySelectorAll(sel) {
-        const out = [];
-        for (const ch of this.children) {
-          if (ch._matches(sel)) out.push(ch);
-          out.push(...ch.querySelectorAll(sel));
-        }
-        return out;
-      },
-    };
-    return n;
-  };
-
-  const doc = { createElement: (t) => makeNode(t), head: makeNode('head'), getElementById: () => null };
-  const panel = makeNode('div');
-  panel.setAttribute('data-body-built', '1');
-  const card = makeNode('div');
-  const rippleRow = makeNode('div');
-  rippleRow.setAttribute('data-ag-cs-row', 'homeRipple');
-  card.appendChild(rippleRow);
-  panel.appendChild(card);
-
-  const cfg = { homeRipple: true, homeGlow: true, motionLevel: 'ultra', homeLayout: 'studio', language: 'en' };
-  const ctx = {
-    doc,
-    win: {},
-    lang: 'en',
-    effVal: (k) => cfg[k],
-    saveSetting: (k, v) => { cfg[k] = v; saved.push([k, v]); },
-  };
-  uiSb.__agPrismSettingsExtBeta4.sync(panel, ctx);
-
-  assert.equal(card.children.length, 2, 'homeGlow row must be inserted into the same card');
-  const glowRow = card.children[1];
-  assert.equal(glowRow.getAttribute('data-ag-cs-row'), 'homeGlow');
-  const grp = glowRow.querySelector('.ag-cs-seg-group');
-  assert.equal(grp.getAttribute('data-switch-on'), '1');
-  const offBtn = glowRow.querySelector('button[data-ag-cs-ext-role="off"]');
-  assert.ok(offBtn, 'homeGlow row must expose off switch button');
-
-  // Toggle off
-  offBtn.click();
-  assert.deepEqual(saved, [['homeGlow', false]]);
-
-  // Re-sync with motionLevel=off -> dimmed
-  cfg.motionLevel = 'off';
-  uiSb.__agPrismSettingsExtBeta4.sync(panel, ctx);
-  assert.equal(glowRow.getAttribute('data-ag-cs-dimmed'), '1');
-  assert.equal(glowRow.style.opacity, '0.55');
 });

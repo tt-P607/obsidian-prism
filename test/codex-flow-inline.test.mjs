@@ -796,3 +796,44 @@ test('A9/A10/P5 regression: mountedCards pruning across 5 switches, path-safe de
     client.destroy();
   }
 });
+
+test('Regression: >4 failing inline images hide .ag-cf-inline-card instead of leaving a 240px blank .ag-cf-inline-grid shell', async () => {
+  const { doc, win, makeEl } = createInlineEnv();
+  doc.documentElement.setAttribute('data-ag-cs-lang', 'zh-CN');
+
+  const conv = makeEl('div');
+  conv.setAttribute('data-testid', 'conversation-view');
+  const turn = makeEl('div');
+  turn.setAttribute('data-testid', 'conversation-turn');
+  const md = makeEl('div');
+  md.setAttribute('data-markdown-root', '');
+  const ul = makeEl('ul');
+  const li = makeEl('li');
+  for (let i = 1; i <= 11; i++) {
+    const b = makeEl('button');
+    b.className = 'inline-pill';
+    b.setAttribute('data-uri', `file:///C:/ws/broken_shot_${i}.png`);
+    b.textContent = `shot_${i}`;
+    li.appendChild(b);
+  }
+  ul.appendChild(li);
+  md.appendChild(ul);
+  turn.appendChild(md);
+  conv.appendChild(turn);
+  doc.body.appendChild(conv);
+
+  const gal = galleryMod.createCodexFlowGallery({ win, doc });
+  const inl = inlineMod.createCodexFlowInline({ win, doc, gallery: gal });
+  try {
+    inl.syncTurns([turn], { activeTurnEl: null });
+    await new Promise((r) => setTimeout(r, 40));
+    const card = li.querySelector('.ag-cf-inline-card');
+    assert.ok(card, 'inline card host exists');
+    assert.equal(card.hidden, true, 'when all 4 rendered slots fail in a >4-image block, card must hide instead of leaving a 240px blank grid');
+    const grid = card.querySelector('.ag-cf-inline-grid');
+    assert.equal(grid?.children.length || 0, 0);
+  } finally {
+    inl.destroy();
+    gal.destroy();
+  }
+});

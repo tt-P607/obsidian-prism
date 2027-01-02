@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -196,13 +197,13 @@ test('B10-6: prism-rim-canvas uses ip=0 outer-flush restrained reflect="bottom" 
 });
 
 test('B10-6: ui-runtime wires all composer-top cards (skipping inline-permission-card inside takeover-frame) and .agy-scroll-bottom with reflect="bottom"', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const src = readUiRuntimeSource();
   assert.match(src, /T_IN\s*=\s*'input-box-notification-card'/);
   assert.match(src, /T_IP\s*=\s*'inline-permission-card'/);
   assert.match(src, /T_CC\s*=\s*'computer-confirmation-card'/);
   assert.match(src, /T_CP\s*=\s*'computer-permissions-card'/);
   assert.match(src, /sbBtns\s*=\s*qaD\('\.agy-scroll-bottom'\);/);
-  assert.match(src, /sas\((?:sb|el),\s*\[\[A_PB,\s*'1'\],\s*\[AR,\s*'bottom'\]\]\)/, '.agy-scroll-bottom must be wired with data-ag-cs-prism-reflect="bottom"');
+  assert.match(src, /sas\((?:sb|el),\s*\[\s*\[A_PB,\s*'1'\],\s*\[AR,\s*'bottom'\],?\s*\]\)/, '.agy-scroll-bottom must be wired with data-ag-cs-prism-reflect="bottom"');
   // Anti-double-prism guard stays intact for nested inline-permission-card inside takeover-frame
   assert.match(src, /q\[K_PE\]\s*&&\s*cl\(q\[K_PE\],\s*(?:`\$\{_ts\(T_TK\)\},\.agy-takeover-frame`|S_TK_OV)\)\s*\?\s*ha\(q,\s*A_TC\)\s*&&\s*ra\(q,\s*A_TC\)/);
 });

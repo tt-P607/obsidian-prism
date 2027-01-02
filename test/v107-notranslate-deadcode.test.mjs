@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readSidebarClientSource } from './helpers/read-bundle-sources.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -577,7 +578,7 @@ test('4) thought-client.js & thought-settings-ui.js mark owned UI roots/badges/b
 });
 
 test('5) sidebar-client.js marks owned top-level roots (dock, chat-pane, chat-home, topbar, chip, modal, popover, toast) without tagging host containers', async () => {
-  const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'sidebar-studio', 'sidebar-client.js'), 'utf8');
+  const clientSrc = readSidebarClientSource(ROOT);
   const env = createDomEnv();
 
   // Build minimal host sidebar + main canvas + topbar + composer box

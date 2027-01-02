@@ -19,7 +19,7 @@ const ADDON_CHANNEL_SPECS = Object.freeze([
     mountGlobal: '__agPrismConvReorder',
     respectSkippedByLiveCfg: true,
     tracksSkippedNonHost: true,
-    budgetBytes: 24 * 1024,
+    budgetBytes: 32 * 1024,
     probeLines: stdProbe(
       'hasConvReorder',
       'convReorderCodeHash',
@@ -44,6 +44,7 @@ const ADDON_CHANNEL_SPECS = Object.freeze([
     label: 'Holiday Snow Enhancer',
     configKeys: ['themeId', 'motionLevel'],
     files: [
+      'src/runtime/holiday-snow-shed-fx.js',
       'src/runtime/holiday-snow-enhancer.js',
     ],
     mountGlobal: '__agPrismSnowEnhancerFactory',

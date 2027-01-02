@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { listCommonCsFiles, listSetupCsFiles } from './helpers/read-cs-sources.mjs';
 
 import {
   PrismDaemon,
@@ -42,7 +43,16 @@ test('av-hygiene 1: main.mjs, src/daemon/*.mjs & track-3 daemon modules have zer
     .sort()
     .map((f) => [`src/daemon/${f}`, readUtf8Strict(`src/daemon/${f}`)]);
   const allDaemonEntryFiles = [['sidecars/daemon/main.mjs', mainSrc], ...srcDaemonFiles];
-  const archiveSrc = readUtf8Strict('sidecars/daemon/conversation-archive.mjs');
+  const archiveDirAbs = path.join(ROOT_DIR, 'src', 'daemon', 'archive');
+  const archiveSubFiles = fs.existsSync(archiveDirAbs)
+    ? fs
+        .readdirSync(archiveDirAbs)
+        .filter((f) => f.endsWith('.mjs'))
+        .sort()
+        .map((f) => [`src/daemon/archive/${f}`, readUtf8Strict(`src/daemon/archive/${f}`)])
+    : [];
+  const allArchiveFiles = [['sidecars/daemon/conversation-archive.mjs', readUtf8Strict('sidecars/daemon/conversation-archive.mjs')], ...archiveSubFiles];
+  const archiveSrc = allArchiveFiles.map(([, content]) => content).join('\n');
   const redactSrc = readUtf8Strict('sidecars/daemon/redact.mjs');
   const rulesSrc = readUtf8Strict('sidecars/daemon/sensitive-path-rules.json');
   readUtf8Strict('test/av-heuristics-hygiene.test.mjs');
@@ -99,10 +109,27 @@ test('av-hygiene 1: main.mjs, src/daemon/*.mjs & track-3 daemon modules have zer
       );
     }
   }
+  const archiveTokenPrefixRe = new RegExp('(?:^|[^A-Za-z0-9_])(?:' + ['sk' + '-', 'AI' + 'za', 'ghp' + '_', 'github_' + 'pat_'].join('|') + ')');
+  for (const [rel, content] of allArchiveFiles) {
+    const lowerContent = content.toLowerCase();
+    for (const lit of inlineCredentialLiterals) {
+      assert.equal(lowerContent.includes(lit), false, `${rel} must not inline credential literal "${lit}"`);
+    }
+    assert.equal(archiveTokenPrefixRe.test(content), false, `${rel} must not inline secret token prefix`);
+  }
 
+  const addonSubdir = path.join(ROOT_DIR, 'sidecars/daemon/addon-registry');
+  const addonSubFiles = fs.existsSync(addonSubdir)
+    ? fs
+        .readdirSync(addonSubdir)
+        .filter((f) => f.endsWith('.mjs'))
+        .sort()
+        .map((f) => [`sidecars/daemon/addon-registry/${f}`, fs.readFileSync(path.join(addonSubdir, f), 'utf8')])
+    : [];
   const track3OtherFiles = [
     ['sidecars/daemon/redact.mjs', redactSrc],
     ['sidecars/daemon/addon-registry.mjs', fs.readFileSync(path.join(ROOT_DIR, 'sidecars/daemon/addon-registry.mjs'), 'utf8')],
+    ...addonSubFiles,
     ['sidecars/daemon/storage-guard-ui.mjs', fs.readFileSync(path.join(ROOT_DIR, 'sidecars/daemon/storage-guard-ui.mjs'), 'utf8')],
     ['sidecars/daemon/update-service.mjs', fs.readFileSync(path.join(ROOT_DIR, 'sidecars/daemon/update-service.mjs'), 'utf8')],
   ];
@@ -332,7 +359,36 @@ test('av-hygiene 5: full-repo runtime scripts have zero -EncodedCommand, -Window
     .readdirSync(daemonDir)
     .filter((f) => f.endsWith('.mjs'))
     .map((f) => `sidecars/daemon/${f}`);
-  const targets = ['cdp.js', 'src/platform/process-probe.cjs', 'tools/install-plugin.cjs', ...daemonFiles];
+  const addonRegDir = path.join(ROOT_DIR, 'sidecars/daemon/addon-registry');
+  const addonRegSubFiles = fs.existsSync(addonRegDir)
+    ? fs
+        .readdirSync(addonRegDir)
+        .filter((f) => f.endsWith('.mjs'))
+        .map((f) => `sidecars/daemon/addon-registry/${f}`)
+    : [];
+  const archiveDir = path.join(ROOT_DIR, 'src/daemon/archive');
+  const archiveSubFiles = fs.existsSync(archiveDir)
+    ? fs
+        .readdirSync(archiveDir)
+        .filter((f) => f.endsWith('.mjs'))
+        .map((f) => `src/daemon/archive/${f}`)
+    : [];
+  const installPluginDir = path.join(ROOT_DIR, 'src/platform/install-plugin');
+  const installPluginSubFiles = fs.existsSync(installPluginDir)
+    ? fs
+        .readdirSync(installPluginDir)
+        .filter((f) => f.endsWith('.cjs'))
+        .map((f) => `src/platform/install-plugin/${f}`)
+    : [];
+  const targets = [
+    'cdp.js',
+    'src/platform/process-probe.cjs',
+    'tools/install-plugin.cjs',
+    ...installPluginSubFiles,
+    ...daemonFiles,
+    ...addonRegSubFiles,
+    ...archiveSubFiles,
+  ];
   const forbidden = [
     ['-Encoded' + 'Command', new RegExp('-Encoded' + 'Command\\b', 'i')],
     ['-WindowStyle Hidden', new RegExp('-WindowStyle\\s+Hidden', 'i')],
@@ -649,9 +705,7 @@ test(
           '/r:System.dll',
           '/r:System.Core.dll',
           '/r:System.Net.Http.dll',
-          path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
+          ...listCommonCsFiles({ root: ROOT_DIR }),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -774,12 +828,8 @@ test(
           '/r:System.IO.Compression.FileSystem.dll',
           '/r:System.Net.Http.dll',
           '/r:System.Windows.Forms.dll',
-          path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'InstallManifest.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'GeneratedSsot.g.cs'),
-          path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'),
+          ...listCommonCsFiles({ root: ROOT_DIR, includeInstallManifest: true }),
+          ...listSetupCsFiles({ root: ROOT_DIR }),
           probeCs,
         ],
         { stdio: 'pipe' }

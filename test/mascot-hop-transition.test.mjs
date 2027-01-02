@@ -701,12 +701,25 @@ test('6) End-to-end ui-runtime + Ch10 mascot wiring, complete dispose/teardown &
   // Verify Ch10 registry + bundle compilation prepends mascot-hop-transition.js & stays within 128 KB budget
   const chMascot = cdp.findChannel('mascot');
   assert.ok(chMascot);
-  assert.deepEqual([...chMascot.files], ['src/runtime/mascot-hop-transition.js', 'src/runtime/mascot-winter-decor.js', 'dual-mascot-rig.js']);
+  assert.deepEqual([...chMascot.files], [
+    'src/runtime/mascot-hop-transition.js',
+    'src/runtime/mascot-winter-decor.js',
+    'vendor/clawd-mascot/rig/01-palettes-and-habitat.js',
+    'vendor/clawd-mascot/rig/02-sprite-atlas.js',
+    'vendor/clawd-mascot/rig/03-pixel-renderer.js',
+    'vendor/clawd-mascot/rig/04-pose-and-physics.js',
+    'vendor/clawd-mascot/rig/05-stage-dom-and-habitat.js',
+    'vendor/clawd-mascot/rig/06-stage-layout-and-stack.js',
+    'vendor/clawd-mascot/rig/07-stage-crabs-and-render.js',
+    'vendor/clawd-mascot/rig/08-stage-theater-and-physics.js',
+    'vendor/clawd-mascot/rig/09-stage-interaction-and-api.js',
+    'dual-mascot-rig.js',
+  ]);
   assert.equal(cdp.buildMascotChannelExpression({ ...cdp.DEFAULT_CONFIG, mascot: 'off' }, { noDiskCache: true }), '');
   const ch10Expr = cdp.buildMascotChannelExpression({ ...cdp.DEFAULT_CONFIG, mascot: 'crab' }, { noDiskCache: true });
   assert.ok(ch10Expr.includes('__agPrismMascotHop'), 'Ch10 compiled expression must prepend mascot-hop-transition.js');
   assert.ok(ch10Expr.includes('__agPrismMascotWinterDecor'), 'Ch10 compiled expression must include mascot-winter-decor.js');
-  assert.ok(Buffer.byteLength(ch10Expr, 'utf8') <= 147456, 'Ch10 mascot channel must stay <= 147,456 B');
+  assert.ok(Buffer.byteLength(ch10Expr, 'utf8') <= chMascot.budgetBytes, `Ch10 mascot channel must stay <= ${chMascot.budgetBytes} B`);
 
   // Verify packaging scripts & install-manifest auto-include src/runtime/mascot-hop-transition.js and mascot-winter-decor.js
   const nativeEntries = new Set(collectNativePluginEntries().map((e) => e.name));

@@ -1580,9 +1580,9 @@
         else syncControlUI();
         return;
       }
-
       const actEl = t.closest('[data-sim-action]');
       if (actEl) {
+        if (actEl.tagName === 'A') ev.preventDefault();
         const act = actEl.getAttribute('data-sim-action');
         if (act === 'set-prism') {
           const want = actEl.getAttribute('data-val') === '1';

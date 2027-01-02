@@ -10,7 +10,7 @@ const F=Object.freeze,K=Object.keys,E=Object.entries,St=String,Nu=Number,M=Math.
 const WIN=typeof window!=='undefined'?window:null,DOC=typeof document!=='undefined'?document:null;
 const TABS=F(['appearance','themes','wallpaper','workspace','mascot','ai','system']);
 const OTB=F(['wallpaper','mascot','ai']),CTB=new Set(['appearance','themes','workspace','system']);
-const SKM=new Set('lang homeMode ripple composer promptStyle sidebar features autoPromptCdpRelaunch autoRelaunchOnBareLaunch compatSeeded binding'.split(' '));
+const SKM=new Set('lang homeMode ripple composer promptStyle sidebar features autoRelaunchOnBareLaunch compatSeeded binding preAstraPalette effortMemoryMap themePrefs sideStageMiniPod'.split(' '));
 const OPEN='data-dock-open',AL='aria-label',CL='is-closed',ACT='is-active',IO='is-open',ICL='is-closing',IH='is-highlighted',AP='aria-pressed',PK='prismDockPinned',TI='data-testid',AT='activeTab',SQ='searchQuery',MO='modifiedOnly',HS='highlightSection';
 const P1=F({preserveScroll:!0}),P0=F({preserveScroll:!1});
 const FB_CSS=/* CH20_ELIDE_START */':host([data-dock-open="0"]),.prism-dock.is-closed,.dock-backdrop-scrim.is-closed,.dock-modal-layer[hidden]{display:none!important}'/* CH20_ELIDE_END */||'';
@@ -19,7 +19,7 @@ const TRIG_CSS='[data-testid="pane-titlebar-toolbar"]{display:inline-flex;align-
 const ok=(f)=>{try{return f();}catch{}},gf=(k,w)=>G[k]||(w||WIN)?.[k]||null;
 const rq=(k,r,w)=>gf(k,w)||(typeof require==='function'?ok(()=>require(r)):null);
 const getHT=(w)=>rq('__agPrismDockHostTrigger','./dock-host-trigger.js',w);
-const DFC=rq('__agPrismDockStore','./dock-store.js')?.DEFAULT_CONFIG||/* CH20_ELIDE_START */(()=>{const o={configVersion:1,pollIntervalMs:2500,effortMemoryMap:F({}),themePrefs:F({})},d=(k,v)=>Object.defineProperty(o,k,{value:v});for(const p of'auto=language themeOverride telemetryModule effortSliderModule hostLocalization;off=thoughtTranslate convRipple sidebarNavFold projectPartitions sidebarStudio autoUpdate permissionIconTone sidePanelVerticalTabs customCss promptEnhancer contextGuard composerDrafts batterySaver sideStageMiniPod;1=homeRipple homeGlow composerRestyle sidebarRestyle smoothCaret contextMenu showDownloadableContent titlebarIconBlend;0=ignoreReducedMotion sidebarCompact codeLigatures autoArchiveOnExit prismDockPinned telemetrySpeedCard telemetryPassiveQuotaOnly;=chatFontCustom codeFontCustom hiddenDockTabs uiFontCustom terminalFontCustom telemetryMetrics telemetryCardOrder;default=chatFont codeFont uiFontSize uiFont terminalFont;studio=homeLayout placeholderStyle;balanced=performanceMode cornerStyle;on=composerPrismRim effortMemory omniModule storageGuard hostPerf inlineDiff strictInputFocus codexFlow sideStage nativeSkin;@=palette:obsidian lightPreset:crystal darkAura:subtle darkAuraStyle:prism motionLevel:ultra targetFps:180 telemetryQuotaMode:compact telemetryVialMode:vial periodicModelPicker:standard thoughtTrigger:preload mascot:crab logoInk:accent scrollBottomMotion:smooth accentTone:follow ambientIntensity:100 thoughtView:immersive linkTarget:builtin updateChannel:stable themeId:classic borealisHomePreset:terracotta userBubbleStyle:classic chatFontWeight:standard spinnerTone:classic compactThreshold:80'.split(';')){const[g,vs]=p.split('=');for(const x of vs.split(' '))if(g==='@'){const[k,v]=x.split(':');o[k]=v;}else o[x]=g==='1'?!0:g==='0'?!1:g;}d('features',F({wallpaper:!0,mascot:!0,ai:!0}));for(const x of'lang:auto homeMode:studio ripple:on composer:on promptStyle:studio sidebar:on'.split(' '))d(...x.split(':'));return F(o);})()/* CH20_ELIDE_END */;
+const DFC=rq('__agPrismDockStore','./dock-store.js')?.DEFAULT_CONFIG||/* CH20_ELIDE_START */(()=>{const o={configVersion:1,pollIntervalMs:2500,preAstraPalette:'',effortMemoryMap:F({}),themePrefs:F({})},d=(k,v)=>Object.defineProperty(o,k,{value:v});for(const p of'auto=language themeOverride telemetryModule effortSliderModule hostLocalization;off=thoughtTranslate convRipple sidebarNavFold projectPartitions sidebarStudio autoUpdate permissionIconTone sidePanelVerticalTabs customCss promptEnhancer contextGuard composerDrafts batterySaver sideStageMiniPod;1=homeRipple homeGlow composerRestyle sidebarRestyle smoothCaret contextMenu showDownloadableContent titlebarIconBlend themeAutoUpdate;0=ignoreReducedMotion sidebarCompact codeLigatures autoArchiveOnExit prismDockPinned telemetrySpeedCard telemetryPassiveQuotaOnly;=chatFontCustom codeFontCustom hiddenDockTabs uiFontCustom terminalFontCustom telemetryMetrics telemetryCardOrder;default=chatFont codeFont uiFontSize uiFont terminalFont;studio=homeLayout placeholderStyle;balanced=performanceMode cornerStyle;on=composerPrismRim effortMemory omniModule storageGuard hostPerf inlineDiff strictInputFocus codexFlow sideStage nativeSkin convReorder;@=palette:obsidian lightPreset:crystal darkAura:subtle darkAuraStyle:prism motionLevel:ultra targetFps:180 telemetryQuotaMode:compact telemetryVialMode:vial periodicModelPicker:standard thoughtTrigger:preload mascot:crab logoInk:accent scrollBottomMotion:smooth accentTone:follow ambientIntensity:100 thoughtView:immersive linkTarget:builtin updateChannel:stable themeId:classic borealisHomePreset:terracotta userBubbleStyle:classic chatFontWeight:standard spinnerTone:classic compactThreshold:80'.split(';')){const[g,vs]=p.split('=');for(const x of vs.split(' '))if(g==='@'){const[k,v]=x.split(':');o[k]=v;}else o[x]=g==='1'?!0:g==='0'?!1:g;}d('features',F({wallpaper:!0,mascot:!0,ai:!0}));for(const x of'lang:auto homeMode:studio ripple:on composer:on promptStyle:studio sidebar:on'.split(' '))d(...x.split(':'));return F(o);})()/* CH20_ELIDE_END */;
 const iO=(v)=>!!(v&&typeof v==='object'&&!isA(v));
 const iF=(v)=>typeof v==='function',iS=(v)=>typeof v==='string',iB=(v)=>typeof v==='boolean';
 const yn=(v)=>(v?'true':'false'),qs=(n,s)=>n?.querySelector?.(s);
@@ -56,7 +56,7 @@ function createDockShell(io={}){
  const pickRet=()=>{const a=D?.activeElement;if(a&&!host?.contains?.(a)&&a!==D.body)rAn=a;};
  const syMt=()=>{const mt=effM(),h=D?.documentElement;if(h&&(S.config?.themeId==='borealis'||ga(h,'data-ag-borealis-motion')))sa(h,'data-ag-borealis-motion',mt);if(mt!==lastMt){lastMt=mt;ok(()=>{const CE=W?.CustomEvent;if(iF(CE)){const dt={motionLevel:mt,effectiveMotion:mt,off:mt==='off'};W?.dispatchEvent?.(new CE('ag-br:motion-change',{detail:dt}));D?.dispatchEvent?.(new CE('ag-br:motion-change',{detail:dt}));}});}};
  const sH=(p)=>{if(!iO(p))return;ok(()=>W?.__agPrism?.sync?.(p));if(p.userBubbleStyle!==U||p.permissionIconTone!==U)ok(()=>W?.__agPrismVisualAccents?.sync?.(S.config));if(p.palette!==U||p.themeOverride!==U||p.lightPreset!==U||p.accentTone!==U||p.cornerStyle!==U||p.nativeSkin!==U)ok(()=>W?.__agPrismNativeSkin?.sync?.(S.config));if(p.motionLevel!==U||p.performanceMode!==U||p.ignoreReducedMotion!==U||p.themeId!==U)syMt();};
- const cD=async(a,p={})=>{const bEp=ep,frc=/^(?:snapshot-restore|config-(?:import|reset(?:-preferences)?))$/.test(a),wr=frc||/^(?:module-(?:disable|enable|undo)|ai-clear-keys|dlc-(?:install|uninstall|import-zip|set-enabled)|config-patch|dock-set-width)$/.test(a),hE=iO(p)&&Nu(p.clientEpoch)>0,py=wr&&!hE?{...(iO(p)?p:null),clientEpoch:nEp()}:p;let r,okR=!1;if(wr)dInF++;try{r=await B.callDock(a,py,W);okR=!!(r&&r.ok!==!1);}finally{if(wr){dInF=M(0,dInF-1);if(!okR&&!hE)aFl();}}if(okR&&iO(r.config)&&wr){aCfg(r.config,!0,bEp,frc);ht.syncWidth?.();}if(okR&&/^dlc-(?:install|uninstall|import-zip|set-enabled)$/.test(a)){S.dlcState=null;S.dlcEpoch=(S.dlcEpoch||0)+1;}return r;};
+ const cD=async(a,p={})=>{const bEp=ep,frc=/^(?:snapshot-restore|config-(?:import|reset(?:-preferences)?))$/.test(a),wr=frc||/^(?:module-(?:disable|enable|undo)|ai-clear-keys|dlc-(?:install|uninstall|import-zip|set-enabled)|config-patch|dock-set-width)$/.test(a),hE=iO(p)&&Nu(p.clientEpoch)>0,py=wr&&!hE?{...(iO(p)?p:null),clientEpoch:nEp()}:p;let r,okR=!1;if(wr)dInF++;try{r=await B.callDock(a,py,W);okR=!!(r&&r.ok!==!1);}finally{if(wr){dInF=M(0,dInF-1);if(!okR&&!hE)aFl();}}if(okR&&iO(r.config)&&wr){aCfg(r.config,!0,bEp,frc);ht.syncWidth?.();}if(okR&&/^dlc-(?:install|uninstall|import-zip|set-enabled)$/.test(a)){S.dlcState=null;S.themeManifest=null;S.dlcEpoch=(S.dlcEpoch||0)+1;}return r;};
  const cW=(a,p={})=>B.callWallpaper(a,a==='save-config'?(iO(p)&&Nu(p.clientEpoch)>0?p:{...(iO(p)?p:null),clientEpoch:++wpEp}):p,W);
  const bO={el,t,doc:D,win:W,state:S,defaultConfig:dfc,patchConfig:pCf,toastTimers:tT,isDestroyed:()=>dead};
  const toast=(m,o='info')=>B.showToast(tstL,m,o,bO);
@@ -68,7 +68,7 @@ function createDockShell(io={}){
  const chkD=(go)=>{const tab=S[AT],ds=aDG(tab);if(!ds.length){go?.();return!0;}const sv=ds.filter((g)=>iF(g?.save)),drop=(cl)=>{dG.delete(tab);cl?.();go?.();},b={title:t('dirtyLeaveTitle'),body:t('dirtyLeaveDesc')};oM(sv.length?{...b,actions:[{label:t('dirtyLeaveStay'),onClick:(cl)=>cl?.()},{label:t('dirtyLeaveDiscard'),danger:!0,onClick:drop},{label:t('aiSaveAndLeave'),primary:!0,onClick:async(cl)=>{for(const g of sv)if(!(await g.save()))return!1;drop(cl);return!0;}}]}:{...b,confirmText:t('dirtyLeaveDiscard'),cancelText:t('dirtyLeaveStay'),danger:!0,onConfirm:()=>{drop();return!0;}});return!1;};
  const cQT=()=>{qDebT=cTm(qDebT);},clrQ=()=>{cQT();kbIdx=-1;S[SQ]='';mem.lastSearchQuery='';if(qEl)qEl.value='';if(cBtn)cBtn.hidden=!0;};
  const sS=()=>{if(inSS||dead)return;const s=gSt();if(!iF(s?.syncFromShell))return;inSS=1;try{ok(()=>s.syncFromShell({config:S.config,themeOverride:S.config.themeOverride,resolvedTheme:S.theme,lang:S.lang}));}finally{inSS=0;}};
- const aCfg=(r,auth=!0,bEp=-1,frc=!1)=>{if(!iO(r))return null;const n=nPt(r),out={},eq=hm?.eqCfg||B.eqVal;for(const[k,v]of E(n)){if(k[0]==='_'&&k[1]==='_')continue;if(auth&&((bEp>=0&&(kEp.get(k)||0)>bEp)||(!frc&&kPd.has(k))))continue;const ch=!eq(S.config[k],v);if(ch)S.config[k]=v;if(auth){lCfg[k]=v;if(frc&&kPd.has(k)){kPd.delete(k);kEp.set(k,ep);}}if(ch)out[k]=v;}if(PK in out)S.pinned=!!out[PK];if('language' in out||'lang' in out){S.lang=B.normalizeLang(S.config.language,D,W);hydLang(S.lang);}if('motionLevel'in out||'performanceMode'in out||'ignoreReducedMotion'in out)syMt();K(out).length&&sS();return out;};
+ const aCfg=(r,auth=!0,bEp=-1,frc=!1)=>{if(!iO(r))return null;const n=nPt(r),out={},eq=hm?.eqCfg||B.eqVal;for(const[k,v]of E(n)){if(k[0]==='_'&&k[1]==='_')continue;if(auth&&((bEp>=0&&(kEp.get(k)||0)>bEp)||(!frc&&kPd.has(k))))continue;const ch=!eq(S.config[k],v);if(ch)S.config[k]=v;if(auth){lCfg[k]=v;if(frc&&kPd.has(k)){kPd.delete(k);kEp.set(k,ep);}}if(ch)out[k]=v;}if('themeId' in out)S.themeManifest=null;if(PK in out)S.pinned=!!out[PK];if('language' in out||'lang' in out){S.lang=B.normalizeLang(S.config.language,D,W);hydLang(S.lang);}if('motionLevel'in out||'performanceMode'in out||'ignoreReducedMotion'in out)syMt();K(out).length&&sS();return out;};
  const gMod=()=>hm?.collectMods?hm.collectMods(S,dfc,SKM,gSt()):[];
  const clrFR=()=>{if(fRT){tT.delete(fRT);fRT=cTm(fRT);}};
  const cTb=()=>{clrFR();main?.querySelectorAll?.(`[${TI}="prism-wp-we-slot"]`)?.forEach?.((n)=>{const d=n.__agWePropsDispose;if(d){n.__agWePropsDispose=0;ok(d);}});while(clns.length)ok(()=>clns.pop()());clrT(gT);dock?.classList?.remove?.('is-ghosting','has-ghost-anchor');};
@@ -93,23 +93,78 @@ function createDockShell(io={}){
  const draw=(o={})=>{if(!main||dead||!S.open)return;sAT();const q=S[SQ].trim(),kp=o.preserveScroll!==!1,top=kp?main.scrollTop||0:0,opF=kp&&!q&&!S[MO]?new Set():null;mCtl?.beforeDraw?.(!!opF);if(opF){const ds=main.querySelectorAll?.('details')||[];for(let i=0;i<ds.length;i++)if(ds[i].open||ds[i].hasAttribute?.('open'))opF.add(fKey(ds[i],i));}cTb();B.clearNode(main);if(q)dS(q);else if(S[MO])dM();else{const{modules,slots}=reg(W),m=modules[S[AT]];if(iF(m?.render))try{m.render(main,ctx);}catch(e){empty(B.formatClientHumanError(e,S,D,W).what||B.tx(ctx,'er.gen.w'),' is-error');}else empty(t('searchNoMatch'));for(const s of slots)if(s?.tab===S[AT]&&iF(s.render))rSl(s.section?(qs(main,`[data-dock-section="${s.section}"]`)||main):main,S[AT],s.section);if(opF&&opF.size){const ds=main.querySelectorAll?.('details')||[];for(let i=0;i<ds.length;i++)if(opF.has(fKey(ds[i],i))){ds[i].open=!0;sa(ds[i],'open','');}}S[HS]&&lH();}if(kp&&top>0)main.scrollTop=top;mCtl?.afterDraw?.();};
  const chr=()=>{ht.thm();ht.lay();uH();},dPr=()=>S.open&&!isD()&&draw(P1);
  const stlP=(e,r)=>{const{ep:qEp,keys,prev,ap,o}=e,rc=iO(r?.config)?nPt(r.config):null,okR=!!(r&&r.ok!==!1),upd={};let any=0;for(const k of keys){if(kEp.get(k)!==qEp)continue;if(kPd.get(k)===qEp)kPd.delete(k);const has=rc&&(k in rc),v=has?rc[k]:(okR?ap[k]:(k in lCfg?lCfg[k]:prev[k]));if(okR||has)lCfg[k]=v;if(!okR||(has&&!B.eqVal(S.config[k],v))){upd[k]=v;any=1;}}if(okR&&rc)aCfg(rc,!0,qEp,!1);if(any){aCfg(upd,!1);if(okR||o?.syncHost!==!1)sH(upd);chr();ht.syncWidth?.();dPr();if(!okR&&!r?.silent)shErr((r?.humanError||r?.code||r?.error||r?.offline||r?.timeout)?r:{code:'config_write_failed'});}if(!okR)aFl();};
- const errO=(e)=>({ok:!1,error:St(e?.message||e||'config_write_failed')}),finId=(id,r)=>{const e=pSet.get(+id);if(!e)return 0;pSet.delete(+id);if(e.t)e.t=cTm(e.t);stlP(e,r);return 1;},onSettingRes=(id,res)=>finId(id,res)?!0:(pSR?ok(()=>pSR(id,res)):!1);
+ const errO=(e)=>({ok:!1,error:St(e?.message||e||'config_write_failed')}),finId=(id,r)=>{const e=pSet.get(+id);if(!e)return 0;pSet.delete(+id);if(e.t)e.t=cTm(e.t);settleWrite(e,r);return 1;},onSettingRes=(id,res)=>finId(id,res)?!0:(pSR?ok(()=>pSR(id,res)):!1);
  const hasDB=()=>iF(W?.__agPrismDockCall)||(iF(W?.__agPrismDockBridge?.call)&&(!iF(W.__agPrismDockBridge.isOnline)||W.__agPrismDockBridge.isOnline()));
  const hydLang=(lg)=>{const lc=St(lg||S.lang||'').trim();if(!lc||lc==='en'||dead||!hasDB()||lReq.has(lc))return;const ex=gf('__agPrismDockI18n',W);if(ex?.packs?.[lc]||ex?.dict?.[lc]||ex?.[lc])return;lReq.add(lc);void B.callDock('dock-i18n-pack',{lang:lc},W).then((r)=>{if(dead||!r||r.ok===!1||!iO(r.dict))return;const k=St(r.lang||lc),cur=gf('__agPrismDockI18n',W)||{packs:{}};if(!iO(cur.packs))cur.packs={};cur.packs[k]=r.dict;ok(()=>{G.__agPrismDockI18n=cur;if(W&&W!==G)W.__agPrismDockI18n=cur;});if(S.lang===lc||S.lang===k){uH();dPr();}}).catch(()=>{}).finally(()=>{lReq.delete(lc);});};
  const hydCfg=()=>{if(cfgHyd||!hasDB())return;cfgHyd=1;const bEp=ep;void B.callDock('get-state',{},W).then((r)=>{if(!dead&&r&&r.ok!==!1&&iO(r.config))hm?.hydCfg?.(R,r.config,bEp);}).catch(()=>{}).finally(()=>{cfgHyd=0;});};
  const hydWp=()=>{if(wpHyd||cHd().has('wallpaper')||!gSt()||!iF(W?.__agPrismWallpaperCall))return;wpHyd=1;void cW('get-state',{}).then((r)=>{if(!dead&&r&&r.ok!==!1)hm?.hydWp?.(R,r);}).catch(()=>{}).finally(()=>{wpHyd=0;});};
- function pCf(p,o={}){
-  if(!iO(p))return;const ap=nPt(p),ks=K(p),keys=K(ap);if(!keys.length)return;
-  const prev={};for(const k of keys)prev[k]=S.config[k];
-  const sd=W?.__agPrismSetting||W?.__agClaudeStyleSetting,canSd=iF(sd),hasBr=hasDB();
-  if(canSd||hasBr)hadTr=1;const doP=o.persist!==!1&&(canSd||hasBr||hadTr),reqEp=doP?nEp():0;
-  if(doP)for(const k of keys){kEp.set(k,reqEp);kPd.set(k,reqEp);}
-  aCfg(ap,!1);if(!doP)for(const k of keys)if(!kPd.has(k))lCfg[k]=ap[k];
-  if(o.syncHost!==!1)sH(ap);chr();if(S.open&&o.silent!==!0&&o.rerender!==!1)draw(P1);
-  if(!doP)return;const ent={ep:reqEp,keys,prev,ap,o,t:0};
-  if(canSd){const id=sReq++;if(pSet.size>32)finId(pSet.keys().next().value,{ok:!1,silent:!0});ent.t=sT(()=>finId(id,{ok:!1,timeout:!0,error:'rpc_timeout'}),15000);pSet.set(id,ent);const py=JSON.stringify({id,clientEpoch:reqEp,...(ks.length===1?{key:ks[0],value:p[ks[0]]}:{action:'patch-batch',entries:p})});try{const x=sd(py);if(iF(x?.then))x.then((r)=>iO(r)&&finId(id,r),(e)=>finId(id,errO(e)));}catch(e){finId(id,errO(e));}}
-  else if(hasBr)void cD('config-patch',{entries:p,clientEpoch:reqEp}).then((r)=>stlP(ent,r),(e)=>stlP(ent,errO(e)));
-  else stlP(ent,{ok:!1,offline:!0,error:'bridge_offline'});
+ function settleWrite(entry, reply) {
+   const current = !dead && entry.keys.every(k => kEp.get(k) === entry.ep);
+   if (!dead) stlP(entry, reply);
+   entry.resolve?.(current && reply?.ok === true ? reply : { ok: false });
+ }
+ function pCf(patch, opts = {}) {
+  if (!iO(patch)) return;
+  const normalizedPatch = nPt(patch);
+  const rawKeys = K(patch);
+  const keys = K(normalizedPatch);
+  if (!keys.length) return;
+
+  const prev = {};
+  for (const k of keys) prev[k] = S.config[k];
+
+  const settingSender = W?.__agPrismSetting || W?.__agClaudeStyleSetting;
+  const canSend = iF(settingSender);
+  const hasBridge = hasDB();
+  if (canSend || hasBridge) hadTr = 1;
+
+  // Fail-closed persistence: always enforce write confirmation unless caller explicitly opts out ({ persist: false }).
+  const shouldPersist = opts.persist !== false;
+  const reqEp = shouldPersist ? nEp() : 0;
+  if (shouldPersist) {
+    for (const k of keys) {
+      kEp.set(k, reqEp);
+      kPd.set(k, reqEp);
+    }
+  }
+
+  aCfg(normalizedPatch, false);
+  if (!shouldPersist) {
+    for (const k of keys) {
+      if (!kPd.has(k)) lCfg[k] = normalizedPatch[k];
+    }
+  }
+  if (opts.syncHost !== false) sH(normalizedPatch);
+  chr();
+  if (S.open && opts.silent !== true && opts.rerender !== false) draw(P1);
+  if (!shouldPersist) return;
+
+  const ent = { ep: reqEp, keys, prev, ap: normalizedPatch, o: opts, t: 0 };
+  // Theme actions may trigger a second view. Report the acknowledged result
+  // so a failed or superseded selection cannot publish stale state.
+  const confirmation = keys.includes('themeId') ? new Promise(resolve => { ent.resolve = resolve; }) : undefined;
+  if (canSend) {
+    const id = sReq++;
+    if (pSet.size > 32) finId(pSet.keys().next().value, { ok: false, silent: true });
+    ent.t = sT(() => finId(id, { ok: false, timeout: true, error: 'rpc_timeout' }), 15000);
+    pSet.set(id, ent);
+    const payload = JSON.stringify({
+      id,
+      clientEpoch: reqEp,
+      ...(rawKeys.length === 1 ? { key: rawKeys[0], value: patch[rawKeys[0]] } : { action: 'patch-batch', entries: patch }),
+    });
+    try {
+      const res = settingSender(payload);
+      if (iF(res?.then)) res.then((r) => iO(r) && finId(id, r), (e) => finId(id, errO(e)));
+    } catch (e) {
+      finId(id, errO(e));
+    }
+  } else if (hasBridge) {
+    void cD('config-patch', { entries: patch, clientEpoch: reqEp }).then((r) => settleWrite(ent, r), (e) => settleWrite(ent, errO(e)));
+  } else {
+    settleWrite(ent, { ok: false, offline: true, error: 'bridge_offline' });
+  }
+  return confirmation;
  }
  const rSc=(tg)=>{const v=mem.sTop[tg];if(!main||!(v>0))return;main.scrollTop=v;if(main.scrollTop<v){const fn=()=>{if(!dead&&S.open&&S[AT]===tg&&main&&main.scrollTop===0)main.scrollTop=v;};qA(fn);const id=sT(()=>{tT.delete(id);fn();},180);tT.add(id);}};
  function swT(id,sub='',o={}){
@@ -214,7 +269,12 @@ function createDockShell(io={}){
  function destroy(){
   if(dead)return;close({immediate:!0,restoreFocus:!1});dead=R.d=1;cCT();cQT();clrFR();
   rzR&&qA(rzR,1);rzR=0;if(stUnsub){ok(stUnsub);stUnsub=0;}dG.clear();
-  for(const e of pSet.values())cTm(e?.t);pSet.clear();kPd.clear();
+  for (const entry of pSet.values()) {
+    cTm(entry.t);
+    entry.resolve?.({ ok: false });
+  }
+  pSet.clear();
+  kPd.clear();
   if(W&&W.__agPrismSettingResolve===onSettingRes)ok(()=>{if(pSR)W.__agPrismSettingResolve=pSR;else delete W.__agPrismSettingResolve;});
   clrT(tT);ht.destroy();(bound||docB)&&setEv(0);B.disposeWindowRpcs?.(W);
   for(const x of[G,W])ok(()=>{if(x?.__agPrismDockShuttle===shuttle)delete x.__agPrismDockShuttle;});

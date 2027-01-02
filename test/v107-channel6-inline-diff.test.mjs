@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readCommonCs } from './helpers/read-cs-sources.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -375,7 +376,7 @@ test('Channel 1 size budget, Channel 6 XSS/CSS hygiene, A3 attrs, and C#/Swift C
   }
 
   // 4) C# & Swift installer Channel 6 parity
-  const csCdp = fs.readFileSync(path.join(ROOT, 'installer', 'common', 'CdpClient.cs'), 'utf8');
+  const csCdp = readCommonCs();
   const swiftCdp = fs.readFileSync(path.join(ROOT, 'installer', 'macos', 'Common', 'CdpClient.swift'), 'utf8');
   assert.ok(csCdp.includes('BuildInlineDiffExpression') && csCdp.includes('InlineDiffRemoveExpression'));
   assert.ok(swiftCdp.includes('buildInlineDiffExpression') && swiftCdp.includes('inlineDiffRemoveExpression'));

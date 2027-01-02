@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readCommonCs } from './helpers/read-cs-sources.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -629,7 +630,7 @@ test('prism-rim-canvas 2D 渐变按尺寸/主题缓存复用、切换失效重�
 });
 
 test('原生 C# / Swift 注入器对齐 N8 __pmAuto & resolveAutoBootPerfMode、configRefresh G.__agDomBus 兜底与代码签名口径一致', () => {
-  const csSrc = fs.readFileSync(path.join(ROOT, 'installer', 'common', 'CdpClient.cs'), 'utf8');
+  const csSrc = readCommonCs();
   const swiftSrc = fs.readFileSync(path.join(ROOT, 'installer', 'macos', 'Common', 'CdpClient.swift'), 'utf8');
   const ch1TplSrc = fs.readFileSync(path.join(ROOT, 'src', 'compiler', 'ch1-templates.cjs'), 'utf8');
   const signDoc = fs.readFileSync(path.join(ROOT, 'docs', 'CODE_SIGNING_POLICY.md'), 'utf8');

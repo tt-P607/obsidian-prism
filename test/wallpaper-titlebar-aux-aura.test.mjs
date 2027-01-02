@@ -690,3 +690,152 @@ test('10. Wave R Track 3: wallpaper-runtime binds PRISM_EVS only on window (no d
     assert.equal(winListeners.get(ev)?.size || 0, 0, `destroy() must unbind ${ev} from window`);
   }
 });
+
+test('10. Issue #578: Wallpaper Clear surface disables -40px bleed via data-ag-wp-no-bleed="1" on plugin iframe/webview pages across Light & Dark while preserving conversation bleed', () => {
+  const opticsLayout = require(path.join(WP_DIR, 'optics-layout.js'));
+  const wpClientMod = require(path.join(WP_DIR, 'wallpaper-client.js'));
+
+  // 1) CSS constants & both Dark/Light WP_BLEED_CLEAR rules exclude [data-ag-wp-no-bleed="1"]
+  assert.equal(opticsCss.WALLPAPER_NO_BLEED_ATTR, 'data-ag-wp-no-bleed');
+  assert.ok(opticsCss.HTML_ATTRS.includes('data-ag-wp-no-bleed'));
+  const darkCss = opticsCss.getWallpaperCssForMode('dark');
+  const lightCss = opticsCss.getWallpaperCssForMode('light');
+  for (const [label, css] of [['dark', darkCss], ['light', lightCss]]) {
+    assert.ok(
+      css.includes('[data-ag-wp-no-bleed="1"]){& [data-main-content-body]{margin-top:-40px !important;padding-top:0 !important;}'),
+      `${label} WP_BLEED_CLEAR -40px rule must exclude [data-ag-wp-no-bleed="1"]`
+    );
+    assert.ok(
+      css.includes('[data-ag-wp-no-bleed="1"]) [data-main-content-body] [data-testid="autoscroll-viewport"]{scroll-padding-top:48px !important;}'),
+      `${label} WP_BLEED_CLEAR scroll-padding rule must exclude [data-ag-wp-no-bleed="1"]`
+    );
+  }
+
+  // 2) optics-layout measureLayoutMetrics & ResizeObserver tracking across embed/non-scroll/conversation cases
+  const mkNode = (tag, attrs = {}, children = []) => {
+    const map = new Map(Object.entries(attrs));
+    const el = {
+      tagName: tag.toUpperCase(),
+      isConnected: true,
+      hidden: false,
+      style: {},
+      children: [...children],
+      getAttribute: (k) => (map.has(k) ? map.get(k) : null),
+      hasAttribute: (k) => map.has(k),
+      contains(target) {
+        if (target === el) return true;
+        return el.children.some((c) => c.contains?.(target));
+      },
+      querySelector(sel) {
+        const parts = sel.split(',').map((s) => s.trim());
+        const matchOne = (node, part) => {
+          if (part === 'iframe' || part === 'webview') return node.tagName.toLowerCase() === part;
+          const m = /^\[([^=\]]+)(?:="([^"]*)")?\]$/.exec(part);
+          if (m) return m[2] === undefined ? node.hasAttribute(m[1]) : node.getAttribute(m[1]) === m[2];
+          return false;
+        };
+        const walk = (list) => {
+          for (const ch of list) {
+            if (parts.some((p) => matchOne(ch, p))) return ch;
+            const nested = walk(ch.children || []);
+            if (nested) return nested;
+          }
+          return null;
+        };
+        return walk(el.children);
+      },
+    };
+    return el;
+  };
+  const mkDocForBody = (bodyChildren) => {
+    const mainBody = mkNode('div', { 'data-main-content-body': '' }, bodyChildren);
+    const root = mkNode('body', {}, [mainBody]);
+    return {
+      mainBody,
+      doc: {
+        body: root,
+        documentElement: { getAttribute: () => null },
+        querySelector: (sel) => root.querySelector(sel),
+      },
+    };
+  };
+
+  // Global MCP App iframe page (no autoscroll-viewport) -> mainNoBleed=true & mainBody observed
+  const observed = new Set();
+  const fakeRo = { observe: (n) => observed.add(n), unobserve: (n) => observed.delete(n) };
+  const observedResizeNodes = new Set();
+  const iframePage = mkDocForBody([mkNode('iframe', { src: 'http://127.0.0.1:9000/app' })]);
+  const mIframe = opticsLayout.measureLayoutMetrics(iframePage.doc, { innerWidth: 1440, innerHeight: 900 }, {
+    resizeObserver: fakeRo, observedResizeNodes, enabled: true, prevMetrics: opticsLayout.createDefaultLayoutMetrics(),
+  });
+  assert.equal(mIframe.mainNoBleed, true, 'Plugin iframe page must set mainNoBleed=true');
+  assert.equal(mIframe._changed, true, 'mainNoBleed flip must mark layout metrics changed');
+  assert.equal(observed.has(iframePage.mainBody), true, 'ResizeObserver must observe [data-main-content-body]');
+
+  // Electron webview plugin page -> mainNoBleed=true
+  const webviewPage = mkDocForBody([mkNode('webview', { src: 'https://example.local' })]);
+  assert.equal(opticsLayout.measureLayoutMetrics(webviewPage.doc, { innerWidth: 1440, innerHeight: 900 }).mainNoBleed, true);
+
+  // Non-iframe plugin/custom page lacking autoscroll-viewport -> mainNoBleed=true
+  const customPage = mkDocForBody([mkNode('div', { 'data-testid': 'plugin-settings-root' })]);
+  assert.equal(opticsLayout.measureLayoutMetrics(customPage.doc, { innerWidth: 1440, innerHeight: 900 }).mainNoBleed, true);
+
+  // Regular conversation page with autoscroll-viewport -> mainNoBleed=false (preserves Clear header bleed)
+  const convPage = mkDocForBody([mkNode('div', { 'data-testid': 'autoscroll-viewport' })]);
+  assert.equal(opticsLayout.measureLayoutMetrics(convPage.doc, { innerWidth: 1440, innerHeight: 900 }).mainNoBleed, false);
+
+  // Regular conversation containing an inline MCP widget iframe INSIDE autoscroll-viewport -> mainNoBleed=false
+  const inlineWidgetConv = mkDocForBody([
+    mkNode('div', { 'data-testid': 'autoscroll-viewport' }, [mkNode('iframe', { src: 'about:blank' })]),
+  ]);
+  assert.equal(opticsLayout.measureLayoutMetrics(inlineWidgetConv.doc, { innerWidth: 1440, innerHeight: 900 }).mainNoBleed, false);
+
+  const hidden = Object.assign(mkNode('iframe'), { hidden: true });
+  const outside = mkNode('webview');
+  const viewport = inlineWidgetConv.mainBody.children[0];
+  inlineWidgetConv.mainBody.querySelectorAll = sel => sel === 'iframe,webview'
+    ? [hidden, viewport.children[0], outside] : [viewport];
+  assert.equal(opticsLayout.measureLayoutMetrics(inlineWidgetConv.doc, {}).mainNoBleed, true);
+  outside.hidden = true;
+  assert.equal(opticsLayout.measureLayoutMetrics(inlineWidgetConv.doc, {}).mainNoBleed, false);
+
+  // 3) End-to-end wallpaper client syncs data-ag-wp-no-bleed="1" in Dark & Light modes and cleans up cleanly
+  const { doc, win } = createSettingsMiniDom();
+  const mainBody = doc.createElement('div');
+  mainBody.setAttribute('data-main-content-body', '');
+  const pluginIframe = doc.createElement('iframe');
+  mainBody.appendChild(pluginIframe);
+  doc.body.appendChild(mainBody);
+  const client = wpClientMod.createWallpaperClient({ window: win, document: doc });
+  try {
+    client.attachRuntimeModules();
+    const wpCfg = {
+      schemaVersion: 2,
+      enabled: true,
+      slots: {
+        dark: { source: { kind: 'builtin', builtinId: 'obsidian-caustics' }, stage: 'melt', directorMood: 'auto' },
+        light: { source: { kind: 'builtin', builtinId: 'obsidian-caustics' }, stage: 'melt', directorMood: 'auto' },
+      },
+    };
+    doc.documentElement.setAttribute('data-ag-cs-theme', 'dark');
+    client.applyConfig(wpCfg);
+    assert.equal(doc.documentElement.getAttribute('data-ag-wp-surface'), 'clear');
+    assert.equal(doc.documentElement.getAttribute('data-ag-wp-no-bleed'), '1', 'Dark Clear mode must set data-ag-wp-no-bleed="1" on plugin iframe page');
+
+    doc.documentElement.setAttribute('data-ag-cs-theme', 'light');
+    client.applyConfig(wpCfg);
+    assert.equal(doc.documentElement.getAttribute('data-ag-wp-surface'), 'clear');
+    assert.equal(doc.documentElement.getAttribute('data-ag-wp-no-bleed'), '1', 'Light Clear mode must set data-ag-wp-no-bleed="1" on plugin iframe page');
+
+    // Switch back to conversation view -> removes data-ag-wp-no-bleed
+    pluginIframe.remove();
+    const scrollVp = doc.createElement('div');
+    scrollVp.setAttribute('data-testid', 'autoscroll-viewport');
+    mainBody.appendChild(scrollVp);
+    client.applyConfig(wpCfg);
+    assert.equal(doc.documentElement.getAttribute('data-ag-wp-no-bleed'), null, 'Conversation view must clear data-ag-wp-no-bleed');
+  } finally {
+    client.destroy();
+  }
+  assert.equal(doc.documentElement.getAttribute('data-ag-wp-no-bleed'), null, 'destroy() must leave 0 data-ag-wp-no-bleed residue');
+});

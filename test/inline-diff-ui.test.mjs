@@ -560,3 +560,75 @@ test('Wave 5 Slice 5-A: toggle open->close (noAnim & animated) and destroy() lea
   }
   assert.equal(docListeners.get('pointerup')?.length || 0, 0, 'destroy() must detach all document pointerup listeners');
 });
+
+test('inline-diff error states show exact reason + sidebar button, short-circuit symlink checkPath, and readStepMeta walks deeper than 8 fibers', async () => {
+  const vm = require('node:vm');
+  const bridgeSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'host-ls-bridge.js'), 'utf8');
+  let deepFiber = { memoizedProps: { stepIndex: 14, cascadeId: 'cid-deep-14', uri: 'file:///repo/deep.ts' }, return: null };
+  for (let i = 0; i < 13; i += 1) deepFiber = { memoizedProps: {}, return: deepFiber };
+  const deepEl = { __reactFiber$deep: deepFiber, getAttribute: () => null, closest: () => null };
+  const bWin = { document: {}, location: { pathname: '' }, WeakRef, Set, Object, Array, Number, String, Date };
+  bWin.window = bWin; bWin.globalThis = bWin;
+  vm.runInNewContext(bridgeSrc, bWin);
+  const deepMeta = bWin.__agPrismHostLsBridge.readStepMeta(deepEl);
+  assert.equal(deepMeta?.stepIndex, 14, 'readStepMeta must locate stepIndex beyond depth 8');
+  assert.equal(deepMeta?.cascadeId, 'cid-deep-14');
+  assert.equal(deepMeta?.uri, null, 'readStepMeta must NOT pull ancestor uri from depth >= 8');
+
+  const { doc, win, mk } = createDiffEnv();
+  const col = mk('div'); col.className = 'flex flex-col';
+  doc.body.appendChild(col);
+
+  let readCalls = 0;
+  win.__agPrismHostLsBridge = {
+    getLs: () => ({ getCodeActionDiff() {} }),
+    readCascadeId: () => 'cid-1',
+    readStepMeta: (el) => ({
+      uri: el.getAttribute('data-ag-diff-uri'),
+      cascadeId: 'cid-1',
+      stepIndex: /sym|chk-timeout/.test(el.getAttribute('data-ag-diff-uri') || '') ? 9 : null,
+      workspaceRoot: '/repo',
+    }),
+    callLs: async () => null,
+  };
+  win.__agPrismInlineDiffCall = (raw) => {
+    const req = JSON.parse(raw);
+    const err = req.uri.includes('sym') ? 'symlink_blocked' : 'timeout';
+    if (req.action === 'checkPath') {
+      queueMicrotask(() => win.__agPrismInlineDiffResolve?.(req.id, req.uri.includes('chk-timeout') ? { ok: false, error: 'timeout' } : { ok: true, allowed: false, sensitive: false, code: err }));
+      return;
+    }
+    readCalls += 1;
+    const readErr = req.uri.includes('missing') ? 'not_found' : 'timeout';
+    queueMicrotask(() => win.__agPrismInlineDiffResolve?.(req.id, { ok: false, error: readErr }));
+  };
+
+  const client = clientMod.createInlineDiffClient({ win, doc, getLang: () => 'zh-CN' });
+  try {
+    const cases = [
+      { uri: 'file:///repo/missing.ts', text: '文件已移动或删除' },
+      { uri: 'file:///repo/timeout.ts', text: '行内差异读取超时或失败' },
+      { uri: 'file:///repo/sym.md', text: '软链接文件暂不支持行内预览' },
+      { uri: 'file:///repo/chk-timeout.ts', text: '行内差异读取超时或失败' },
+      { uri: 'file:///repo/.env', text: '跳过行内预览' },
+    ];
+    for (const c of cases) {
+      let nativeClicks = 0;
+      const row = mk('div'); row.setAttribute('data-testid', 'tool-call-row'); row.setAttribute('data-ag-diff-uri', c.uri);
+      const badge = mk('span'); badge.setAttribute('data-testid', 'diff-line-count'); badge.setAttribute('data-ag-diff-uri', c.uri); badge.textContent = '+1 -0';
+      badge.addEventListener('click', () => { nativeClicks += 1; });
+      row.appendChild(badge); col.appendChild(row);
+      assert.equal(client.toggleInlineDiffPreview(badge, { noAnim: true }), true);
+      await new Promise((r) => setTimeout(r, 25));
+      const box = row.nextElementSibling;
+      assert.ok(box.textContent.includes(c.text), `Expected "${c.text}" for ${c.uri}, got "${box.textContent}"`);
+      const sbBtn = box.querySelector('[data-ag-diff-act="open-sidebar"]');
+      assert.ok(sbBtn, `Expected sidebar fallback button for ${c.uri}`);
+      sbBtn.click();
+      assert.equal(nativeClicks, 1, `Sidebar fallback button must trigger native click for ${c.uri}`);
+    }
+    assert.equal(readCalls, 2, 'symlink_blocked from checkPath must short-circuit doomed readInlineDiff RPC');
+  } finally {
+    client.destroy();
+  }
+});

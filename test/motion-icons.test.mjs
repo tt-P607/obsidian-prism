@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -319,7 +320,7 @@ test('bindMicroInteractions 幂等事件委托与 triggerIcon(copyBtn, "check") 
 test('syncHostAnimatedIcons: 粘贴附件删除按钮 (×) 不得被误判为 plus-spin (+)，新增附件按钮保持识别', () => {
   const vm = require('node:vm');
   const cdp = require(path.join(ROOT_DIR, 'cdp.js'));
-  const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
 
   const makeEl = (tag, attrsObj = {}) => {
     const attrs = new Map(Object.entries(attrsObj));

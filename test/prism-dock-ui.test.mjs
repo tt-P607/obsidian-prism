@@ -6,6 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { createSettingsMiniDom, assertCssHygiene, assertFileHygiene } from './helpers/mini-dom.mjs';
+import { resolveBorealisSourceDir, readBorealisSource } from './helpers/read-borealis-sources.mjs';
 
 const require = createRequire(import.meta.url);
 
@@ -686,6 +687,7 @@ test('9. Wave D-Fix P2-3: dock-shell patchConfig sends only incremental patch to
     addEventListener() {},
     removeEventListener() {},
     __agPrism: { sync(p) { syncCalls.push({ ...p }); } },
+    __agPrismSetting() { return Promise.resolve({ ok: true }); },
   });
   const dock = sandbox.__agPrismDock;
   dock.open({ tab: 'appearance' });
@@ -855,6 +857,7 @@ test('12. Wave O Dock dark stage lock without themeOverride mutation + wallpaper
       wpCalls.push(JSON.parse(raw));
       return Promise.resolve({ ok: true });
     },
+    __agPrismSetting() { return Promise.resolve({ ok: true }); },
   });
   doc.documentElement.setAttribute('data-ag-cs-theme', 'dark');
   doc.documentElement.setAttribute('data-ag-cs-theme-override', 'light');
@@ -2505,6 +2508,7 @@ test('26. Phase 2 UI/UX closure: Ch22 Appearance controls, stale themeId fallbac
     removeEventListener(type, fn) { winListeners.get(type)?.delete(fn); },
     __agPrismVisualAccents: { sync: (cfg) => vaSyncs.push({ ...cfg }) },
     __agPrismWallpaperCall: (raw) => { wpCalls.push(JSON.parse(raw)); return Promise.resolve({ ok: true }); },
+    __agPrismSetting: () => Promise.resolve({ ok: true }),
   });
 
   const bridges = win.__agPrismDockBridges;
@@ -6235,14 +6239,18 @@ test('Dock Gallery Brief: two-tier .dock-dlc-node + v1.1.0, breathing cover card
   }
 });
 
-const borealisCompatPath = path.join(process.env.PRISM_BOREALIS_SRC_DIR || path.resolve(ROOT, '../../prism-borealis-console/prism-dlc'), 'borealis-prism-compat.js');
-const hasBorealisCompat = fs.existsSync(borealisCompatPath);
+const borealisDirInfo = resolveBorealisSourceDir(
+  process.env.PRISM_BOREALIS_SRC_DIR,
+  path.resolve(ROOT, '../../prism-borealis-console/prism-dlc')
+);
+const borealisCompatPath = path.join(borealisDirInfo.dir, 'borealis-prism-compat.js');
+const hasBorealisCompat = borealisDirInfo.exists && fs.existsSync(borealisCompatPath);
 if (process.env.PRISM_BOREALIS_SRC_DIR) assert.ok(hasBorealisCompat, 'Explicit Borealis compatibility source is missing');
 
 test('Borealis Dock compatibility retains transparent wrappers and distinct nested DLC badges', {
   skip: hasBorealisCompat ? false : 'external Borealis sources not present',
 }, () => {
-  const compatSrc = fs.readFileSync(borealisCompatPath, 'utf8');
+  const compatSrc = readBorealisSource(borealisDirInfo.dir, 'borealis-prism-compat.js');
   assert.ok(compatSrc.includes('$Dmod-dlc-tree{$dmargin-left:0$!;padding-left:0$!}') || compatSrc.includes('$Dmod-dlc-tree{$d~r0~;padding-left:0$!}'), 'Borealis Dock compat must zero .dock-mod-dlc-tree left indent after removing border-left');
   assert.ok(!compatSrc.includes('$Dbridge-fallback,$Dtab-ai $Dsubblock,$8>$Pfold-body)'), 'Borealis :is() card rule must not include (0,3,0) $8>$Pfold-body selector that overrides transparent wrapper sections');
   assert.ok(compatSrc.includes('$Ddlc-node .micro-badge'), 'Borealis Dock compat must style nested .dock-dlc-node .micro-badge distinctly from ^wl well');

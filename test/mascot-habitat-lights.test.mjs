@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { readMascotRigSource } from './helpers/read-bundle-sources.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -390,7 +391,7 @@ test('4) pointer-events: none, 3-layer GPU CSS hygiene (0 filter:blur, 0 :has(, 
     const compiledBytes = Buffer.byteLength(chMascot.build({ ...cdp.DEFAULT_CONFIG, mascot: 'crab' }, { noDiskCache: true }), 'utf8');
     assert.ok(compiledBytes <= 147456, `Ch10 mascot compiled ${compiledBytes} B exceeds 147456 B`);
 
-    const rigSrc = fs.readFileSync(path.join(ROOT, 'dual-mascot-rig.js'), 'utf8');
+    const rigSrc = readMascotRigSource(ROOT);
     assert.equal(/\.innerHTML\s*=/.test(rigSrc), false);
   } finally {
     stage.dispose();

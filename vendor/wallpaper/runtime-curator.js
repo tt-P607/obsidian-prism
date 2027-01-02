@@ -129,12 +129,10 @@
         const hCls = html && html.classList;
         const bCls = body && body.classList;
         const dataTh = String(html?.getAttribute?.('data-theme') || body?.getAttribute?.('data-theme') || '').trim().toLowerCase();
-        const isLightNode = Boolean(
-          dataTh === 'light' ||
-          (hCls && (hCls.contains('theme-light') || hCls.contains('light-theme') || hCls.contains('light'))) ||
-          (bCls && (bCls.contains('theme-light') || bCls.contains('light-theme') || bCls.contains('light')))
-        );
-        theme = isLightNode ? 'light' : 'dark';
+        const isLightBody = Boolean(bCls && (bCls.contains('theme-light') || bCls.contains('light-theme') || bCls.contains('light')));
+        const isDarkBody = Boolean(bCls && (bCls.contains('theme-dark') || bCls.contains('dark-theme') || bCls.contains('dark')));
+        const isLightHtml = Boolean(hCls && (hCls.contains('theme-light') || hCls.contains('light-theme') || hCls.contains('light')));
+        theme = dataTh === 'light' ? 'light' : dataTh === 'dark' ? 'dark' : isLightBody ? 'light' : isDarkBody ? 'dark' : isLightHtml ? 'light' : 'dark';
       }
       return {
         theme,

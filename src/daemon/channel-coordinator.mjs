@@ -55,7 +55,7 @@ export function readCdpTreeSig(rootDir) {
   const recordFile = (rel, abs) => {
     try {
       const st = fs.lstatSync(abs);
-      if (!st.isSymbolicLink() && st.isFile()) parts.push(`${rel}:${st.mtimeMs}:${st.size}`);
+      if (!st.isSymbolicLink() && st.isFile()) parts.push(`${rel}:${st.mtimeMs}:${st.size}:${st.ctimeMs ?? 0}:${st.ino ?? 0}`);
     } catch {}
   };
   recordFile('cdp.js', path.join(rootDir, 'cdp.js'));
@@ -112,6 +112,8 @@ export function buildSidebarCleanupExpression(force = false) {
     ? ''
     : `const hasResidue = Boolean(
           window.__agPrismSidebar ||
+          window.__agPrismSidebarParts ||
+          globalThis.__agPrismSidebarParts ||
           document.getElementById('ag-prism-sidebar-studio-css') ||
           document.querySelector('[data-ag-prism-sidebar-owned="1"], .ag-prism-sidebar-studio, .ag-prism-sidebar-rail, .ag-prism-sidebar-popover, .ag-prism-sidebar-modal')
         );
@@ -124,7 +126,7 @@ export function buildSidebarCleanupExpression(force = false) {
         }
         try { window.__agPrismSidebar?.destroy?.({ preserveRuntimeState: false }); } catch {}
         try { delete window.__agPrismSidebar; } catch {}
-        for (const k of ['__agPrismSidebarHostOps', '__agPrismSidebarLastSendError', '__agPrismSidebarLastStartStage', '__agPrismSidebarLastStartFallback', '__agPrismSidebarLastSendFallback']) {
+        for (const k of ['__agPrismSidebarParts', '__agPrismSidebarHostOps', '__agPrismSidebarLastSendError', '__agPrismSidebarLastStartStage', '__agPrismSidebarLastStartFallback', '__agPrismSidebarLastSendFallback']) {
           try { delete window[k]; delete globalThis[k]; } catch {}
         }
         try { delete window.${SIDEBAR_BINDING}; } catch {}

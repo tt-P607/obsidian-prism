@@ -195,7 +195,7 @@ function syncResp(c,r,ui,syncSt){
   if(typeof r.authorizedRoot==='string')Object.assign(st,{authorized:!!r.authorizedRoot,authorizedRoot:r.authorizedRoot});
   if(A(r.items))Object.assign(st,{authorized:true,authorizedRoot:r.root||st.authorizedRoot||nx.config?.steam?.authorizedRoot||'',scanned:true,items:r.items});
   if(Object.keys(st).length)nx.steam=st;
-  for(const k of'diagnostics masterAssets studioBaseUrl studioPort serverRunning preWallpaperTheme'.split(' '))if(r[k]!==undefined)nx[k]=r[k];
+  for(const k of'diagnostics masterAssets studioBaseUrl studioPort serverRunning preWallpaperTheme preWallpaperHostMode'.split(' '))if(r[k]!==undefined)nx[k]=r[k];
   nx.activeSlotKey='dark';nx.effectiveSlotKey='dark';
   if(t)nx.studioToken=c.state.studioToken=t;c.state.wallpaper=nx;syncSt?.(c,nx);
 }

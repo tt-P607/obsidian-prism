@@ -21,25 +21,6 @@ export function extractHubPort(command) {
   return Number.isInteger(p) && p > 0 && p <= 65535 ? p : null;
 }
 
-export function httpLogPorts(log) {
-  const ports = new Set();
-  for (const match of String(log || '').matchAll(/listening on random port at (\d+) for HTTP(?:\s|$)/g)) {
-    const port = Number(match[1]);
-    if (port < 1 || port > 65535) continue;
-    ports.delete(port);
-    ports.add(port);
-  }
-  return [...ports].reverse();
-}
-
-export function parsePs(text, uid) {
-  return text.split(/\r?\n/).flatMap(line => {
-    const match = line.match(/^\s*(\d+)\s+(\d+)\s+(.+)$/);
-    if (!match || Number(match[2]) !== uid || !languageServer(match[3]) || !/--standalone\b/.test(match[3])) return [];
-    return [{ ProcessId: Number(match[1]), CommandLine: match[3] }];
-  });
-}
-
 export function parseLsof(text) {
   let pid = null;
   const ports = new Map();
@@ -147,8 +128,6 @@ function netstatSnapshot(text) {
   }
   return { ports: new Map([...ports].map(([pid, values]) => [pid, [...values]])), rejectedPids };
 }
-
-export function parseNetstat(text) { return netstatSnapshot(text).ports; }
 
 export function probeLoopbackPort(port, { timeoutMs = 400, signal, connect = createConnection } = {}) {
   if (!validPort(port) || !Number.isFinite(timeoutMs) || timeoutMs <= 0 || signal?.aborted) return Promise.resolve(false);
@@ -450,15 +429,4 @@ export function serverFromEnv(env = process.env, failedEndpoint = '') {
   if (!validPort(port)) return null;
   if (failedEndpoint && `${port}:${csrf}` === failedEndpoint) return null;
   return { port, csrf, pid: process.pid, mode: 'env' };
-}
-
-export function resolveEnvServer(env, slot, prevServer, force, nowTs) {
-  if (force && prevServer?.mode === 'env') {
-    slot._envFailedEndpoint = `${prevServer.port}:${prevServer.csrf}`;
-  }
-  const envServer = serverFromEnv(env, slot?._envFailedEndpoint || '');
-  if (!envServer) return null;
-  slot.server = envServer;
-  slot.discoveredAt = nowTs;
-  return envServer;
 }

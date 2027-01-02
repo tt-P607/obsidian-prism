@@ -6,6 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { listCommonCsFiles, listWatcherCsFiles, readSetupCs } from './helpers/read-cs-sources.mjs';
 
 import * as arch from '../sidecars/daemon/conversation-archive.mjs';
 import {
@@ -1699,9 +1700,19 @@ test('Adversarial review regressions: stop/auto-exit Map.size flush, v2.34 searc
     assert.equal(CJK_RE.test(errDump), false, `EN restore HOST_BUSY must not leak Chinese: ${errDump}`);
 
     // Three-platform installer --purge-data alignment for obsidian-prism-storage-guard-state.json
-    for (const rel of ['tools/install-plugin.cjs', 'installer/setup/Program.cs', 'installer/macos/Setup/main.swift']) {
-      const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
-      assert.ok(txt.includes('obsidian-prism-storage-guard-state.json'), `${rel} must include obsidian-prism-storage-guard-state.json in --purge-data`);
+    const installPluginPurgeSrc = [
+      'tools/install-plugin.cjs',
+      'src/platform/install-plugin/uninstall-flow.cjs',
+      'src/platform/install-manifest.cjs',
+    ]
+      .map((rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8'))
+      .join('\n');
+    for (const [label, txt] of [
+      ['tools/install-plugin.cjs + uninstall-flow.cjs', installPluginPurgeSrc],
+      ['installer/setup/*.cs', readSetupCs()],
+      ['installer/macos/Setup/main.swift', fs.readFileSync(path.join(ROOT, 'installer/macos/Setup/main.swift'), 'utf8')],
+    ]) {
+      assert.ok(txt.includes('obsidian-prism-storage-guard-state.json'), `${label} must include obsidian-prism-storage-guard-state.json in --purge-data`);
     }
 
     await daemon.stop(false);
@@ -2391,13 +2402,8 @@ test('Adversarial follow-up fixes: langProbe auto/html[lang] precedence, collaps
             '/r:System.Windows.Forms.dll',
             '/r:System.Drawing.dll',
             `/out:${watcherDll}`,
-            path.join(ROOT, 'installer/common/MiniJson.cs'),
-            path.join(ROOT, 'installer/common/CdpClient.cs'),
-            path.join(ROOT, 'installer/common/WindowsShortcut.cs'),
-            path.join(ROOT, 'installer/common/RuntimeChannels.cs'),
-            path.join(ROOT, 'installer/watcher/Program.cs'),
-            path.join(ROOT, 'installer/watcher/OneShotRelaunch.cs'),
-            path.join(ROOT, 'installer/watcher/FilePicker.cs'),
+            ...listCommonCsFiles({ root: ROOT }),
+            ...listWatcherCsFiles({ root: ROOT }),
           ],
           { windowsHide: true, stdio: 'pipe' }
         );
@@ -3194,13 +3200,8 @@ test('Wave 5 P0: Watcher handoff (.archive-task-pending.json) escapes Job Object
             '/r:System.Windows.Forms.dll',
             '/r:System.Drawing.dll',
             `/out:${watcherDll}`,
-            path.join(ROOT, 'installer/common/MiniJson.cs'),
-            path.join(ROOT, 'installer/common/CdpClient.cs'),
-            path.join(ROOT, 'installer/common/WindowsShortcut.cs'),
-            path.join(ROOT, 'installer/common/RuntimeChannels.cs'),
-            path.join(ROOT, 'installer/watcher/Program.cs'),
-            path.join(ROOT, 'installer/watcher/OneShotRelaunch.cs'),
-            path.join(ROOT, 'installer/watcher/FilePicker.cs'),
+            ...listCommonCsFiles({ root: ROOT }),
+            ...listWatcherCsFiles({ root: ROOT }),
           ],
           { windowsHide: true, stdio: 'pipe' }
         );

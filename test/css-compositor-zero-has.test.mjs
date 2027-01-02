@@ -4,17 +4,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readSidebarClientSource } from './helpers/read-bundle-sources.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
 const STYLE_PATH = path.join(ROOT, 'style.css');
 const UPSTREAM_PATH = path.join(ROOT, 'vendor', 'effort-slider', 'upstream-client.js');
-const SIDEBAR_PATH = path.join(ROOT, 'vendor', 'sidebar-studio', 'sidebar-client.js');
 
 const styleBuf = fs.readFileSync(STYLE_PATH);
 const styleCss = styleBuf.toString('utf8');
 const upstreamSrc = fs.readFileSync(UPSTREAM_PATH, 'utf8');
-const sidebarSrc = fs.readFileSync(SIDEBAR_PATH, 'utf8');
+const sidebarSrc = readSidebarClientSource(ROOT);
 const upstreamMod = require(UPSTREAM_PATH);
 const cdp = require(path.join(ROOT, 'cdp.js'));
 const { minifyCss, flattenNestedCss } = require(path.join(ROOT, 'src', 'compiler', 'css-pack.cjs'));
@@ -251,7 +251,9 @@ test('2. All target animations use pure GPU compositor transform/opacity while p
   assert.equal(scrollLine.includes('margin-left'), false, '.agy-scroll-bottom transition must not animate non-composited margin-left');
 
   // 2c) upstream-client.js: GPU ces-glow-flash / ces-text-bloom, 0 redundant @property, drag-only will-change, explicit .ces-set-opt transition
-  const sliderCss = JSON.parse((upstreamSrc.match(/var SLIDER_CSS = ("(?:\\.|[^"\\])*");/) || [])[1] || '""');
+  const sliderCssExpr = (upstreamSrc.match(/var SLIDER_CSS =\s*([\s\S]*?");\r?\n/) || [])[1] || '""';
+  const settingsCssExpr = (upstreamSrc.match(/var SETTINGS_PANEL_CSS =\s*([\s\S]*?");\r?\n/) || [])[1] || '""';
+  const sliderCss = vm.runInNewContext(`(${sliderCssExpr})`) + vm.runInNewContext(`(${settingsCssExpr})`);
   for (const name of ['ces-glow-flash', 'ces-text-bloom']) {
     const body = extractKeyframesBody(sliderCss, name);
     assert.ok(body, `SLIDER_CSS must define @keyframes ${name}`);

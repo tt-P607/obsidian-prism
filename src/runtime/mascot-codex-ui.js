@@ -107,7 +107,16 @@
     return fb || String(key);
   };
 
-  const CODEX_BOREALIS_SHADOW_CSS = ':host-context(html[data-ag-theme-id="borealis"]) :is(.ag-cs-codex-dialog,.ag-cs-codex-panel){background:var(--ag-borealis-canvas,#1a1a1d)!important;background-image:none!important;border:0!important;border-radius:20px!important;color:var(--ag-borealis-ink-1,#eef0f4)!important}:host-context(html[data-ag-theme-id="borealis"]) :is(.ag-cs-codex-pet,.ag-cs-codex-entry){background:var(--ag-borealis-surface,#222328)!important;border:0!important;border-radius:14px!important;box-shadow:var(--ag-borealis-island-shadow,none)!important}:host-context(html[data-ag-theme-id="borealis"]) .ag-cs-codex-pet[data-selected="1"]{box-shadow:inset 0 0 0 1.5px var(--ag-borealis-ink-1,#eef0f4)!important;background:var(--ag-borealis-surface-high,#2c2e36)!important}:host-context(html[data-ag-theme-id="borealis"]) :is(.ag-cs-codex-filter-btn,.ag-cs-codex-close-btn,.ag-cs-bond-lv-pill,.ag-cs-codex-bar,.ag-cs-codex-toggle){background:var(--ag-borealis-well,#17181c)!important;border:0!important;border-radius:999px!important;color:var(--ag-borealis-ink-2,#a9b0bc)!important}:host-context(html[data-ag-theme-id="borealis"]) .ag-cs-codex-filter-btn[aria-pressed="true"]{background:var(--ag-borealis-surface-high,#2c2e36)!important;color:var(--ag-borealis-ink-1,#eef0f4)!important}:host-context(html[data-ag-theme-id="borealis"]) .ag-cs-codex-bar-fill{background:var(--ag-borealis-ink-1,#eef0f4)!important}';
+  const tv = (k, fb) => `var(--ag-theme-${k},var(--ag-borealis-${k},${fb}))`;
+  const EXT_SEL = ':host-context(html[data-ag-theme-id]:not([data-ag-theme-id="classic"]))';
+  const CODEX_EXT_SHADOW_CSS = [
+    `${EXT_SEL} :is(.ag-cs-codex-dialog,.ag-cs-codex-panel){background:${tv('canvas', '#1a1a1d')}!important;background-image:none!important;border:0!important;border-radius:20px!important;color:${tv('ink-1', '#eef0f4')}!important}`,
+    `${EXT_SEL} :is(.ag-cs-codex-pet,.ag-cs-codex-entry){background:${tv('surface', '#222328')}!important;border:0!important;border-radius:14px!important;box-shadow:${tv('island-shadow', 'none')}!important}`,
+    `${EXT_SEL} .ag-cs-codex-pet[data-selected="1"]{box-shadow:inset 0 0 0 1.5px ${tv('ink-1', '#eef0f4')}!important;background:${tv('surface-high', '#2c2e36')}!important}`,
+    `${EXT_SEL} :is(.ag-cs-codex-filter-btn,.ag-cs-codex-close-btn,.ag-cs-bond-lv-pill,.ag-cs-codex-bar,.ag-cs-codex-toggle){background:${tv('well', '#17181c')}!important;border:0!important;border-radius:999px!important;color:${tv('ink-2', '#a9b0bc')}!important}`,
+    `${EXT_SEL} .ag-cs-codex-filter-btn[aria-pressed="true"]{background:${tv('surface-high', '#2c2e36')}!important;color:${tv('ink-1', '#eef0f4')}!important}`,
+    `${EXT_SEL} .ag-cs-codex-bar-fill{background:${tv('ink-1', '#eef0f4')}!important}`,
+  ].join('');
 
   const ensureStyleInRoot = (doc, rootTarget, win) => {
     if (!doc || !rootTarget) return;
@@ -118,7 +127,7 @@
       ? (typeof rootTarget.querySelector === 'function' ? rootTarget.querySelector(`#${STYLE_ID}`) : null)
       : (typeof doc.getElementById === 'function' ? doc.getElementById(STYLE_ID) : null);
     const baseCss = resolveThemeMod(win)?.CODEX_CSS || '';
-    const cssText = isShadow ? (baseCss ? `${baseCss}\n${CODEX_BOREALIS_SHADOW_CSS}` : CODEX_BOREALIS_SHADOW_CSS) : baseCss;
+    const cssText = isShadow ? (baseCss ? `${baseCss}\n${CODEX_EXT_SHADOW_CSS}` : CODEX_EXT_SHADOW_CSS) : baseCss;
     if (existing) { if (cssText && existing.textContent !== cssText) existing.textContent = cssText; return; }
     const st = doc.createElement('style'); st.id = STYLE_ID; st.textContent = cssText; host.appendChild(st);
   };

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readPeriodicSource } from './helpers/read-periodic-sources.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -225,7 +226,7 @@ test('Ultra effort tier ordering (xhigh < ultra < max), parsing, 9/11-locale lab
   assert.deepEqual(view2d.getI18nPack('zh-TW').effLabels, { off: '無', minimal: '極低', low: '低', medium: '中', high: '高', xhigh: '極高', ultra: '極致', max: '最大' });
   assert.equal(view2d.getI18nPack('zh-CN').thinkAria, '推理等级');
   assert.equal(view2d.getI18nPack('zh-TW').thinkAria, '推理等級');
-  const picker3dSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'periodic-picker', 'periodic-picker.js'), 'utf8');
+  const picker3dSrc = readPeriodicSource('periodic-picker.js');
   assert.ok(picker3dSrc.includes('|推理等级|推理等级|编排状态|'), '3D periodic-picker zh-CN effortTitle must align to 推理等级');
   assert.ok(picker3dSrc.includes('|推理等級|推理等級|編排狀態|'), '3D periodic-picker zh-TW effortTitle must align to 推理等級');
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
@@ -488,4 +489,54 @@ test('periodic-picker-stub cold-boot generalizes all 90 elements, Neon-S, Carbon
   checkStubBadge('Orchestrator Gemini 4 Silicon', '', '0\u00b714Si');
   // Legacy Gemini 1.0 Ultra must NOT falsely render any element badge
   checkStubBadge('Gemini 1.0 Ultra', null, null);
+});
+
+test('PR #563: bare Chinese "无"/"無" off-effort suffix is recognized across catalog, host-bridge fallback, slider-coexist, and upstream-client', () => {
+  for (const [label, expectedBase] of [
+    ['Gemini 4 Helium 无', 'Gemini 4 Helium'],
+    ['Gemini 4 Helium 無', 'Gemini 4 Helium'],
+    ['当前：Gemini 4 Neon 无', 'Gemini 4 Neon'],
+    ['目前：Gemini 4 Neon 無', 'Gemini 4 Neon'],
+  ]) {
+    const stripped = catalog.stripEffortSuffixFromLabel(label);
+    assert.equal(stripped.baseName, expectedBase, `model-catalog stripEffortSuffixFromLabel("${label}")`);
+    assert.equal(stripped.effort, 'off', `model-catalog effort for "${label}"`);
+    assert.equal(stripped.hasExplicitEffort, true, `model-catalog hasExplicitEffort for "${label}"`);
+
+    // Exercise host-bridge.js standalone fallback regex (without __agPrismPeriodicCatalog attached)
+    const memStore = new Map();
+    const fakeRt = {
+      localStorage: {
+        getItem: (k) => (memStore.has(k) ? memStore.get(k) : null),
+        setItem: (k, v) => { memStore.set(k, String(v)); },
+      },
+    };
+    assert.equal(
+      hostBridge.writeSharedEffortMemory(fakeRt, null, label, 'off', false, { effortMemory: 'on' }),
+      true,
+      `host-bridge fallback writeSharedEffortMemory("${label}")`
+    );
+    const saved = hostBridge.readSharedEffortMemory(fakeRt, null, { effortMemory: 'on' });
+    assert.equal(
+      saved.models[expectedBase],
+      'off',
+      `host-bridge fallback must strip bare "${label}" to base "${expectedBase}" (got keys: ${Object.keys(saved.models).join(', ')})`
+    );
+
+    const coexistParsed = sliderCoexist.parseLocalizedModelLabel(label);
+    assert.equal(coexistParsed.base, expectedBase, `slider-coexist base for "${label}"`);
+    assert.equal(coexistParsed.effort, 'off', `slider-coexist effort for "${label}"`);
+  }
+
+  // upstream-client.js _AG_BARE_EFF_RE groups bare 无 / 無 with parenthesized/English siblings into the same effort profile
+  const idx = effortSlider.normalizeEffortIndex(null, [
+    { label: 'Gemini 4 Helium 无', value: 'he-off' },
+    { label: 'Gemini 4 Helium 高', value: 'he-high' },
+    { label: 'Gemini 4 Neon 無', value: 'ne-off' },
+    { label: 'Gemini 4 Neon 極高', value: 'ne-xhigh' },
+  ]);
+  assert.equal(idx.get('Gemini 4 Helium')?.has('off'), true, 'upstream-client must parse bare "无" as off');
+  assert.equal(idx.get('Gemini 4 Helium')?.has('high'), true);
+  assert.equal(idx.get('Gemini 4 Neon')?.has('off'), true, 'upstream-client must parse bare "無" as off');
+  assert.equal(idx.get('Gemini 4 Neon')?.has('xhigh'), true);
 });

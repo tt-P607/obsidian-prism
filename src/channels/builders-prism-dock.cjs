@@ -6,6 +6,7 @@ const path = require('path');
 const vm = require('vm');
 const { getFileSig, computeHash, serializeJsonForEval } = require('../utils/fs-safe.cjs');
 const { DEFAULT_CONFIG, reconcileConfigAliases } = require('../config/schema.cjs');
+const { buildDockMetaSlice } = require('../config/settings-meta.cjs');
 const DEFAULT_BOOT_CFG = reconcileConfigAliases(DEFAULT_CONFIG);
 const ALWAYS_BOOT_CFG_KEYS = new Set([
   'configVersion',
@@ -61,7 +62,7 @@ const DOCK_OUTER_BODY_MIN = (
   '(()=>{' +
   minifySingleSource(
     `try{${CHANNEL_MAIN_FRAME_HOST_GUARD}
-const g=globalThis,w=typeof window!=='undefined'?window:g,d=document,DK='__agPrismDock',GK=DK+'MountGen',RK=DK+'ReopenState',gD=()=>w[DK]||g[DK],sv=(k,v)=>{try{g[k]=w[k]=v}catch{}},myGen=(Number(w[GK]||g[GK])||0)+1,isStale=()=>(w[GK]||g[GK])!==myGen,cD=()=>{try{gD()?.destroy?.()}catch{}try{d.querySelectorAll?.('[data-testid="ag-prism-dock-host"],[data-testid="ag-prism-dock-trigger"],#ag-prism-theme-toggle,.ag-prism-theme-toast')?.forEach?.(n=>n.remove())}catch{}for(const s of'Dock DockHostTrigger DockBridges DockBridge DockResolve DockStore DockUiKit DockSpecimen DockI18n DockModules DockReopenState DockAiProfiles DockAiProfilesHash DockWallpaperOptics DockWallpaperOpticsHash DockWeProps DockWePropsHash DockWpGallery DockWpGalleryHash ThemeGallery ThemeGalleryHash ThemeCovers ThemeReadme DockCssText DockCodeHash ThemeToggle ToggleTheme'.split(' ')){const k='__agPrism'+s;try{delete w[k];delete g[k]}catch{}}};
+const g=globalThis,w=typeof window!=='undefined'?window:g,d=document,DK='__agPrismDock',GK=DK+'MountGen',RK=DK+'ReopenState',gD=()=>w[DK]||g[DK],sv=(k,v)=>{try{g[k]=w[k]=v}catch{}},myGen=(Number(w[GK]||g[GK])||0)+1,isStale=()=>(w[GK]||g[GK])!==myGen,cD=()=>{try{gD()?.destroy?.()}catch{}try{d.querySelectorAll?.('[data-testid="ag-prism-dock-host"],[data-testid="ag-prism-dock-trigger"],#ag-prism-theme-toggle,.ag-prism-theme-toast')?.forEach?.(n=>n.remove())}catch{}for(const s of'Dock DockMeta DockHostTrigger DockBridges DockBridge DockResolve DockStore DockUiKit DockSpecimen DockI18n DockModules DockReopenState DockAiProfiles DockAiProfilesHash DockWallpaperOptics DockWallpaperOpticsHash DockWeProps DockWePropsHash DockWpGallery DockWpGalleryHash ThemeGallery ThemeGalleryHash ThemeCovers ThemeReadme DockCssText DockCodeHash ThemeToggle ToggleTheme'.split(' ')){const k='__agPrism'+s;try{delete w[k];delete g[k]}catch{}}};
 sv(GK,myGen);
 const bC=__BC__,tH=__TH__,mR=()=>{if(isStale())return{ok:!0,status:'cancelled',codeHash:tH};if(needDomMarkerOnReady&&!hasDomMarker()&&(isPlainHttpLocalhost||!/\\bantigravity\\b/i.test(d.title||'')))return{ok:!1,status:'skipped-non-host'};let lC=null;try{const s=(w.__agPrism||w.__agClaudeStyle)?.getState?.();if(s?.cfg&&typeof s.cfg==='object')lC=s.cfg}catch{}const lp=lC?.prismDock;if(lp==='off'||lp===!1){cD();return{ok:!0,status:'off',skippedByLiveCfg:!0}}const gE=()=>{const bs=g.__agPrismDockStore?.DEFAULT_CONFIG?{...g.__agPrismDockStore.DEFAULT_CONFIG,...bC}:{...bC};if(!lC)return bs;const o={...bs,...lC};for(const k of['pollIntervalMs','features','configVersion'])if(o[k]==null){if(bC[k]!=null)o[k]=bC[k];else delete o[k]}return o},ex=gD();if(ex&&ex.__prismCodeHash===tH&&!ex.getState?.()?.destroyed){try{ex.sync?.(gE())}catch{}return{ok:!0,reused:!0,codeHash:tH}}let rs=null;try{const st=ex?.getState?.();if(st&&!st.destroyed&&st.open){const dm=((h)=>h&&(h.shadowRoot||h)?.querySelector?.('.dock-main'))(d.querySelector?.('[data-testid="ag-prism-dock-host"]'));rs={open:!0,activeTab:st.activeTab||'ai',activeSubtab:st.activeSubtab||null,scrollTop:Number(dm?.scrollTop)||0}}else if(w[RK]||g[RK])rs=w[RK]||g[RK]}catch{}cD();if(rs&&rs.open)sv(RK,rs);sv(DK+'CodeHash',tH);__RT__;const m=gD();if(m&&typeof m==='object'){m.__prismCodeHash=tH;sv(DK,m);try{m.sync?.(gE())}catch{}if(rs&&rs.open){try{m.open?.({tab:rs.activeTab,subtab:rs.activeSubtab,force:!0,skipHydrate:!0});const dm=((h)=>h&&(h.shadowRoot||h)?.querySelector?.('.dock-main'))(d.querySelector?.('[data-testid="ag-prism-dock-host"]'));if(dm&&rs.scrollTop>0){dm.scrollTop=rs.scrollTop;try{w.requestAnimationFrame?.(()=>{const dm2=((h)=>h&&(h.shadowRoot||h)?.querySelector?.('.dock-main'))(d.querySelector?.('[data-testid="ag-prism-dock-host"]'));if(dm2&&rs.scrollTop>0)dm2.scrollTop=rs.scrollTop})}catch{}}}catch{}try{delete w[RK];delete g[RK]}catch{}}}return{ok:!0,status:'mounted',codeHash:tH}};
 if((needDomMarkerOnReady||!d.documentElement)&&d.addEventListener){d.addEventListener('DOMContentLoaded',()=>{if(isStale())return;try{mR()}catch{}},{once:!0});return{ok:!0,status:'deferred',codeHash:tH}}return mR()}catch(e){return __ERR_BND__(e)}`,
@@ -97,7 +98,10 @@ function buildAuxDockBundle(spec, opts = null) {
   for (const f of files) {
     if (f.optional && !fs.existsSync(f.fullPath)) continue;
     const raw = fs.readFileSync(f.fullPath, 'utf8');
-    if (f.raw) parts.push(raw.trim());
+    if (f.jsonGlobal) {
+      const j = JSON.stringify(JSON.parse(raw)).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+      parts.push(`globalThis.${f.jsonGlobal}=(v=>{const z=o=>{if(o&&typeof o==='object'){Object.freeze(o);for(const k in o)z(o[k])}return o};return z(v)})(${j});if(typeof window!=='undefined'&&window)window.${f.jsonGlobal}=globalThis.${f.jsonGlobal}`);
+    } else if (f.raw) parts.push(raw.trim());
     else parts.push(minifySingleSource(f.glsl ? minifyEmbeddedGlslTemplates(raw) : raw, { allowMemberProps: false }));
   }
   const payload = parts.filter(Boolean).join(';\n');
@@ -139,7 +143,7 @@ function buildMascotStageBundleExpression(opts = null) {
     readyProp: 'hasStageEngine',
     errReason: 'stage_bundle_error',
     files: [
-      { rel: 'vendor/clawd-mascot/tavern-atlas-data.js', optional: true, raw: true },
+      { rel: 'vendor/clawd-mascot/tavern-atlas-data.json', optional: true, jsonGlobal: '__agStarTavernAtlas' },
       { rel: 'vendor/clawd-mascot/octopath-stage-webgl.js', glsl: true },
       { rel: 'vendor/prism-dock/dock-mascot-stage.js', optional: true },
     ],
@@ -575,6 +579,7 @@ function createPrismDockChannelBuilders({ rootDir, readConfig, detectSystemUiLoc
     const sigParts = [];
     const cssEntries = collectExistingEntries(rootDir, PRISM_DOCK_CSS_FILES, sigParts);
     const jsEntries = collectExistingEntries(rootDir, PRISM_DOCK_JS_FILES, sigParts);
+    const metaDepEntries = collectExistingEntries(rootDir, ['src/config/settings-meta.cjs', 'src/config/schema.cjs'], sigParts);
 
     const rawLocale = String(locale || 'en').trim() || 'en';
     const isAutoLocale = rawLocale === 'auto' || rawLocale.startsWith('auto:');
@@ -587,7 +592,7 @@ function createPrismDockChannelBuilders({ rootDir, readConfig, detectSystemUiLoc
     const curMem = hasCache ? bundleCache.getChannelMemCache('prismDock') : null;
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) return curMem;
 
-    const fileEntries = [...cssEntries, ...jsEntries];
+    const fileEntries = [...cssEntries, ...jsEntries, ...metaDepEntries];
     const compileFn = () => {
       const rawCss = cssEntries.map((e) => fs.readFileSync(e.fullPath, 'utf8')).join('\n');
       const minCss = rawCss ? minifyCss(rawCss) : '';
@@ -633,7 +638,8 @@ function createPrismDockChannelBuilders({ rootDir, readConfig, detectSystemUiLoc
         });
         const freeOneCharIds = collectFreeOneCharIds(moduleTokenLists);
         const combinedBody = moduleTokenLists.map((tks) => serializeTokens(manglePerModuleSafe(tks, freeOneCharIds))).join(';\n');
-        const combined = `(()=>{'use strict';let __W=typeof window!=='undefined'?window:null,__D=typeof document!=='undefined'?document:null;\n${combinedBody};\nif(__W&&__W!==globalThis){for(let _k of Object.keys(globalThis))if(_k.startsWith('__ag'))try{__W[_k]=globalThis[_k]}catch{}}\n})();`;
+        const dockMetaJson = serializeJsonForEval(buildDockMetaSlice());
+        const combined = `(()=>{'use strict';let __W=typeof window!=='undefined'?window:null,__D=typeof document!=='undefined'?document:null;const __M=${dockMetaJson};globalThis.__agPrismDockMeta=__M;if(__W)__W.__agPrismDockMeta=__M;\n${combinedBody};\nif(__W&&__W!==globalThis){for(let _k of Object.keys(globalThis))if(_k.startsWith('__ag'))try{__W[_k]=globalThis[_k]}catch{}}\n})();`;
         const compiledCore = compileMergedDockCore(combined, i18nData.flat, minCss);
         if (minCss && !compiledCore.mergedCss) {
           const cssExpr = packCssJsExpr(minCss, { flatten: false });
@@ -701,30 +707,11 @@ function createPrismDockChannelBuilders({ rootDir, readConfig, detectSystemUiLoc
       if (!ALWAYS_BOOT_CFG_KEYS.has(k) && Object.prototype.hasOwnProperty.call(DEFAULT_BOOT_CFG, k) && v === DEFAULT_BOOT_CFG[k]) continue;
       bootCfg[k] = v;
     }
-    const bootCfgJson = serializeJsonForEval(bootCfg);
-    const hashJson = serializeJsonForEval(codeHash);
-
-    return tagChannelExpressionHash(
-      DOCK_OUTER_BODY_MIN
-        .replace('__BC__', () => bootCfgJson)
-        .replace('__TH__', () => hashJson)
-        .replace('__RT__', () => minRuntime),
-      codeHash
-    );
+    const tplMap = { __BC__: serializeJsonForEval(bootCfg), __TH__: serializeJsonForEval(codeHash), __RT__: minRuntime };
+    return tagChannelExpressionHash(DOCK_OUTER_BODY_MIN.replace(/__BC__|__TH__|__RT__/g, (m) => tplMap[m]), codeHash);
   }
 
-  const buildMascotStageBundle = (opts = null) =>
-    buildMascotStageBundleExpression({ rootDir, ...(opts && typeof opts === 'object' ? opts : {}) });
-  const buildWePropsBundle = (opts = null) =>
-    buildWePropsBundleExpression({ rootDir, ...(opts && typeof opts === 'object' ? opts : {}) });
-  const buildWpGalleryBundle = (opts = null) =>
-    buildWpGalleryBundleExpression({ rootDir, ...(opts && typeof opts === 'object' ? opts : {}) });
-  const buildThemeGalleryBundle = (opts = null) =>
-    buildThemeGalleryBundleExpression({ rootDir, ...(opts && typeof opts === 'object' ? opts : {}) });
-  const buildAiProfilesBundle = (opts = null) =>
-    buildAiProfilesBundleExpression({ rootDir, ...(opts && typeof opts === 'object' ? opts : {}) });
-  const buildWpOpticsBundle = (opts = null) =>
-    buildWpOpticsBundleExpression({ rootDir, ...(opts && typeof opts === 'object' ? opts : {}) });
+  const bindAux = (fn) => (o = null) => fn({ rootDir, ...(o && typeof o === 'object' ? o : {}) });
   const buildThemeSlotBundle = (themeId, opts = null) =>
     buildThemeSlotBundleExpression(themeId, { rootDir, ...(opts && typeof opts === 'object' ? opts : {}) });
 
@@ -732,12 +719,12 @@ function createPrismDockChannelBuilders({ rootDir, readConfig, detectSystemUiLoc
     shouldEnablePrismDock,
     readCompiledPrismDockAssets,
     buildPrismDockExpression,
-    buildMascotStageBundleExpression: buildMascotStageBundle,
-    buildWePropsBundleExpression: buildWePropsBundle,
-    buildWpGalleryBundleExpression: buildWpGalleryBundle,
-    buildThemeGalleryBundleExpression: buildThemeGalleryBundle,
-    buildAiProfilesBundleExpression: buildAiProfilesBundle,
-    buildWpOpticsBundleExpression: buildWpOpticsBundle,
+    buildMascotStageBundleExpression: bindAux(buildMascotStageBundleExpression),
+    buildWePropsBundleExpression: bindAux(buildWePropsBundleExpression),
+    buildWpGalleryBundleExpression: bindAux(buildWpGalleryBundleExpression),
+    buildThemeGalleryBundleExpression: bindAux(buildThemeGalleryBundleExpression),
+    buildAiProfilesBundleExpression: bindAux(buildAiProfilesBundleExpression),
+    buildWpOpticsBundleExpression: bindAux(buildWpOpticsBundleExpression),
     buildThemeSlotBundleExpression: buildThemeSlotBundle,
   };
 }

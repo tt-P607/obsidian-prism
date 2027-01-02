@@ -60,7 +60,7 @@ export class QuotaPaceTracker {
       prev &&
       finiteReset !== null &&
       prev.resetMs !== null &&
-      finiteReset - prev.resetMs > RESET_TIME_JUMP_MS;
+      Math.abs(finiteReset - prev.resetMs) > RESET_TIME_JUMP_MS;
     if (!prev || remRose || resetJumped) {
       entry.samples = [{ ts: nowTs, rem, resetMs: finiteReset }];
       entry.cycleStartMs = nowTs;

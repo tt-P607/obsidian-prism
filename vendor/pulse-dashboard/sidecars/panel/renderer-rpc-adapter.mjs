@@ -61,8 +61,11 @@ function buildRendererRpcParams(method, body = {}) {
 }
 
 const RENDERER_RPC_DISPATCHER_FN = `(() => {
-let quotaOwner, quotaSince = 0, quotaCache, quotaEpoch = 0;
+let quotaOwner, quotaSince = 0, quotaCache, quotaEpoch = 0, piggybackRxAt = 0;
 let statusRequest = 0, acceptedStatus = 0;
+// Renderer-wide transport budget survives account churn. Never store account data here.
+let nextAutoAt = 0, cloudPending = false;
+const recentAttempts = [];
 return async (params) => {
 const g = typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null;
 const guidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -395,6 +398,76 @@ const calcTrajMark = () => {
   }
   return keys.length + ':' + maxStep + ':' + maxMod;
 };
+const peekFreshReduxQuota = () => {
+  if (!quotaOwner) return undefined;
+  const rx = inspectReduxQuota();
+  const floorAt = Math.max(Number(quotaCache?.at || 0), piggybackRxAt);
+  if (!rx.summary || rx.at <= 0 || rx.at <= floorAt) return undefined;
+  if (quotaSince && rx.at < quotaSince) return undefined;
+  piggybackRxAt = rx.at;
+  return { summary: rx.summary, at: rx.at, epoch: quotaEpoch };
+};
+const summaryHasWeekly = (sum) => {
+  const gs = sum && Array.isArray(sum.groups) ? sum.groups : null;
+  if (!gs || !gs.length) return false;
+  for (let i = 0; i < gs.length; i += 1) {
+    const bs = gs[i] && Array.isArray(gs[i].buckets) ? gs[i].buckets : null;
+    if (!bs) continue;
+    for (let j = 0; j < bs.length; j += 1) {
+      const b = bs[j];
+      if (!b || b.disabled === true) continue;
+      const rtSec = tsSec(b.resetTime);
+      if (rtSec > 0 && rtSec * 1000 <= Date.now()) continue;
+      const rem = b.remaining;
+      const fraction = b.remainingFraction ?? rem?.remainingFraction ?? (rem?.case === 'remainingFraction' ? rem.value : undefined);
+      const amount = b.remainingAmount ?? rem?.remainingAmount ?? (rem?.case === 'remainingAmount' ? rem.value : undefined);
+      if (!(fraction != null && String(fraction).trim() && Number(fraction) >= 0 && Number(fraction) <= 1.2) &&
+          !(amount != null && String(amount).trim() && Number(amount) >= 0)) continue;
+      const cadence = String(b.window || '').trim().replace(/^quota[_-]?window[_-]?/i, '');
+      if (cadence ? /^(?:week(?:ly)?|1w|7d|7[_-]?days?)$/i.test(cadence) :
+          /[-_](?:weekly|7[_-]?days?)$/i.test(b.bucketId || '')) return true;
+    }
+  }
+  return false;
+};
+const summaryHasExpiredReset = (sum, activeAt, now) => {
+  const gs = sum && Array.isArray(sum.groups) ? sum.groups : null;
+  if (!gs || !gs.length) return false;
+  for (let i = 0; i < gs.length; i += 1) {
+    const bs = gs[i] && Array.isArray(gs[i].buckets) ? gs[i].buckets : null;
+    if (!bs) continue;
+    for (let j = 0; j < bs.length; j += 1) {
+      const b = bs[j];
+      if (!b || b.disabled === true) continue;
+      const rtMs = tsSec(b.resetTime) * 1000;
+      if (rtMs > 0 && rtMs <= now && (activeAt <= 0 || activeAt < rtMs)) return true;
+    }
+  }
+  return false;
+};
+const hasQuotaResetShift = (prevSig, curSig) => {
+  if (!prevSig || !curSig || prevSig === curSig) return false;
+  const parseSig = (sig) => {
+    const map = new Map();
+    for (const part of String(sig).split('|')) {
+      const segs = part.split(':');
+      if (segs.length < 3) continue;
+      const rt = Number(segs[segs.length - 1]);
+      const frac = Number(segs[segs.length - 2]);
+      const key = segs.slice(0, -2).join(':');
+      if (key) map.set(key, { frac, rt });
+    }
+    return map;
+  };
+  const prev = parseSig(prevSig), cur = parseSig(curSig);
+  for (const [k, cv] of cur) {
+    const pv = prev.get(k);
+    if (!pv) continue;
+    if (Number.isFinite(pv.frac) && Number.isFinite(cv.frac) && cv.frac - pv.frac > 0.01) return true;
+    if (Number.isFinite(pv.frac) && pv.frac < 0.995 && pv.rt > 0 && cv.rt > 0 && Math.abs(cv.rt - pv.rt) > 120000) return true;
+  }
+  return false;
+};
 const isCloudSvc = (v) => Boolean(v && typeof v === 'object' && typeof v.retrieveUserQuotaSummary === 'function');
 const findCloudCodeService = () => {
   try {
@@ -409,19 +482,34 @@ const findCloudCodeService = () => {
     return null;
   };
   try {
-    if (typeof document === 'undefined' || !document || typeof document.querySelectorAll !== 'function') return null;
-    const anchors = document.querySelectorAll('[data-testid="new-conversation-button"], [data-testid="home-greeting"], [data-testid="agent-input-box"], [data-testid="conversation-view"], [data-testid="conversation-row-sidebar"]');
-    for (let i = 0; i < anchors.length; i += 1) {
-      const el = anchors[i];
-      const fk = el && Object.keys(el).find((k) => k.startsWith('__reactFiber$'));
-      for (let f = fk && el[fk], depth = 0; f && depth < 60; f = f.return, depth += 1) {
-        const hit = pickCloud(f.memoizedProps);
-        if (hit) return hit;
-        for (let d = f.dependencies && f.dependencies.firstContext; d; d = d.next) {
+    if (typeof document === 'undefined' || !document) return null;
+    if (typeof document.querySelectorAll === 'function') {
+      const anchors = document.querySelectorAll('[data-testid="new-conversation-button"], [data-testid="home-greeting"], [data-testid="agent-input-box"], [data-testid="conversation-view"], [data-testid="conversation-row-sidebar"]');
+      for (let i = 0; i < anchors.length; i += 1) {
+        const el = anchors[i];
+        const fk = el && Object.keys(el).find((k) => k.startsWith('__reactFiber$'));
+        for (let f = fk && el[fk], depth = 0; f && depth < 60; f = f.return, depth += 1) {
+          const hit = pickCloud(f.memoizedProps);
+          if (hit) return hit;
+          for (let d = f.dependencies && f.dependencies.firstContext; d; d = d.next) {
+            const ctxHit = pickCloud(d.memoizedValue);
+            if (ctxHit) return ctxHit;
+          }
+        }
+      }
+    }
+    const root = rendererFiberRoot();
+    if (root) {
+      const bfsHit = findFiberMatch(root, (fiber) => {
+        const pHit = pickCloud(fiber.memoizedProps);
+        if (pHit) return pHit;
+        for (let d = fiber.dependencies && fiber.dependencies.firstContext; d; d = d.next) {
           const ctxHit = pickCloud(d.memoizedValue);
           if (ctxHit) return ctxHit;
         }
-      }
+        return null;
+      });
+      if (bfsHit) return bfsHit;
     }
   } catch {}
   return null;
@@ -503,7 +591,7 @@ const readLiveAgentState = (cid) => {
     const mgr = findAgentMgr();
     if (!mgr) return null;
     const prov = mgr.peek(cid) || mgr.peek(String(cid || '').toLowerCase());
-    const st = prov && typeof prov.getState === 'function' ? prov.getState() : null;
+    const st = unwrapAgentState(prov);
     if (!st || typeof st !== 'object') return null;
     const contextWindowUsage = projectContextWindowUsage(st.contextWindowUsage);
     const compactedAtStepIndices = projectCompactedIndices(st.compactedAtStepIndices || st.compactionInfo);
@@ -567,7 +655,7 @@ if (params.method === 'CheckHostIdleState') {
       const states = mgr.getAgentStates();
       const vals = states instanceof Map ? [...states.values()] : states && typeof states === 'object' ? Object.values(states) : [];
       for (let i = 0; i < vals.length; i += 1) {
-        const st = vals[i] && typeof vals[i].getState === 'function' ? vals[i].getState() : vals[i];
+        const st = unwrapAgentState(vals[i]);
         if (st && isRunningStatus(st.status)) {
           runningCount += 1;
           if (reason === 'idle') reason = 'agent-mgr-running';
@@ -762,7 +850,7 @@ const collectVisibleSubagentIds = (mainIds) => {
           : [];
       for (let i = 0; i < entries.length && found.size < 512; i += 1) {
         const [rawKey, rawProv] = entries[i];
-        const st = rawProv && typeof rawProv.getState === 'function' ? rawProv.getState() : rawProv;
+        const st = unwrapAgentState(rawProv);
         if (!st || typeof st !== 'object') continue;
         const selfId = guidRe.test(String(st.cascadeId || ''))
           ? String(st.cascadeId).toLowerCase()
@@ -845,6 +933,7 @@ const execWithLs = async (activeLs, retry = false) => {
       quotaOwner = email;
       quotaEpoch++;
       quotaCache = undefined;
+      piggybackRxAt = 0;
     }
     const epoch = quotaEpoch;
     const lazy = quotaCache;
@@ -864,9 +953,12 @@ const execWithLs = async (activeLs, retry = false) => {
       bestSig = liveQuotaSig;
       bestTraj = trajMark;
       if (rx.at > 0 && (!lazy || rx.at > lazyAt)) {
+        const rxHasWeekly = summaryHasWeekly(rx.summary);
         saveLazy({
           at: rx.at,
-          attemptAt: Math.max(rx.at, Number(lazy?.attemptAt || 0)),
+          attemptAt: rxHasWeekly ? Math.max(rx.at, Number(lazy?.attemptAt || 0)) : Number(lazy?.attemptAt || 0),
+          nextRetryAt: rxHasWeekly ? 0 : Number(lazy?.nextRetryAt || 0),
+          failCount: rxHasWeekly ? 0 : Number(lazy?.failCount || 0),
           summary: rx.summary,
           sig: liveQuotaSig,
           traj: trajMark,
@@ -876,24 +968,56 @@ const execWithLs = async (activeLs, retry = false) => {
       quotaSummary = lazy.summary;
       activeAt = lazyAt;
     }
+    const hasWeekly = summaryHasWeekly(quotaSummary);
+    const resetTriggered =
+      (minResetMs > 0 && activeAt > 0 && activeAt < minResetMs && now >= minResetMs) ||
+      summaryHasExpiredReset(quotaSummary, activeAt, now) ||
+      (activeAt > 0 && bestSig !== undefined && hasQuotaResetShift(bestSig, liveQuotaSig));
     const consumedOrReset =
       !quotaSummary ||
+      resetTriggered ||
       (activeAt > 0 && bestSig !== undefined && liveQuotaSig !== bestSig) ||
-      (activeAt > 0 && bestTraj !== undefined && trajMark !== bestTraj) ||
-      (minResetMs > 0 && activeAt > 0 && activeAt < minResetMs && now >= minResetMs);
+      (activeAt > 0 && bestTraj !== undefined && trajMark !== bestTraj);
     const isVisibleFg = !isRemoteWin && (typeof document === 'undefined' || document.visibilityState !== 'hidden');
     const lastAttempt = Math.max(activeAt, Number(lazy?.attemptAt || 0));
-    if (!passiveQuotaOnly && isVisibleFg && (wantManualForce || (consumedOrReset && now - lastAttempt >= 300000))) {
-      saveLazy({
-        at: activeAt,
-        attemptAt: now,
-        summary: quotaSummary,
-        sig: bestSig,
-        traj: bestTraj,
-      });
-      try {
-        const cloud = findCloudCodeService();
-        if (cloud && typeof cloud.retrieveUserQuotaSummary === 'function') {
+    const coldFailCount = Number(lazy?.failCount || 0);
+    const needsColdWeekly = !hasWeekly && coldFailCount < 4;
+    while (recentAttempts.length && now - recentAttempts[0] >= 300000) recentAttempts.shift();
+    const nextRetryAt = Number(lazy?.nextRetryAt || 0);
+    const steadyDue =
+      ((consumedOrReset || !hasWeekly) && now - lastAttempt >= 300000) ||
+      (resetTriggered && now - lastAttempt >= 30000);
+    const canAttemptCloud = !cloudPending && (wantManualForce ||
+      (now >= nextAutoAt && now >= nextRetryAt && recentAttempts.length < 4 && (needsColdWeekly || steadyDue)));
+    if (!passiveQuotaOnly && isVisibleFg && canAttemptCloud) {
+      const cloud = findCloudCodeService();
+      if (!cloud || typeof cloud.retrieveUserQuotaSummary !== 'function') {
+        saveLazy({
+          at: activeAt,
+          attemptAt: Number(lazy?.attemptAt || 0),
+          nextRetryAt: now + 5000,
+          failCount: coldFailCount,
+          summary: quotaSummary,
+          sig: bestSig,
+          traj: bestTraj,
+        });
+      } else {
+        cloudPending = true;
+        nextAutoAt = now + 15000;
+        if (!wantManualForce) recentAttempts.push(now);
+        const coldBackoffs = [15000, 30000, 60000, 300000];
+        const nextFailCount = hasWeekly ? 0 : Math.min(coldFailCount + 1, coldBackoffs.length);
+        const coldWaitMs = coldBackoffs[nextFailCount - 1] || 60000;
+        saveLazy({
+          at: activeAt,
+          attemptAt: now,
+          nextRetryAt: hasWeekly ? 0 : now + coldWaitMs,
+          failCount: nextFailCount,
+          summary: quotaSummary,
+          sig: bestSig,
+          traj: bestTraj,
+        });
+        try {
           const rawQs = await cloud.retrieveUserQuotaSummary(wantManualForce);
           if (epoch !== quotaEpoch) return changed;
           const rawGroups = (rawQs && Array.isArray(rawQs.groups) && rawQs.groups) || (rawQs && rawQs.response && Array.isArray(rawQs.response.groups) && rawQs.response.groups) || null;
@@ -901,18 +1025,23 @@ const execWithLs = async (activeLs, retry = false) => {
           if (projected) {
             quotaSummary = projected;
             activeAt = now;
+            const gotWeekly = summaryHasWeekly(projected);
             saveLazy({
               at: now,
               attemptAt: now,
+              nextRetryAt: gotWeekly ? 0 : now + coldWaitMs,
+              failCount: gotWeekly ? 0 : nextFailCount,
               summary: projected,
               sig: liveQuotaSig,
               traj: trajMark,
             });
           }
+        } catch {
+          // Never return a snapshot for a superseded account.
+          if (epoch !== quotaEpoch) return changed;
+        } finally {
+          cloudPending = false;
         }
-      } catch {
-        // A rejected lookup must not fall back to a snapshot for a superseded account.
-        if (epoch !== quotaEpoch) return changed;
       }
     }
     return {
@@ -939,6 +1068,7 @@ const execWithLs = async (activeLs, retry = false) => {
             })),
           },
         },
+        quotaEpoch: epoch,
         ...(quotaSummary ? { quotaSummary, ...(activeAt > 0 ? { quotaSummaryAt: activeAt } : {}) } : {}),
       },
     };
@@ -1180,7 +1310,7 @@ const execWithLs = async (activeLs, retry = false) => {
     };
     const readCloudSliceTrajectory = (cid) => buildCloudSliceTrajectory(cid, lowerCid, params, { findAgentMgr, projectContextWindowUsage, projectCompactedIndices, projectStepItem, mapGm, numVal, numStr, ts, tsSec });
     const cloudMap = getCloudFallbackMap(g);
-    if (cloudMap && cloudMap.get(lowerCid) === activeLs) {
+    if (cloudMap && isSliceFallbackActive(cloudMap.get(lowerCid), activeLs)) {
       const fb = readCloudSliceTrajectory(params.cascadeId);
       if (fb) return fb;
     }
@@ -1224,6 +1354,7 @@ const execWithLs = async (activeLs, retry = false) => {
     ) {
       const cwuHit = (preRead.lv && preRead.lv.contextWindowUsage) || base.contextWindowUsage;
       const cmpHit = (preRead.lv && preRead.lv.compactedAtStepIndices) || base.compactedAtStepIndices;
+      const rxHit = peekFreshReduxQuota();
       return {
         ok: true,
         data: {
@@ -1235,6 +1366,7 @@ const execWithLs = async (activeLs, retry = false) => {
           lastStepSig: base.lastStepSig,
           ...(cwuHit ? { contextWindowUsage: cwuHit } : {}),
           ...(cmpHit ? { compactedAtStepIndices: cmpHit } : {}),
+          ...(rxHit ? { _rxQuota: rxHit } : {}),
         },
       };
     }
@@ -1242,20 +1374,22 @@ const execWithLs = async (activeLs, retry = false) => {
     try {
       t = await activeLs.getCascadeTrajectory({ cascadeId: params.cascadeId });
     } catch (err) {
-      if (isCloudUnimpErr(err)) {
-        const fb = readCloudSliceTrajectory(params.cascadeId);
-        if (fb) {
-          if (cloudMap) {
-            cloudMap.delete(lowerCid);
-            cloudMap.set(lowerCid, activeLs);
-            while (cloudMap.size > 64) cloudMap.delete(cloudMap.keys().next().value);
-          }
-          return fb;
+      const fb = readCloudSliceTrajectory(params.cascadeId);
+      if (fb) {
+        if (cloudMap) {
+          cloudMap.delete(lowerCid);
+          cloudMap.set(lowerCid, (isCloudUnimpErr(err) || fb._remoteHint) ? activeLs : { ls: activeLs, until: Date.now() + 15000 });
+          while (cloudMap.size > 64) cloudMap.delete(cloudMap.keys().next().value);
         }
+        return fb;
       }
       throw err;
     }
     const traj = (t && t.trajectory) || {}, rawSteps = Array.isArray(traj.steps) ? traj.steps : [], rawGms = Array.isArray(traj.generatorMetadata) ? traj.generatorMetadata : [];
+    if (!rawSteps.length && !rawGms.length && !projectContextWindowUsage((t && t.contextWindowUsage) || traj.contextWindowUsage)) {
+      const fbEmpty = readCloudSliceTrajectory(params.cascadeId);
+      if (fbEmpty) return fbEmpty;
+    }
     const liveState = readLiveAgentState(params.cascadeId), rawStatus = typeof (t && t.status) === 'bigint' ? Number(t.status) : (t && t.status);
     const totalSteps = numVal(t && t.numTotalSteps) ?? rawSteps.length, totalGms = numVal(t && t.numTotalGeneratorMetadata) ?? rawGms.length;
     const selfId = String(traj.cascadeId || params.cascadeId || '').trim().toLowerCase();
@@ -1272,7 +1406,8 @@ const execWithLs = async (activeLs, retry = false) => {
     const lastStepSig = [rawStatus ?? '', rawSteps.length, totalGms, ((lRaw && lRaw.step && lRaw.step.case) || '') + ':' + lSt + ':' + tsSec(lM.completedAt) + ':' + tsSec(lM.startedAt) + ':' + tsSec(lM.createdAt), lU ? (numStr(lU.inputTokens) || '') + ':' + (numStr(lU.outputTokens) || '') : '', contextWindowUsage ? contextWindowUsage.estimatedTokensUsed + ':' + (contextWindowUsage.maxContextTokens ?? '') + ':' + (contextWindowUsage.estimatedAfterCompaction ? 1 : 0) + ':' + (contextWindowUsage.lastStepIndex ?? '') : '', compactedAtStepIndices ? compactedAtStepIndices.length + ':' + compactedAtStepIndices[compactedAtStepIndices.length - 1] : ''].join('|');
     saveTrajBaseline({ rawStatus, totalSteps, totalGms, ownStepCount, ownGmCount, ...(forkBase > 0 ? { rawTotalSteps: totalSteps } : {}), lastStepSig, contextWindowUsage, compactedAtStepIndices });
     if (params.force !== true && typeof params.lastStepCount === 'number' && typeof params.lastStepSig === 'string' && params.lastStepSig && params.lastStepSig === lastStepSig && (params.lastStepCount === ownStepCount || params.lastStepCount === totalSteps)) {
-      return { ok: true, data: { unchanged: true, status: rawStatus, numTotalSteps: ownStepCount, numTotalGeneratorMetadata: ownGmCount, ...(forkBase > 0 ? { rawTotalSteps: totalSteps } : {}), lastStepSig, ...(contextWindowUsage ? { contextWindowUsage } : {}), ...(compactedAtStepIndices ? { compactedAtStepIndices } : {}) } };
+      const rxSame = peekFreshReduxQuota();
+      return { ok: true, data: { unchanged: true, status: rawStatus, numTotalSteps: ownStepCount, numTotalGeneratorMetadata: ownGmCount, ...(forkBase > 0 ? { rawTotalSteps: totalSteps } : {}), lastStepSig, ...(contextWindowUsage ? { contextWindowUsage } : {}), ...(compactedAtStepIndices ? { compactedAtStepIndices } : {}), ...(rxSame ? { _rxQuota: rxSame } : {}) } };
     }
     const steps = (forkBase > 0 ? rawSteps.slice(forkBase) : rawSteps).map(projectStepItem);
     const gms = [];
@@ -1283,6 +1418,7 @@ const execWithLs = async (activeLs, retry = false) => {
     const resolvedTotalGms = forkBase > 0
       ? gms.length
       : (rawTotalGms !== undefined && rawGms.length >= rawTotalGms ? gms.length : rawTotalGms);
+    const rxFull = peekFreshReduxQuota();
     const dataObj = {
       status: rawStatus,
       numTotalSteps: forkBase > 0 ? steps.length : numVal(t && t.numTotalSteps),
@@ -1291,6 +1427,7 @@ const execWithLs = async (activeLs, retry = false) => {
       lastStepSig,
       ...(contextWindowUsage ? { contextWindowUsage } : {}),
       ...(compactedAtStepIndices ? { compactedAtStepIndices } : {}),
+      ...(rxFull ? { _rxQuota: rxFull } : {}),
       trajectory: {
         cascadeId: traj.cascadeId || params.cascadeId, steps, generatorMetadata: gms,
         ...(trajectoryType !== undefined ? { trajectoryType } : {}),

@@ -11,6 +11,7 @@ const {
   serializeJsonForEval,
 } = require('../utils/fs-safe.cjs');
 const { VALIDATORS, PARTITIONS_BINDING, reconcileConfigAliases } = require('../config/schema.cjs');
+const { isCapabilitySupported } = require('../config/theme-capabilities.cjs');
 const { resolveBundleCachePathOption } = require('../compiler/cache-validate.cjs');
 const { minifyCss } = require('../compiler/css-pack.cjs');
 const { tokenizeJs } = require('../compiler/js-tokenizer.cjs');
@@ -24,6 +25,9 @@ const {
   applyModulePoolReplacements,
 } = require('../compiler/js-string-pool.cjs');
 const { packDeflateBase91Expr } = require('../compiler/pack-deflate-b91.cjs');
+const { packChannelSourceWithB91 } = require('../compiler/channel-b91-pack.cjs');
+const { CHANNEL_STATIC_SPECS } = require('./channel-specs.cjs');
+const PARTITION_BUDGET = CHANNEL_STATIC_SPECS.find(ch => ch.id === 'projectPartitions').budgetBytes;
 const { CHANNEL_MAIN_FRAME_HOST_GUARD } = require('./host-guard.cjs');
 const { tagChannelExpressionHash } = require('./channel-spec.cjs');
 const { buildMascotStageBundleExpression } = require('./builders-prism-dock.cjs');
@@ -158,11 +162,8 @@ function createAddonChannelBuilders({ rootDir, readConfig, readProjectPartitions
       const wTpl = `(()=>{try{${CHANNEL_MAIN_FRAME_HOST_GUARD}const gS=()=>{try{return document.getElementById?.('ag-cs-settings-sec')||document.getElementById?.('ag-prism-settings-sec')||null}catch{return null}},cT=()=>{try{window.__agPrismThought?.destroy?.()}catch{}try{document.getElementById?.('ag-prism-thought-css')?.remove?.()}catch{}try{document.querySelectorAll?.('[data-testid="prism-thought-ai-config"],[data-testid="prism-thought-general-config"]')?.forEach?.(e=>e.remove())}catch{}for(const k of['__agPrismThought','__agPrismToolStepVerbs','__agPrismThoughtSettingsUi']){try{delete window[k]}catch{}try{delete globalThis[k]}catch{}}try{const s=gS();if(s){s.__prismThoughtUiHandle=null;s.__prismMountThoughtUi?.()}}catch{}},gL=()=>{try{const s=window.__agPrism?.getState?.();return s?.cfg&&typeof s.cfg==='object'?s.cfg:null}catch{return null}},bC=__BC__,iL=gL();if(iL&&iL.thoughtTranslate==='off'){cT();return{ok:!0,status:'off',skippedByLiveCfg:!0}}const tH=__TH__,m=()=>{if(needDomMarkerOnReady&&!hasDomMarker()&&(isPlainHttpLocalhost||!/\\bantigravity\\b/i.test(String(document.title||''))))return{ok:!1,status:'skipped-non-host'};const lC=gL();if(lC&&lC.thoughtTranslate==='off'){cT();return{ok:!0,status:'off',skippedByLiveCfg:!0}}const eC=lC||bC,eT=window.__agPrismThought,eU=window.__agPrismThoughtSettingsUi||globalThis.__agPrismThoughtSettingsUi;if(eT&&eT.__prismCodeHash===tH&&eU&&eU.__prismCodeHash===tH){try{eT.sync?.(eC)}catch{}try{window.__agPrism?.syncAbsorbed?.()}catch{}try{gS()?.__prismMountThoughtUi?.()}catch{}return{ok:!0,reused:!0,codeHash:tH}}cT();;__MC__;;__MS__;const mT=window.__agPrismThought||globalThis.__agPrismThought,mU=window.__agPrismThoughtSettingsUi||globalThis.__agPrismThoughtSettingsUi;if(mT&&typeof mT==='object'){mT.__prismCodeHash=tH;try{window.__agPrismThought=mT}catch{}try{globalThis.__agPrismThought=mT}catch{}}if(mU&&typeof mU==='object'){mU.__prismCodeHash=tH;try{window.__agPrismThoughtSettingsUi=mU}catch{}try{globalThis.__agPrismThoughtSettingsUi=mU}catch{}}try{mT?.sync?.(eC)}catch{}try{window.__agPrism?.syncAbsorbed?.()}catch{}try{gS()?.__prismMountThoughtUi?.()}catch{}return{ok:!0,status:'mounted',codeHash:tH}};if((needDomMarkerOnReady||!document.documentElement)&&typeof document.addEventListener==='function'){document.addEventListener('DOMContentLoaded',()=>{try{m()}catch{}},{once:!0});return{ok:!0,status:'deferred',codeHash:tH}}return m()}catch(e){return{ok:!1,status:'error',channel:'thought',error:String(e&&e.message||e).slice(0,300),stack:String(e&&e.stack||'').slice(0,600)}}})()`;
       cachedMinThoughtWrap = minifyJs(wTpl);
     }
-    const expr = cachedMinThoughtWrap
-      .replace('__BC__', () => bootCfgJson)
-      .replace('__TH__', () => hashJson)
-      .replace('__MC__', () => minClient)
-      .replace('__MS__', () => minSettingsUi);
+    const tplMap = { __BC__: bootCfgJson, __TH__: hashJson, __MC__: minClient, __MS__: minSettingsUi };
+    const expr = cachedMinThoughtWrap.replace(/__BC__|__TH__|__MC__|__MS__/g, (m) => tplMap[m]);
     return tagChannelExpressionHash(expr, codeHash);
   }
 
@@ -206,21 +207,49 @@ function createAddonChannelBuilders({ rootDir, readConfig, readProjectPartitions
 
   function shouldEnableMascot(config = null) {
     const cfg = config && typeof config === 'object' ? reconcileConfigAliases(config) : readConfig();
-    if (cfg.themeId === 'borealis') return false;
+    if (!isCapabilitySupported(cfg?.themeId, 'supportsMascot', cfg?.themeManifest || null)) return false;
     if (cfg.features && cfg.features.mascot === false) return false;
     return cfg.mascot !== 'off' && cfg.mascot !== false;
   }
 
+  const REQUIRED_MASCOT_RIG_PARTS = Object.freeze([
+    '01-palettes-and-habitat.js',
+    '02-sprite-atlas.js',
+    '03-pixel-renderer.js',
+    '04-pose-and-physics.js',
+    '05-stage-dom-and-habitat.js',
+    '06-stage-layout-and-stack.js',
+    '07-stage-crabs-and-render.js',
+    '08-stage-theater-and-physics.js',
+    '09-stage-interaction-and-api.js',
+  ]);
+
   function readCompiledMascotAssets(opts = null) {
     const hopPath = path.join(rootDir, 'src', 'runtime', 'mascot-hop-transition.js');
     const winterPath = path.join(rootDir, 'src', 'runtime', 'mascot-winter-decor.js');
+    const rigDir = path.join(rootDir, 'vendor', 'clawd-mascot', 'rig');
     const mascotPath = path.join(rootDir, 'dual-mascot-rig.js');
     if (!fs.existsSync(mascotPath)) {
       return { sig: '', minRuntime: '', codeHash: '' };
     }
+    const missingParts = REQUIRED_MASCOT_RIG_PARTS.filter((name) => {
+      try {
+        return !fs.statSync(path.join(rigDir, name)).isFile();
+      } catch {
+        return true;
+      }
+    });
+    if (missingParts.length > 0) {
+      return { sig: '', minRuntime: '', codeHash: '', missingParts };
+    }
+    const rigFiles = REQUIRED_MASCOT_RIG_PARTS.map((n) => ({
+      rel: `vendor/clawd-mascot/rig/${n}`,
+      fullPath: path.join(rigDir, n),
+    }));
     const hasHop = fs.existsSync(hopPath);
     const hasWinter = fs.existsSync(winterPath);
-    const sig = `${hasHop ? getFileSig(hopPath) : '0'}|${hasWinter ? getFileSig(winterPath) : '0'}|${getFileSig(mascotPath)}`;
+    const rigSig = rigFiles.map((f) => getFileSig(f.fullPath)).join('|');
+    const sig = `${hasHop ? getFileSig(hopPath) : '0'}|${hasWinter ? getFileSig(winterPath) : '0'}|${rigSig}|${getFileSig(mascotPath)}`;
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('mascot');
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
@@ -229,6 +258,7 @@ function createAddonChannelBuilders({ rootDir, readConfig, readProjectPartitions
     const fileEntries = [];
     if (hasHop) fileEntries.push({ rel: 'src/runtime/mascot-hop-transition.js', fullPath: hopPath });
     if (hasWinter) fileEntries.push({ rel: 'src/runtime/mascot-winter-decor.js', fullPath: winterPath });
+    fileEntries.push(...rigFiles);
     fileEntries.push({ rel: 'dual-mascot-rig.js', fullPath: mascotPath });
     return bundleCache.resolveChannelAssetsWithDiskCache({
       channelName: 'mascot',
@@ -249,6 +279,7 @@ function createAddonChannelBuilders({ rootDir, readConfig, readProjectPartitions
           parts.push(hopRaw);
         }
         if (hasWinter) parts.push(fs.readFileSync(winterPath, 'utf8'));
+        for (const f of rigFiles) parts.push(fs.readFileSync(f.fullPath, 'utf8'));
         parts.push(fs.readFileSync(mascotPath, 'utf8'));
         const baseline = parts.map((p) => minifySingleSource(p, { allowMemberProps: false })).join(';\n');
         let minRuntime = baseline;
@@ -288,7 +319,7 @@ function createAddonChannelBuilders({ rootDir, readConfig, readProjectPartitions
   const MASCOT_WRAPPER_TPL = (
     '(()=>{' +
     minifySingleSource(
-      `try{const w=window,g=globalThis,d=document,p=()=>w.__agPrism||w.__agClaudeStyle;try{if(w.self!==w.top)return{ok:!1,status:'skipped-subframe'}}catch{return{ok:!1,status:'skipped-subframe'}}try{const c=p()?.getState?.()?.cfg,th=d.documentElement?.getAttribute?.('data-ag-theme-id');if(th==='borealis'||(c&&(c.themeId==='borealis'||c.mascot==='off'||c.mascot===!1||c.features?.mascot===!1))){try{(w.__agPrismMascotHop||g.__agPrismMascotHop)?.dispose?.()}catch{}try{w.__agDualMascotRig?.dispose?.()}catch{}try{p()?.sync?.()}catch{}try{d.getElementById?.('ag-prism-mascot-hop-style')?.remove?.()}catch{}try{d.querySelectorAll?.('.ag-cs-crab, .ag-cs-dual-stage, .ag-cs-crab-stage, .ag-cs-mascot-stage, .ag-v2-mascot-stage, .ag-v2-habitat-prop, .ag-prism-mascot-hop-layer').forEach(n=>{try{n.__agMascotApi?.dispose?.()}catch{}n.remove?.()})}catch{}try{d.querySelectorAll?.('[data-ag-cs-crab-anchor]').forEach(n=>n.removeAttribute?.('data-ag-cs-crab-anchor'))}catch{}try{d.documentElement?.removeAttribute?.('data-ag-cs-has-crab');d.documentElement?.removeAttribute?.('data-ag-cs-mascot-drag')}catch{}try{delete w.__agDualMascotRig;delete g.__agDualMascotRig;delete w.__agPrismMascotArt;delete g.__agPrismMascotArt;delete w.__agPrismMascotHop;delete g.__agPrismMascotHop}catch{}return{ok:!0,status:'off',skippedByLiveCfg:!0}}}catch{}const tH=__TH__,ex=g.__agDualMascotRig||w.__agDualMascotRig;if(ex&&ex.__prismCodeHash===tH)return{ok:!0,reused:!0,codeHash:tH};__RT__;try{const m=g.__agDualMascotRig||w.__agDualMascotRig;if(m&&typeof m==='object'){m.__prismCodeHash=tH;w.__agDualMascotRig=m}}catch{}try{p()?.sync?.()}catch{}return{ok:!0,codeHash:tH}}catch(err){return __ERR__(err)}`,
+      `try{const w=window,g=globalThis,d=document,p=()=>w.__agPrism||w.__agClaudeStyle;try{if(w.self!==w.top)return{ok:!1,status:'skipped-subframe'}}catch{return{ok:!1,status:'skipped-subframe'}}try{const c=p()?.getState?.()?.cfg,th=d.documentElement?.getAttribute?.('data-ag-theme-id');if(th==='borealis'||(c&&(c.themeId==='borealis'||c.mascot==='off'||c.mascot===!1||c.features?.mascot===!1))){try{(w.__agPrismMascotHop||g.__agPrismMascotHop)?.dispose?.()}catch{}try{w.__agDualMascotRig?.dispose?.()}catch{}try{p()?.sync?.()}catch{}try{d.getElementById?.('ag-prism-mascot-hop-style')?.remove?.()}catch{}try{d.querySelectorAll?.('.ag-cs-crab, .ag-cs-dual-stage, .ag-cs-crab-stage, .ag-cs-mascot-stage, .ag-v2-mascot-stage, .ag-v2-habitat-prop, .ag-prism-mascot-hop-layer').forEach(n=>{try{n.__agMascotApi?.dispose?.()}catch{}n.remove?.()})}catch{}try{d.querySelectorAll?.('[data-ag-cs-crab-anchor]').forEach(n=>n.removeAttribute?.('data-ag-cs-crab-anchor'))}catch{}try{d.documentElement?.removeAttribute?.('data-ag-cs-has-crab');d.documentElement?.removeAttribute?.('data-ag-cs-mascot-drag')}catch{}try{delete w.__agDualMascotRig;delete g.__agDualMascotRig;delete w.__agDualMascotRigParts;delete g.__agDualMascotRigParts;delete w.__agPrismMascotArt;delete g.__agPrismMascotArt;delete w.__agPrismMascotHop;delete g.__agPrismMascotHop}catch{}return{ok:!0,status:'off',skippedByLiveCfg:!0}}}catch{}const tH=__TH__,ex=g.__agDualMascotRig||w.__agDualMascotRig;if(ex&&ex.__prismCodeHash===tH)return{ok:!0,reused:!0,codeHash:tH};__RT__;try{const m=g.__agDualMascotRig||w.__agDualMascotRig;if(m&&typeof m==='object'){m.__prismCodeHash=tH;w.__agDualMascotRig=m}}catch{}try{p()?.sync?.()}catch{}return{ok:!0,codeHash:tH}}catch(err){return __ERR__(err)}`,
       { allowMemberProps: false }
     ).replace(
       /__ERR__\(([^)]+)\)/,
@@ -303,7 +334,12 @@ function createAddonChannelBuilders({ rootDir, readConfig, readProjectPartitions
     if (!shouldEnableMascot(cfg)) {
       return '';
     }
-    const { minRuntime, codeHash } = readCompiledMascotAssets(opts);
+    const compiled = readCompiledMascotAssets(opts);
+    if (compiled.missingParts && compiled.missingParts.length > 0) {
+      const errJson = serializeJsonForEval(`missing_mascot_rig_parts: ${compiled.missingParts.join(', ')}`);
+      return `(() => ({ ok: false, status: 'error', channel: 'mascot', error: ${errJson} }))()`;
+    }
+    const { minRuntime, codeHash } = compiled;
     if (!minRuntime || !codeHash) {
       return '';
     }
@@ -482,7 +518,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     ];
     const absPaths = rels.map((rel) => path.join(rootDir, ...rel.split('/')));
     if (absPaths.some((p) => !fs.existsSync(p))) return { sig: '', minRuntime: '', codeHash: '' };
-    const sig = absPaths.map((p) => getFileSig(p)).join('|');
+    const sig = `v3|${absPaths.map((p) => getFileSig(p)).join('|')}`;
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('projectPartitions');
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) return curMem;
@@ -494,10 +530,17 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       opts,
       compileFn: () => {
         const rawBody = absPaths.map((p) => fs.readFileSync(p, 'utf8')).join(';\n');
-        const minBody = minifySingleSource(rawBody, { allowMemberProps: true });
-        const wTpl = `(() => {try{${CHANNEL_MAIN_FRAME_HOST_GUARD}
+        const baselineBody = minifySingleSource(rawBody, { allowMemberProps: true });
+        const minBody = packChannelSourceWithB91(rawBody, {
+          baseline: baselineBody,
+          allowMemberProps: true,
+          sharedGlobal: true,
+          memLevel: 6,
+          filename: 'project-partitions-bundle.js',
+        });
+        const wTpl = `(() => {'use strict';try{${CHANNEL_MAIN_FRAME_HOST_GUARD}
 const D=document,W=window,T=(f)=>{try{return f();}catch{}},gP=(k)=>W[k]||globalThis[k],P='__agPrismProjectPartitions',PK=P+'Pending';
-const clr=()=>{T(()=>gP(PK)?.());T(()=>gP(P)?.destroy?.());T(()=>D.documentElement?.removeAttribute?.('data-ag-prism-project-partitions'));for(const id of['ag-prism-project-partitions-css','ag-prism-part-hide-css','ag-prism-partitions-dnd-css'])T(()=>D.getElementById?.(id)?.remove?.());T(()=>D.querySelectorAll?.('.ag-pp-drop-line,.ag-pp-drag-ghost,.ag-pp-sec-expall,.ag-pp-sec-addproj')?.forEach?.((n)=>n.remove?.()));for(const k of[P,P+'Factory',P+'Ui',P+'Host',P+'I18n',P+'Icons','__agPrismPartitionsDnd',PK]){T(()=>{delete W[k];});T(()=>{delete globalThis[k];});}};
+const clr=()=>{T(()=>gP(PK)?.());T(()=>gP(P)?.destroy?.());T(()=>D.documentElement?.removeAttribute?.('data-ag-prism-project-partitions'));for(const id of['ag-prism-project-partitions-css','ag-prism-part-hide-css','ag-prism-partitions-dnd-css'])T(()=>D.getElementById?.(id)?.remove?.());T(()=>D.querySelectorAll?.('.ag-prism-part-locate-btn,.ag-pp-drop-line,.ag-pp-drag-ghost,.ag-pp-sec-expall,.ag-pp-sec-addproj')?.forEach?.((n)=>n.remove?.()));for(const k of[P,P+'Factory',P+'Ui',P+'Host',P+'I18n',P+'Icons','__agPrismPartitionsDnd',PK]){T(()=>{delete W[k];});T(()=>{delete globalThis[k];});}};
 const bootCfg=__BC__,th=__TH__,bp=__BP__,bpe=__BPE__,pb=__PB__;
 const mnt=()=>{if(needDomMarkerOnReady&&!hasDomMarker()&&(isPlainHttpLocalhost||!/\\bantigravity\\b/i.test(String(D.title||''))))return{ok:false,status:'skipped-non-host'};const bx={liveCfg:null};T(()=>{const st=gP('__agPrism')?.getState?.()||gP('__agClaudeStyle')?.getState?.();if(st&&st.cfg&&typeof st.cfg==='object')bx.liveCfg=st.cfg;});if(bx.liveCfg&&bx.liveCfg.projectPartitions!==undefined&&bx.liveCfg.projectPartitions!=='on'&&bx.liveCfg.projectPartitions!=='true'&&bx.liveCfg.projectPartitions!==true){clr();return{ok:true,status:'off',skippedByLiveCfg:true};}const ec=bx.liveCfg||bootCfg,ex=gP(P);if(ex&&ex.__prismCodeHash===th&&ex.getStatus?.()?.status!=='destroyed'){T(()=>ex.sync?.(ec));return{ok:true,reused:true,codeHash:th};}clr();
 __RAW_BODY__;
@@ -534,19 +577,21 @@ if((needDomMarkerOnReady||!D.documentElement)&&typeof D.addEventListener==='func
     const bootCfgJson = serializeJsonForEval({ projectPartitions: cfg.projectPartitions, language: cfg.language || cfg.lang || 'auto' });
     const hashJson = serializeJsonForEval(codeHash);
     const persisted = typeof readProjectPartitionsData === 'function' ? readProjectPartitionsData() : { exists: false, data: null };
-    const bootPartitionsJson = serializeJsonForEval(persisted && persisted.exists ? persisted.data : null);
-    const bootPartitionsExists = Boolean(persisted && persisted.exists);
-    const persistBindingJson = serializeJsonForEval(PARTITIONS_BINDING);
-
-    return tagChannelExpressionHash(
-      minRuntime
-        .replace('__BC__', () => bootCfgJson)
-        .replace('__TH__', () => hashJson)
-        .replace('__BP__', () => bootPartitionsJson)
-        .replace('__BPE__', () => (bootPartitionsExists ? 'true' : 'false'))
-        .replace('__PB__', () => persistBindingJson),
-      codeHash
-    );
+    const boot = {
+      __BC__: bootCfgJson, __TH__: hashJson, __PB__: serializeJsonForEval(PARTITIONS_BINDING),
+      __BP__: 'null', __BPE__: 'false',
+    };
+    const render = () => minRuntime.replace(/__BC__|__TH__|__BP__|__BPE__|__PB__/g, key => boot[key]);
+    if (persisted?.exists) {
+      // A binding load always follows mount. Keep oversized user state off the wire at boot.
+      boot.__BP__ = serializeJsonForEval(persisted.data);
+      boot.__BPE__ = 'true';
+      const inline = tagChannelExpressionHash(render(), codeHash);
+      if (Buffer.byteLength(inline) <= PARTITION_BUDGET) return inline;
+      boot.__BP__ = 'null';
+      boot.__BPE__ = 'false';
+    }
+    return tagChannelExpressionHash(render(), codeHash);
   }
 
   function shouldEnableConvReorder(config = null) {
@@ -605,12 +650,8 @@ if((needDomMarkerOnReady||!D.documentElement)&&typeof D.addEventListener==='func
     if (!minRuntime || !codeHash) return '';
     const bootCfgJson = serializeJsonForEval({ convReorder: cfg.convReorder === undefined ? 'on' : cfg.convReorder });
     const hashJson = serializeJsonForEval(codeHash);
-    return tagChannelExpressionHash(
-      minRuntime
-        .replace('__BC__', () => bootCfgJson)
-        .replace('__TH__', () => hashJson),
-      codeHash
-    );
+    const tplMap = { __BC__: bootCfgJson, __TH__: hashJson };
+    return tagChannelExpressionHash(minRuntime.replace(/__BC__|__TH__/g, (m) => tplMap[m]), codeHash);
   }
 
   const visualAccentsBuilder = createVisualAccentsBuilder({ rootDir, readConfig, bundleCache });

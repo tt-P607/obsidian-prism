@@ -39,7 +39,7 @@ ru:'Возможные вопросы:|Возможные вопросы',
 };
 const FOLLOWUP_CSS = [
 '.ag-prism-sg-wrap{--ag-prism-sg-bg:color-mix(in srgb,var(--card,#141418) 88%,var(--background,#0b0b0e));--ag-prism-sg-bg-h:color-mix(in srgb,var(--foreground,#f2f2f5) 4%,var(--card,#141418));--ag-prism-sg-fg:var(--secondary-foreground,#c4c4ce);--ag-prism-sg-fg-h:var(--foreground,#f2f2f5);--ag-prism-sg-muted:var(--muted-foreground,#8a8a98);--ag-prism-sg-focus:color-mix(in srgb,var(--foreground,#f2f2f5) 55%,transparent);display:flex;flex-direction:column;gap:9px;width:100%;margin:14px 0 8px;padding:0;animation:agPrismSgFadeIn .18s cubic-bezier(.22,1,.36,1) both}',
-':is(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)) .ag-prism-sg-wrap{--ag-prism-sg-bg:var(--secondary,#eef1f5);--ag-prism-sg-bg-h:color-mix(in srgb,var(--foreground,#0f172a) 6%,var(--secondary,#eef1f5));--ag-prism-sg-fg:color-mix(in srgb,var(--foreground,#0f172a) 88%,var(--secondary-foreground,#334155));--ag-prism-sg-fg-h:var(--foreground,#0f172a);--ag-prism-sg-muted:var(--muted-foreground,#4b5b73);--ag-prism-sg-focus:color-mix(in srgb,var(--foreground,#0f172a) 48%,transparent)}',
+'html[data-ag-cs-theme="light"] .ag-prism-sg-wrap{--ag-prism-sg-bg:var(--secondary,#eef1f5);--ag-prism-sg-bg-h:color-mix(in srgb,var(--foreground,#0f172a) 6%,var(--secondary,#eef1f5));--ag-prism-sg-fg:color-mix(in srgb,var(--foreground,#0f172a) 88%,var(--secondary-foreground,#334155));--ag-prism-sg-fg-h:var(--foreground,#0f172a);--ag-prism-sg-muted:var(--muted-foreground,#4b5b73);--ag-prism-sg-focus:color-mix(in srgb,var(--foreground,#0f172a) 48%,transparent)}',
 '.ag-prism-sg-label{font-size:12.5px;font-weight:500;letter-spacing:.01em;line-height:1.4;color:var(--ag-prism-sg-muted);user-select:none;padding:0 2px}',
 '.ag-prism-sg-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;width:100%;align-items:stretch}',
 '.ag-prism-sg-wrap .ag-prism-sg-card{appearance:none;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:8px;min-width:0;min-height:0;padding:11px 14px 10px;margin:0;border-radius:14px;border:0;background:var(--ag-prism-sg-bg);color:var(--ag-prism-sg-fg);box-shadow:none;font-family:inherit;text-align:left;cursor:pointer;transition:background-color .14s ease,color .14s ease,transform .14s cubic-bezier(.22,1,.36,1)}',
@@ -733,13 +733,27 @@ bgDoneAt.delete(cid);
 if (!settleTimer && !inflight.has(cid)) regIdleSig(cid, snap.view);
 syncCards();
 };
+const VT_RESUME_EVENTS = ['ag-theme:vt-resume', 'ag-br:vt-resume'];
 const isVtB = () => {
 const h = doc?.documentElement;
-return Boolean(h?.classList?.contains?.('ag-th-sw') || h?.getAttribute?.('data-ag-br-vt-freeze') === '1');
+return Boolean(
+h?.classList?.contains?.('ag-th-sw') ||
+h?.getAttribute?.('data-ag-theme-vt-freeze') === '1' ||
+h?.getAttribute?.('data-ag-br-vt-freeze') === '1'
+);
 };
 const isTrG = () => Boolean(isVtB() || (win?.__agDomBus || win?.__agPrismDomBus)?.isTransitionGuarded?.());
-let vtOff = null;
+let vtOff = null, lastVtCycle = null, lastVtAt = -1;
 const clrVt = () => { if (vtOff) { safeRun(vtOff); vtOff = null; } };
+const isDupVtResume = (ev) => {
+const cid = ev?.detail?.cycleId;
+const now = nowMs();
+if (cid !== undefined && cid !== null && cid === lastVtCycle && lastVtAt >= 0 && now - lastVtAt < 50) return true;
+if ((cid === undefined || cid === null) && lastVtAt >= 0 && now - lastVtAt < 50) return true;
+lastVtCycle = cid !== undefined && cid !== null ? cid : null;
+lastVtAt = now;
+return false;
+};
 const schedMount = () => {
 if (destroyed || !config.enabled || mountRaf) return;
 const onMountTick = () => {
@@ -755,13 +769,20 @@ const schedMut = () => {
 if (destroyed || !config.enabled) return;
 clrMut(); clrVt();
 const vt = isVtB(), g = vt || isTrG();
-const fire = () => { clrVt(); mutDebounceTimer = 0; if (isTrG()) return schedMut(); schedMount(); };
+let fired = false;
+const fire = (ev) => {
+if (fired) return;
+if (ev && isDupVtResume(ev)) return;
+fired = true;
+clrMut(); clrVt();
+if (isTrG()) return schedMut();
+schedMount();
+};
 if (vt && isFn(doc?.addEventListener)) {
-const onR = () => { clrMut(); fire(); };
-doc.addEventListener('ag-br:vt-resume', onR, { once: true });
-vtOff = () => doc.removeEventListener?.('ag-br:vt-resume', onR);
+for (const evName of VT_RESUME_EVENTS) doc.addEventListener(evName, fire);
+vtOff = () => { for (const evName of VT_RESUME_EVENTS) doc.removeEventListener?.(evName, fire); };
 }
-mutDebounceTimer = setTimeout(fire, vt ? 1100 : (g ? 320 : 120));
+mutDebounceTimer = setTimeout(() => fire(null), vt ? 1100 : (g ? 320 : 120));
 };
 const activateRuntime = () => {
 if (destroyed || runtimeActive) return;

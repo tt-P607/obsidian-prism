@@ -231,7 +231,7 @@
     },
     {
       "regex": "^(\\d+) needs? you$",
-      "replacement": "$1 ждут вас"
+      "replacement": "Ждут вас: $1"
     },
     {
       "regex": "^(\\d+) in review$",
@@ -239,7 +239,7 @@
     },
     {
       "regex": "^(\\d+) threads? open$",
-      "replacement": "$1 потоков открыто"
+      "replacement": "Открыто потоков: $1"
     },
     {
       "regex": "^(\\d+) active$",
@@ -279,7 +279,7 @@
     },
     {
       "regex": "^(\\d+) bees?$",
-      "replacement": "$1 пчёл"
+      "replacement": "Пчёл: $1"
     },
     {
       "regex": "^(\\d+) posts?$",
@@ -339,7 +339,7 @@
     },
     {
       "regex": "^(\\d+) frames? · ([0-9.]+ (?:B|KB|MB))$",
-      "replacement": "$1 кадров · $2"
+      "replacement": "Кадров: $1 · $2"
     },
     {
       "regex": "^Exported ([^\\n(]+) \\(([^)]+)\\)$",
@@ -355,15 +355,15 @@
     },
     {
       "regex": "^last seen (\\d+)m ago$",
-      "replacement": "$1 мин. назад"
+      "replacement": "$1 мин назад"
     },
     {
       "regex": "^last seen (\\d+)h ago$",
-      "replacement": "$1 ч. назад"
+      "replacement": "$1 ч назад"
     },
     {
       "regex": "^last seen (\\d+)d ago$",
-      "replacement": "$1 дн. назад"
+      "replacement": "$1 дн назад"
     },
     {
       "regex": "^Now · (\\d+) / (\\d+)$",
@@ -399,7 +399,7 @@
     },
     {
       "regex": "^Remote · (\\d+) machines?$",
-      "replacement": "Удалённо · $1 машин"
+      "replacement": "Удалённо · машин: $1"
     },
     {
       "regex": "^Remote · reconnecting$",
@@ -415,7 +415,7 @@
     },
     {
       "regex": "^([^·\\n]+) · (\\d+) machines?$",
-      "replacement": "$1 · $2 машин"
+      "replacement": "$1 · машин: $2"
     },
     {
       "regex": "^([^·\\n]+) · reconnecting$",
@@ -445,27 +445,27 @@
     }
   ],
   "protectedUiKeys": {
-    "team": "Nhóm",
-    "lead": "Điều phối viên",
-    "blocked": "Bị chặn",
-    "running": "Đang chạy",
-    "planned": "Kế hoạch tiếp theo",
-    "done": "Hoàn tất",
-    "more": "+{n} nữa",
-    "goal": "Mục tiêu",
-    "threads": "Các luồng",
-    "now": "Hiện tại",
-    "progress": "Tiến độ",
-    "compare": "So với hiện tại",
-    "expand": "Mở dòng thời gian đầy đủ",
-    "none_blocked": "Không gì bị chặn",
-    "needs": "Cần bạn",
-    "waiting": "Đang chờ @coordinator",
-    "stuck": "Bị kẹt",
-    "none_waiting": "Không gì đang chờ",
-    "none_stuck": "Không gì bị kẹt",
-    "none_needs": "Không cần bạn",
-    "none_running": "Không gì đang chạy",
-    "none_planned": "Chưa có kế hoạch"
+    "team": "Команда",
+    "lead": "Координатор",
+    "blocked": "Заблокировано",
+    "running": "Выполняется",
+    "planned": "Дальше по плану",
+    "done": "Готово",
+    "more": "+{n} ещё",
+    "goal": "Цель",
+    "threads": "Потоки",
+    "now": "Сейчас",
+    "progress": "Прогресс",
+    "compare": "Сравнить с текущим",
+    "expand": "Открыть всю хронологию",
+    "none_blocked": "Ничего не заблокировано",
+    "needs": "Ждёт вас",
+    "waiting": "Ждёт @coordinator",
+    "stuck": "В тупике",
+    "none_waiting": "Нет ожидающих",
+    "none_stuck": "Тупиков нет",
+    "none_needs": "Вас ничего не ждёт",
+    "none_running": "Ничего не выполняется",
+    "none_planned": "Ничего не запланировано"
   }
 }

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -275,7 +276,7 @@ test('v1.0.7-beta.2 Task 2 (PR #21 hardening): conv-aura caps pre-sleep WebGL2 p
 });
 
 test('v1.0.7-beta.2 Task 3 (PR #23 hardening): syncHostAnimatedIcons detects React button SVG className (copy->check->copy), role, and data-tooltip-id mutations', () => {
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   // Verify live behavior by booting minimal runtime with Channel 1 ui-runtime.js in a clean VM sandbox
   const makeNode = (tag, attrsInit = {}) => {
     const attrs = new Map(Object.entries(attrsInit));
@@ -879,6 +880,8 @@ test('v1.0.7-beta.2 Task 7 (Issue #18 Layer A): vendor/host-i18n/zh-CN.json cove
 
 test('v1.0.7-beta.2 #192 [P2-3]: Channel 5 THOUGHT_REMOVE_EXPRESSION & inject.js fallback remove expression both purge prism-thought-general-config companion card', () => {
   const injectSrc = fs.readFileSync(path.join(ROOT, 'inject.js'), 'utf8');
+  const cliFastRefreshSrc = fs.readFileSync(path.join(ROOT, 'src', 'cdp', 'cli-fast-refresh.cjs'), 'utf8');
+  assert.ok(injectSrc.includes('cli-fast-refresh.cjs'), 'inject.js must load cli-fast-refresh.cjs');
   assert.ok(
     cdp.THOUGHT_REMOVE_EXPRESSION.includes('prism-thought-ai-config') &&
       cdp.THOUGHT_REMOVE_EXPRESSION.includes('prism-thought-general-config'),
@@ -888,8 +891,8 @@ test('v1.0.7-beta.2 #192 [P2-3]: Channel 5 THOUGHT_REMOVE_EXPRESSION & inject.js
     Buffer.byteLength(fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8'), 'utf8') <= 8192,
     'Wave 0b settings-panel.js stays a lightweight Dock bridge without inline thought forms'
   );
-  const fbMatch = injectSrc.match(/const FALLBACK_THOUGHT_REMOVE_EXPRESSION\s*=\s*("(?:\\.|[^"\\])*");/);
-  assert.ok(fbMatch, 'inject.js must define FALLBACK_THOUGHT_REMOVE_EXPRESSION');
+  const fbMatch = cliFastRefreshSrc.match(/const FALLBACK_THOUGHT_REMOVE_EXPRESSION\s*=\s*("(?:\\.|[^"\\])*");/);
+  assert.ok(fbMatch, 'cli-fast-refresh.cjs must define FALLBACK_THOUGHT_REMOVE_EXPRESSION');
   const fbExpr = JSON.parse(fbMatch[1]);
   assert.ok(
     fbExpr.includes('prism-thought-general-config'),
@@ -922,4 +925,200 @@ test('v1.0.7-beta.2 CSS hygiene & Channel 1 payload budget gate', () => {
   const emptyBytes = Buffer.byteLength(cdp.buildInjectExpression({}), 'utf8');
   assert.ok(defaultBytes <= 686080, `Channel 1 DEFAULT_CONFIG must stay <= 686,080 B (got ${defaultBytes} B)`);
   assert.ok(emptyBytes < 685000, `Channel 1 {} must stay < 685,000 B (got ${emptyBytes} B)`);
+});
+
+test('Blind-review [P2-3]: input-events preserves multi-line Lexical innerText for slash commands and guards post-destroy thinking scan timer', () => {
+  const inputSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'ui-core', 'input-events.js'), 'utf8');
+  assert.ok(inputSrc.includes('ed?.innerText ?? ed?.[K_TC]'), 'input-events must read ed?.innerText before textContent for multi-line Lexical blocks');
+  assert.ok(inputSrc.includes('ST(() => !destroyed && scanTh(), 25)'), 'thinking-collapsible click timer must check !destroyed before calling scanTh');
+
+  const rtSrc = readUiRuntimeSource();
+  const winListeners = new Map();
+  const docListeners = new Map();
+  const scheduled = [];
+  const mascotEvents = [];
+  let thoughtScans = 0;
+
+  let doc = null;
+  const mkEl = (tag, attrsInit = {}) => {
+    const attrs = new Map(Object.entries(attrsInit));
+    const el = {
+      nodeType: 1,
+      tagName: String(tag).toUpperCase(),
+      get ownerDocument() { return doc; },
+      dataset: {},
+      className: attrs.get('class') || '',
+      children: [],
+      parentElement: null,
+      isConnected: true,
+      style: { setProperty() {}, removeProperty() {} },
+      classList: {
+        contains: (c) => el.className.split(/\s+/).includes(c),
+        add(c) { if (!this.contains(c)) el.className = (el.className ? `${el.className} ${c}` : c); },
+        remove() {},
+        toggle() {},
+      },
+      getBoundingClientRect: () => ({ left: 0, top: 200, width: 600, height: 120, right: 600, bottom: 320 }),
+      getContext: () => ({}),
+      getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+      setAttribute: (k, v) => { attrs.set(k, String(v)); },
+      hasAttribute: (k) => attrs.has(k),
+      removeAttribute: (k) => { attrs.delete(k); },
+      appendChild(c) { c.parentElement = el; el.children.push(c); return c; },
+      insertBefore(c) { c.parentElement = el; el.children.unshift(c); return c; },
+      removeChild(c) { el.children = el.children.filter((x) => x !== c); c.parentElement = null; return c; },
+      remove() { el.parentElement?.removeChild?.(el); el.isConnected = false; },
+      matches(sel) {
+        return String(sel).split(',').some((part) => {
+          const s = part.trim();
+          const tok = s.split(/\s+/).pop() || '';
+          if (tok.startsWith('.')) return el.classList.contains(tok.slice(1));
+          const m = tok.match(/^\[([a-zA-Z0-9_-]+)="([^"]*)"\]$/);
+          if (m) return attrs.get(m[1]) === m[2];
+          return false;
+        });
+      },
+      closest(sel) {
+        for (let cur = el; cur; cur = cur.parentElement) {
+          if (cur.matches(sel)) return cur;
+        }
+        return null;
+      },
+      querySelector(sel) {
+        return el.querySelectorAll(sel)[0] || null;
+      },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const c of n.children) {
+            if (c.matches(sel)) out.push(c);
+            walk(c);
+          }
+        };
+        walk(el);
+        return out;
+      },
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    return el;
+  };
+
+  const htmlEl = mkEl('html');
+  const bodyEl = mkEl('body');
+  const inputBox = mkEl('div', { 'data-testid': 'agent-input-box' });
+  const composerCard = mkEl('div', { class: 'surface-composer-card' });
+  const lexicalEd = mkEl('div', { contenteditable: 'true' });
+  lexicalEd.innerText = '/plan\nbuild';
+  lexicalEd.textContent = '/planbuild';
+  const sendBtn = mkEl('button', { 'data-testid': 'input-send-button' });
+  sendBtn.disabled = false;
+  composerCard.appendChild(lexicalEd);
+  composerCard.appendChild(sendBtn);
+  inputBox.appendChild(composerCard);
+  const thinkTrig = mkEl('button', { 'data-testid': 'thinking-collapsible-trigger' });
+  bodyEl.appendChild(inputBox);
+  bodyEl.appendChild(thinkTrig);
+
+  doc = {
+    hidden: false,
+    documentElement: htmlEl,
+    body: bodyEl,
+    hasFocus: () => true,
+    getElementById: () => null,
+    querySelector: (s) => bodyEl.querySelector(s),
+    querySelectorAll: (s) => bodyEl.querySelectorAll(s),
+    createElement: (t) => mkEl(t),
+    addEventListener(t, fn) { if (!docListeners.has(t)) docListeners.set(t, new Set()); docListeners.get(t).add(fn); },
+    removeEventListener(t, fn) { docListeners.get(t)?.delete(fn); },
+  };
+  const win = {
+    document: doc,
+    location: { href: 'http://localhost/', pathname: '/', hash: '', search: '' },
+    navigator: { language: 'en', languages: ['en'] },
+    innerWidth: 1280,
+    innerHeight: 800,
+    __agPrismThought: { scan() { thoughtScans += 1; } },
+    __agDualMascotRig: {
+      mountDualMascotStage: () => ({
+        notify(ev, payload) { mascotEvents.push([ev, payload]); },
+        sync() {},
+        syncPowerState() {},
+        dispose() {},
+      }),
+    },
+    setTimeout(fn, ms) { const id = scheduled.length + 1; scheduled.push({ id, fn, ms, cleared: false }); return id; },
+    clearTimeout(id) { const item = scheduled.find((x) => x.id === id); if (item) item.cleared = true; },
+    setInterval: () => 1,
+    clearInterval() {},
+    performance: { now: () => Date.now() },
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+    addEventListener(t, fn) { if (!winListeners.has(t)) winListeners.set(t, new Set()); winListeners.get(t).add(fn); },
+    removeEventListener(t, fn) { winListeners.get(t)?.delete(fn); },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+  };
+  win.window = win;
+  win.self = win;
+  win.top = win;
+  const ctx = vm.createContext({
+    window: win,
+    globalThis: win,
+    document: doc,
+    location: win.location,
+    navigator: win.navigator,
+    getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1', position: 'relative' }),
+    setTimeout: win.setTimeout,
+    clearTimeout: win.clearTimeout,
+    setInterval: win.setInterval,
+    clearInterval: win.clearInterval,
+    performance: win.performance,
+    requestAnimationFrame: win.requestAnimationFrame,
+    cancelAnimationFrame: win.cancelAnimationFrame,
+    console,
+    Date, Math, Map, Set, WeakMap, WeakSet, Object, Array, Number, String, Boolean, RegExp, JSON, Promise, Error,
+  });
+  vm.runInContext(rtSrc, ctx);
+  win.__agCsUiMain({ thoughtTranslate: 'machine', mascot: 'claude+gemini', motionLevel: 'off' });
+  const inst = win.__agPrism;
+  assert.ok(inst && typeof inst.destroy === 'function', 'ui-runtime must mount window.__agPrism');
+  const clickHandlers = [...(winListeners.get('click') || [])];
+  assert.ok(clickHandlers.length > 0, 'ui-runtime must bind window click listener');
+
+  // 1) Multi-line Lexical block with innerText="/plan\nbuild" (textContent="/planbuild") must emit slash-cmd 'plan'
+  for (const fn of clickHandlers) fn({ target: sendBtn });
+  assert.ok(
+    mascotEvents.some(([ev, p]) => ev === 'slash-cmd' && p?.cmd === 'plan'),
+    `Expected slash-cmd "plan" from innerText="/plan\\nbuild", got ${JSON.stringify(mascotEvents)}`
+  );
+
+  // 1b) [R2-P2-7]: Empty <textarea value=""> with stale default innerText="/plan" must NOT fall back to innerText and fire slash-cmd
+  mascotEvents.length = 0;
+  composerCard.children = composerCard.children.filter((c) => c !== lexicalEd);
+  lexicalEd.parentElement = null;
+  const emptyTa = mkEl('textarea');
+  emptyTa.value = '';
+  emptyTa.innerText = '/plan';
+  emptyTa.textContent = '/plan';
+  composerCard.appendChild(emptyTa);
+  for (const fn of clickHandlers) fn({ target: sendBtn });
+  assert.equal(
+    mascotEvents.some(([ev]) => ev === 'slash-cmd'),
+    false,
+    `Empty textarea value="" must NEVER fall back to stale innerText, got ${JSON.stringify(mascotEvents)}`
+  );
+  assert.ok(
+    mascotEvents.some(([ev]) => ev === 'send'),
+    `Expected plain "send" event for empty textarea, got ${JSON.stringify(mascotEvents)}`
+  );
+
+  // 2) Clicking thinking-collapsible-trigger then destroying immediately must NOT fire scanTh when 25ms timer runs
+  thoughtScans = 0;
+  const beforeLen = scheduled.length;
+  for (const fn of clickHandlers) fn({ target: thinkTrig });
+  const scanTimer = scheduled.slice(beforeLen).find((t) => t.ms === 25);
+  assert.ok(scanTimer, 'Clicking thinking-collapsible-trigger must schedule 25ms scan timer');
+  inst.destroy();
+  scanTimer.fn();
+  assert.equal(thoughtScans, 0, 'Post-destroy 25ms scanTh timer callback must be a no-op');
 });

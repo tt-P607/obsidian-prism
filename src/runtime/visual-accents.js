@@ -343,7 +343,9 @@ const st = { status: 'active', bubbleStyle: CL, permTone: 'off', mountedIcons: 0
 let unsub = null, rootObs = null, scanT = 0, selfMut = !1, popBound = !1, lastCssSig = '', lastCfg = o.config && typeof o.config === 'object' ? o.config : {};
 function rOpt(){
 const h=doc?.documentElement||null,g=(a,k,f)=>lowStr(ga(h,`data-ag-cs-${a}`)||lastCfg?.[k]||f),tA=lowStr(ga(h,ROOT_ATTR_FILTER[0]));
-const theme=tA==='light'||tA==='dark'?tA:(/(?:^|\s)(?:theme-light|light-theme|light)(?:\s|$)/.test(isStr(doc?.body?.className)?doc.body.className:'')||lowStr(lastCfg?.themeOverride)==='light'?'light':'dark');
+const htb=win?.__agPrismHostThemeBridge||(typeof globalThis!=='undefined'?globalThis.__agPrismHostThemeBridge:null);
+const htbDk=htb?.isAvailable?.(doc,win)?htb.getResolvedDark?.(doc,win):null;
+const theme=tA==='light'||tA==='dark'?tA:(typeof htbDk==='boolean'?(htbDk?'dark':'light'):(/(?:^|\s)(?:theme-light|light-theme|light)(?:\s|$)/.test(isStr(doc?.body?.className)?doc.body.className:'')?'light':'dark'));
 return{theme,palette:g('palette','palette','obsidian'),lightPreset:g('light-preset','lightPreset','crystal'),accent:g('accent','accentTone','follow'),bubbleStyle:st.bubbleStyle,permTone:st.permTone};
 }
 function eSty(){

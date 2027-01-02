@@ -476,7 +476,7 @@ function createBundleCache({
     }
     if (_warmBaseCache.codeHash && _warmBaseCache.statSig) {
       try {
-        if (io.getBundleSourceStatSig() === _warmBaseCache.statSig) {
+        if (`${io.getBundleSourceStatSig()}|hb:${templates.getHostBridgeSig?.() || ''}` === _warmBaseCache.statSig) {
           return _warmBaseCache.codeHash;
         }
       } catch {}
@@ -540,6 +540,7 @@ function createBundleCache({
           const bootCfgJson = buildBootCfgJson(codeHash);
           const expr = _warmBaseCache.basePrefix + bootCfgJson + _warmBaseCache.baseSuffix;
           const configHash = io.computeBundleConfigHash(config, getUiSlice());
+          const fastConfigKey = io.computeBundleFastConfigKey(config);
           stats.diskBaseHits += 1;
           stats.lastOutcome = 'warm-base-hit';
           stats.lastCachePath = cachePath;
@@ -555,6 +556,7 @@ function createBundleCache({
             },
             newEntry: {
               configHash,
+              ...(fastConfigKey ? { fastConfigKey } : {}),
               codeHash,
               bootCfgJson,
               exprSha256: null,
@@ -663,12 +665,19 @@ function createBundleCache({
           baseSha256: compiledBase.baseSha256,
         };
       } else {
-        expr = templates.getInjectWrapperTemplate()
-          .replace('__AG_INJ_CSS__', () => compiledBase.packedCss)
-          .replace('__AG_INJ_CSSHASH__', () => compiledBase.cssHashJson)
-          .replace('__AG_INJ_BOOTCFG__', () => bootCfgJson)
-          .replace('__AG_INJ_CODEHASH__', () => compiledBase.codeHashJson)
-          .replace('__AG_INJ_BUNDLE__();', () => compiledBase.bundle);
+        const tokenMap = {
+          __AG_INJ_CSS__: compiledBase.packedCss,
+          __AG_INJ_CSSHASH__: compiledBase.cssHashJson,
+          __AG_INJ_BOOTCFG__: bootCfgJson,
+          __AG_INJ_CODEHASH__: compiledBase.codeHashJson,
+          '__AG_INJ_BUNDLE__();': compiledBase.bundle,
+        };
+        expr = templates
+          .getInjectWrapperTemplate()
+          .replace(
+            /__AG_INJ_CSSHASH__|__AG_INJ_CSS__|__AG_INJ_BOOTCFG__|__AG_INJ_CODEHASH__|__AG_INJ_BUNDLE__\(\);/g,
+            (m) => tokenMap[m]
+          );
       }
       if (sourceHash) {
         _lastCompiledSourceHash = sourceHash;

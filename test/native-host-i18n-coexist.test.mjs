@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -247,13 +248,14 @@ test('un-enrolled static html[lang="en"] with i18nProvider.enabled=false does NO
   }
 });
 
-test('enrolled i18nProvider.enabled=true yields Ch4 across auto, on, and off (including official en)', () => {
-  for (const locale of ['en', 'zh-CN', 'ja']) {
+test('Issue #601: enrolled i18nProvider.enabled=true lets hostLocalization=on translate English host (en/en-US) while keeping auto/off and non-English (zh-CN/ja) yielded', () => {
+  for (const locale of ['en', 'en-US', 'zh-CN', 'ja']) {
+    const isEn = /^en(?:$|[-_])/i.test(locale);
     for (const mode of ['auto', 'on', 'off']) {
       const env = createDomStub({
         htmlLang: locale,
         navLang: 'zh-CN',
-        fiberProvider: { enabled: true, locale, supportedLocales: ['en', 'zh-CN', 'ja'] },
+        fiberProvider: { enabled: true, locale, supportedLocales: ['en', 'en-US', 'zh-CN', 'ja'] },
       });
       const text = locale === 'zh-CN' ? '设置' : 'Settings';
       const btn = env.mkEl('button', { text });
@@ -262,18 +264,76 @@ test('enrolled i18nProvider.enabled=true yields Ch4 across auto, on, and off (in
         root: env.win,
         doc: env.doc,
         mode,
+        nowFn: () => 100,
+        perfNowFn: () => 100,
         dict: { exact: { Settings: '设置' }, patterns: [] },
       });
       try {
-        assert.equal(inst.getStatus().yielded, true, `${locale}/${mode}`);
-        assert.equal(inst.getStatus().detectedProvider, 'native-host-i18n', `${locale}/${mode}`);
-        assert.equal(inst.getStatus().active, false, `${locale}/${mode}`);
-        assert.equal(btn.textContent, text, `${locale}/${mode} must never hijack or reverse official UI`);
-        assert.equal(env.observers.length, 0, `${locale}/${mode} must attach 0 observers`);
+        const shouldTranslate = mode === 'on' && isEn;
+        if (shouldTranslate) {
+          assert.equal(inst.getStatus().yielded, false, `${locale}/${mode} must NOT yield`);
+          assert.equal(inst.getStatus().detectedProvider, null, `${locale}/${mode}`);
+          assert.equal(inst.getStatus().active, true, `${locale}/${mode}`);
+          assert.equal(btn.textContent, '设置', `${locale}/${mode} must translate English host UI`);
+        } else {
+          assert.equal(inst.getStatus().yielded, true, `${locale}/${mode} must yield`);
+          assert.equal(inst.getStatus().detectedProvider, 'native-host-i18n', `${locale}/${mode}`);
+          assert.equal(inst.getStatus().active, false, `${locale}/${mode}`);
+          assert.equal(btn.textContent, text, `${locale}/${mode} must never hijack or reverse official UI`);
+          assert.equal(env.observers.length, 0, `${locale}/${mode} must attach 0 observers`);
+        }
       } finally {
         inst.destroy();
       }
     }
+  }
+
+  // Live transitions on enrolled English host: auto (yielded, 0 observers) -> on (active) -> attr en-US stays active -> zh-CN yields & restores -> off yields
+  const envLive = createDomStub({
+    htmlLang: 'en',
+    navLang: 'zh-CN',
+    fiberProvider: { enabled: true, locale: 'en-US', supportedLocales: ['en', 'en-US', 'zh-CN', 'ja'] },
+  });
+  const liveBtn = envLive.mkEl('button', { text: 'Settings' });
+  envLive.body.append(liveBtn);
+  const liveInst = hostI18nRuntime.mountHostI18n({
+    root: envLive.win,
+    doc: envLive.doc,
+    mode: 'auto',
+    nowFn: () => 100,
+    perfNowFn: () => 100,
+    dict: { exact: { Settings: '设置' }, patterns: [] },
+  });
+  try {
+    assert.equal(liveInst.getStatus().yielded, true);
+    assert.equal(envLive.observers.length, 0);
+
+    const onSt = liveInst.setMode('on');
+    assert.equal(onSt.active, true);
+    assert.equal(onSt.yielded, false);
+    assert.equal(liveBtn.textContent, '设置');
+
+    // Setting data-ag-native-i18n="en" or "en-US" must NOT roll back active mode="on"
+    envLive.documentElement.setAttribute('data-ag-native-i18n', 'en-US');
+    assert.equal(liveInst.getStatus().active, true);
+    assert.equal(liveBtn.textContent, '设置');
+
+    // Switching host native locale to zh-CN MUST yield immediately and restore English text
+    envLive.documentElement.setAttribute('data-ag-native-i18n', 'zh-CN');
+    assert.equal(liveInst.getStatus().yielded, true);
+    assert.equal(liveInst.getStatus().detectedProvider, 'native-host-i18n');
+    assert.equal(liveBtn.textContent, 'Settings');
+
+    // Switching back to en-US and rebooting into on -> auto/off yields cleanly
+    envLive.documentElement.removeAttribute('data-ag-native-i18n');
+    assert.equal(liveInst.setMode('on').active, true);
+    assert.equal(liveBtn.textContent, '设置');
+    assert.equal(liveInst.setMode('auto').yielded, true);
+    assert.equal(liveBtn.textContent, 'Settings');
+    assert.equal(liveInst.setMode('off').yielded, true);
+    assert.equal(liveBtn.textContent, 'Settings');
+  } finally {
+    liveInst.destroy();
   }
 });
 
@@ -301,6 +361,18 @@ test('chrome.i18n non-English yields, ownedLang is forwarded to L1, and data-ag-
   assert.equal(chromeRes.detected, true);
   assert.equal(chromeRes.provider, 'native-host-i18n');
 
+  // Issue #601: ignoreEnglishNative skips English attr/fiber without masking real non-English html[lang]
+  const detectLayer1 = det[2];
+  const envAttrEn = createDomStub({
+    htmlLang: 'en',
+    fiberProvider: { enabled: true, locale: 'en-US', supportedLocales: ['en', 'en-US', 'zh-CN'] },
+  });
+  envAttrEn.documentElement.setAttribute('data-ag-native-i18n', 'en');
+  assert.equal(detectLayer1(envAttrEn.win, envAttrEn.doc, null, false).provider, 'native-host-i18n');
+  assert.equal(detectLayer1(envAttrEn.win, envAttrEn.doc, null, true).hit, false);
+  envAttrEn.documentElement.setAttribute('lang', 'ja');
+  assert.equal(detectLayer1(envAttrEn.win, envAttrEn.doc, null, true).detail, 'html-lang:ja');
+
   const envOwned = createDomStub({ htmlLang: 'tr' });
   const ownedRes = detectExternal(envOwned.win, envOwned.doc, { ownedLang: 'tr' });
   assert.equal(ownedRes.detected, false, 'detectExternalLocalization must forward ownedLang to L1');
@@ -320,11 +392,14 @@ test('chrome.i18n non-English yields, ownedLang is forwarded to L1, and data-ag-
   assert.equal(envTr.documentElement.getAttribute('data-ag-prism-lang-owned'), null);
 });
 
-test('channel-health-probe reports nativeHostI18nActive accurately and never triggers on static en or owned lang', () => {
+test('channel-health-probe reports nativeHostI18nActive accurately across en/en-US/zh-CN/ja x on/auto/off', () => {
   const expr = buildPageHealthProbeExpression([{ probeExpr: 'hasHostI18n: false' }]);
   const evalProbe = (opts) => {
     const env = createDomStub(opts);
     if (opts.nativeAttr) env.documentElement.setAttribute('data-ag-native-i18n', opts.nativeAttr);
+    if (opts.hostLocalization) {
+      env.win.__agPrism = { getState: () => ({ cfg: { hostLocalization: opts.hostLocalization } }) };
+    }
     return vm.runInNewContext(expr, {
       window: env.win,
       document: env.doc,
@@ -337,6 +412,18 @@ test('channel-health-probe reports nativeHostI18nActive accurately and never tri
   assert.equal(evalProbe({ htmlLang: 'en', nativeAttr: 'en' }).nativeHostI18nActive, true);
   assert.equal(evalProbe({ htmlLang: 'en', chromeUiLang: 'ko' }).nativeHostI18nActive, true);
   assert.equal(evalProbe({ htmlLang: 'en', butterBar: true }).nativeHostI18nActive, true);
+
+  for (const natAttr of ['en', 'en-US', 'zh-CN', 'ja']) {
+    const isEn = /^en(?:$|[-_])/i.test(natAttr);
+    for (const hostLocalization of ['on', 'auto', 'off']) {
+      const expected = !(hostLocalization === 'on' && isEn);
+      assert.equal(
+        evalProbe({ htmlLang: 'en', nativeAttr: natAttr, hostLocalization }).nativeHostI18nActive,
+        expected,
+        `probe nativeAttr=${natAttr} mode=${hostLocalization}`
+      );
+    }
+  }
 });
 
 test('builders-i18n reuses yielded native-host-i18n in off mode and keeps Ch4.5 swarmI18n independent', () => {
@@ -406,7 +493,7 @@ test('daemon skips Ch4 hostI18n when nativeHostI18nActive is true and clears ski
 });
 
 test('ui-runtime auto language follows official native locale live and ignores un-enrolled static html[lang="en"]', () => {
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const env = createDomStub({
     htmlLang: 'en',
     navLang: 'zh-CN',
@@ -472,5 +559,81 @@ test('ui-runtime auto language follows official native locale live and ignores u
     assert.equal(env.documentElement.getAttribute('data-ag-cs-lang'), 'zh-CN');
   } finally {
     api?.destroy?.();
+  }
+});
+
+test('Issue #601 ui-runtime: hostLocalization=on suppresses English native attr (en/en-US) immediately without cache lag while preserving auto/off and non-English (zh-CN/ja)', () => {
+  const uiSrc = readUiRuntimeSource();
+  for (const fiberLocale of ['en', 'en-US', 'zh-CN', 'ja']) {
+    const isEn = /^en(?:$|[-_])/i.test(fiberLocale);
+    for (const hostLocalization of ['on', 'auto', 'off']) {
+      const env = createDomStub({
+        htmlLang: 'en',
+        navLang: 'zh-CN',
+        fiberProvider: { enabled: true, locale: fiberLocale, supportedLocales: ['en', 'en-US', 'zh-CN', 'ja'] },
+      });
+      const ctx = vm.createContext({
+        window: env.win,
+        globalThis: env.win,
+        document: env.doc,
+        navigator: env.win.navigator,
+        localStorage: env.win.localStorage,
+        MutationObserver: env.FakeMO,
+        setTimeout: env.win.setTimeout,
+        clearTimeout: env.win.clearTimeout,
+        setInterval: env.win.setInterval,
+        clearInterval: env.win.clearInterval,
+        requestAnimationFrame: env.win.requestAnimationFrame,
+        cancelAnimationFrame: env.win.cancelAnimationFrame,
+        performance: env.win.performance,
+        Date,
+        Object,
+        Array,
+        Map,
+        Set,
+        WeakMap,
+        WeakSet,
+        Promise,
+        JSON,
+        Math,
+        Number,
+        String,
+        Boolean,
+        RegExp,
+        Error,
+        console,
+      });
+      vm.runInContext(uiSrc, ctx);
+      env.win.__agCsUiMain({
+        ...DEFAULT_CONFIG,
+        language: 'zh-CN',
+        hostLocalization,
+        telemetryModule: 'off',
+        effortSliderModule: 'off',
+      });
+      const api = env.win.__agPrism;
+      try {
+        const expectedAttr = hostLocalization === 'on' && isEn ? null : fiberLocale;
+        assert.equal(
+          env.documentElement.getAttribute('data-ag-native-i18n'),
+          expectedAttr,
+          `ui-runtime fiber=${fiberLocale} mode=${hostLocalization}`
+        );
+        assert.equal(env.documentElement.getAttribute('data-ag-cs-lang'), 'zh-CN');
+
+        // Instant toggle from auto -> on on enrolled English host must clear data-ag-native-i18n immediately (within 5s natT cache window)
+        if (isEn && hostLocalization === 'auto') {
+          api.refreshConfig({ ...DEFAULT_CONFIG, language: 'zh-CN', hostLocalization: 'on', telemetryModule: 'off', effortSliderModule: 'off' });
+          assert.equal(env.documentElement.getAttribute('data-ag-native-i18n'), null, `live auto->on must clear attr for ${fiberLocale}`);
+          api.refreshConfig({ ...DEFAULT_CONFIG, language: 'auto', hostLocalization: 'on', telemetryModule: 'off', effortSliderModule: 'off' });
+          assert.equal(env.documentElement.getAttribute('data-ag-native-i18n'), null, `auto lang + on must keep attr cleared for ${fiberLocale}`);
+          assert.equal(env.documentElement.getAttribute('data-ag-cs-lang'), 'zh-CN', `auto lang + on must follow OS navLang for ${fiberLocale}`);
+          api.refreshConfig({ ...DEFAULT_CONFIG, language: 'zh-CN', hostLocalization: 'auto', telemetryModule: 'off', effortSliderModule: 'off' });
+          assert.equal(env.documentElement.getAttribute('data-ag-native-i18n'), fiberLocale, `live on->auto must restore attr for ${fiberLocale}`);
+        }
+      } finally {
+        api?.destroy?.();
+      }
+    }
   }
 });

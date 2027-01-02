@@ -689,6 +689,11 @@ test('Ch1 contiguous string pool keeps module bindings, standalone output and re
     vm.runInNewContext(source, sandbox);
     assert.deepEqual(JSON.parse(JSON.stringify(sandbox.rows)), expected);
     assert.equal('__agSP' in sandbox, false);
+    // Workbench may expose a window object distinct from the VM global scope.
+    const root = { rows: [] };
+    vm.runInNewContext(source, { window: root, globalThis: root, _U: sandbox._U });
+    assert.deepEqual(JSON.parse(JSON.stringify(root.rows)), expected);
+    assert.equal('__agSP' in root, false);
   }
   fs.appendFileSync(path.join(rootDir, RUNTIME_PARTS.at(-1)), 'globalThis.changed = true;');
   assert.notEqual(compiler.compileUnifiedBundle().codeHash, bundle.codeHash);
@@ -709,4 +714,121 @@ test('installed step styles invalidate both the in-memory CSS and the on-disk Ch
   assert.notEqual(cdp.readCss(), css);
   assert.notEqual(cdp.buildInjectExpression(cdp.DEFAULT_CONFIG, { cachePath }), before);
   assert.notEqual(sourceHash(), hash);
+});
+
+test('Wave 2 P1/P2 regression: ui-core/*.js & ui-runtime-assembler.cjs invalidate Ch1 disk cache, teardowns clear parts globals, and hasSafeV2SidebarClientFile validates modules/*.js', async (t) => {
+  const snap = await createIsolatedPluginSnapshot('prism-w2-uicore-cache-');
+  t.after(snap.cleanup);
+  const cacheDir = path.join(snap.rootTmp, '.bundle-cache');
+  const ch1ShardPath = path.join(cacheDir, 'ch1.json');
+  const readShardHash = () => JSON.parse(fs.readFileSync(ch1ShardPath, 'utf8')).sourceHash;
+
+  // 1) Cold compile warms sharded Ch1 disk cache (.bundle-cache/ch1.json)
+  const cdpCold = loadFreshCdp(snap.cdpPath);
+  const beforeExpr = cdpCold.buildInjectExpression(cdpCold.DEFAULT_CONFIG, { cachePath: cacheDir });
+  const beforeHash = readShardHash();
+  assert.ok(cdpCold.SIDEBAR_REMOVE_EXPRESSION.includes('__agPrismSidebarParts'));
+  assert.ok(cdpCold.MASCOT_REMOVE_EXPRESSION.includes('__agDualMascotRigParts'));
+
+  // 2) Mutating a src/runtime/ui-core/*.js submodule (without touching ui-runtime.js shell) MUST invalidate Ch1 disk cache on cold reload
+  const domHelpersPath = path.join(snap.pluginDir, 'src', 'runtime', 'ui-core', 'dom-helpers.js');
+  const origDomHelpers = fs.readFileSync(domHelpersPath, 'utf8');
+  const patchedDomHelpers = origDomHelpers.replace(
+    '/* @ui-core:exports */',
+    "const __w2CacheProbeMarker = 'w2_ui_core_probe_v1';\n/* @ui-core:exports */"
+  );
+  assert.notEqual(patchedDomHelpers, origDomHelpers, 'dom-helpers.js must contain @ui-core:exports marker');
+  fs.writeFileSync(domHelpersPath, patchedDomHelpers, 'utf8');
+
+  const cdpAfterCoreEdit = loadFreshCdp(snap.cdpPath);
+  const afterCoreExpr = cdpAfterCoreEdit.buildInjectExpression(cdpAfterCoreEdit.DEFAULT_CONFIG, { cachePath: cacheDir });
+  const afterCoreHash = readShardHash();
+  assert.equal(cdpAfterCoreEdit.getBundleCacheStats().diskHits, 0, 'Editing ui-core/*.js must miss stale Ch1 disk cache');
+  assert.notEqual(afterCoreHash, beforeHash, 'Editing ui-core/*.js must change Ch1 sourceHash');
+  assert.notEqual(afterCoreExpr, beforeExpr, 'Recompiled Ch1 must reflect ui-core/*.js edit');
+  const { assembleUiRuntimeSource } = require(path.join(snap.pluginDir, 'src', 'utils', 'ui-runtime-assembler.cjs'));
+  assert.ok(
+    assembleUiRuntimeSource(snap.pluginDir).includes('w2_ui_core_probe_v1'),
+    'Assembled ui-runtime source must include edited ui-core marker'
+  );
+
+  // 3) Mutating src/utils/ui-runtime-assembler.cjs MUST also invalidate Ch1 disk cache
+  const assemblerPath = path.join(snap.pluginDir, 'src', 'utils', 'ui-runtime-assembler.cjs');
+  fs.appendFileSync(assemblerPath, '\n// w2-assembler-fingerprint-probe\n', 'utf8');
+  const cdpAfterAssemblerEdit = loadFreshCdp(snap.cdpPath);
+  cdpAfterAssemblerEdit.buildInjectExpression(cdpAfterAssemblerEdit.DEFAULT_CONFIG, { cachePath: cacheDir });
+  const afterAssemblerHash = readShardHash();
+  assert.equal(cdpAfterAssemblerEdit.getBundleCacheStats().diskHits, 0, 'Editing ui-runtime-assembler.cjs must miss stale Ch1 disk cache');
+  assert.notEqual(afterAssemblerHash, afterCoreHash, 'Editing ui-runtime-assembler.cjs must change Ch1 sourceHash');
+
+  // 4) hasSafeV2SidebarClientFile checks vendor/sidebar-studio/modules/*.js (rejects unsafe pattern & missing modules dir)
+  const { hasSafeV2SidebarClientFile } = await import('../src/daemon/channel-bundle-cache.mjs');
+  const fakeOrch = {
+    _rootDir: snap.pluginDir,
+    _fileCheckOverrides: new Map(),
+    _safeSidebarFileCache: null,
+    getCdp: () => cdpAfterAssemblerEdit,
+  };
+  assert.equal(hasSafeV2SidebarClientFile(fakeOrch), true, 'Clean modular sidebar-studio must pass hasSafeV2SidebarClientFile');
+
+  const mod01Path = path.join(snap.pluginDir, 'vendor', 'sidebar-studio', 'modules', '01-assets-and-css.js');
+  const origMod01 = fs.readFileSync(mod01Path, 'utf8');
+  fs.writeFileSync(mod01Path, `${origMod01}\n// unsafe legacy probe: setPrefValues()\n`, 'utf8');
+  assert.equal(hasSafeV2SidebarClientFile(fakeOrch), false, 'Unsafe token inside modules/*.js must fail hasSafeV2SidebarClientFile');
+  fs.writeFileSync(mod01Path, origMod01, 'utf8');
+  assert.equal(hasSafeV2SidebarClientFile(fakeOrch), true, 'Restored modules/*.js must pass hasSafeV2SidebarClientFile');
+
+  fs.rmSync(path.join(snap.pluginDir, 'vendor', 'sidebar-studio', 'modules'), { recursive: true, force: true });
+  assert.equal(hasSafeV2SidebarClientFile(fakeOrch), false, 'Missing modules/ directory for modular sidebar-client.js must fail closed');
+});
+
+test('Wave 3C regression: editing ripple-core/*.js or ripple-core-assembler.cjs invalidates Ch1 disk cache', async (t) => {
+  const snap = await createIsolatedPluginSnapshot('prism-w3-ripplecore-cache-');
+  t.after(snap.cleanup);
+  const cacheDir = path.join(snap.rootTmp, '.bundle-cache');
+  const ch1ShardPath = path.join(cacheDir, 'ch1.json');
+  const readShardHash = () => JSON.parse(fs.readFileSync(ch1ShardPath, 'utf8')).sourceHash;
+
+  const cdpCold = loadFreshCdp(snap.cdpPath);
+  const beforeExpr = cdpCold.buildInjectExpression(cdpCold.DEFAULT_CONFIG, { cachePath: cacheDir });
+  const beforeHash = readShardHash();
+
+  const partPath = path.join(snap.pluginDir, 'src', 'runtime', 'ripple-core', 'constants-and-noise.js');
+  fs.appendFileSync(partPath, "\nconst __w3RippleProbeMarker = 'w3_ripple_core_probe_v1';\n", 'utf8');
+  const cdpAfterPartEdit = loadFreshCdp(snap.cdpPath);
+  const afterPartExpr = cdpAfterPartEdit.buildInjectExpression(cdpAfterPartEdit.DEFAULT_CONFIG, { cachePath: cacheDir });
+  const afterPartHash = readShardHash();
+  assert.equal(cdpAfterPartEdit.getBundleCacheStats().diskHits, 0, 'Editing ripple-core/*.js must miss stale Ch1 disk cache');
+  assert.notEqual(afterPartHash, beforeHash, 'Editing ripple-core/*.js must change Ch1 sourceHash');
+  assert.notEqual(afterPartExpr, beforeExpr, 'Recompiled Ch1 must reflect ripple-core/*.js edit');
+
+  const asmPath = path.join(snap.pluginDir, 'src', 'utils', 'ripple-core-assembler.cjs');
+  fs.appendFileSync(asmPath, '\n// w3-ripple-assembler-probe\n', 'utf8');
+  const cdpAfterAsmEdit = loadFreshCdp(snap.cdpPath);
+  cdpAfterAsmEdit.buildInjectExpression(cdpAfterAsmEdit.DEFAULT_CONFIG, { cachePath: cacheDir });
+  assert.equal(cdpAfterAsmEdit.getBundleCacheStats().diskHits, 0, 'Editing ripple-core-assembler.cjs must miss stale Ch1 disk cache');
+  assert.notEqual(readShardHash(), afterPartHash, 'Editing ripple-core-assembler.cjs must change Ch1 sourceHash');
+
+  // Same-instance hot-memory cache invalidation (reuses the SAME createCh1Compiler instance without reload)
+  const memBeforeExpr = cdpAfterAsmEdit.buildInjectExpression(cdpAfterAsmEdit.DEFAULT_CONFIG, { noDiskCache: true });
+  const prevStat = fs.statSync(partPath);
+  fs.appendFileSync(partPath, "const __w3RippleSameInstProbe = 'w3_same_inst_v2';\n", 'utf8');
+  const nextTime = new Date(prevStat.mtimeMs + 2000);
+  fs.utimesSync(partPath, nextTime, nextTime);
+  const memAfterExpr = cdpAfterAsmEdit.buildInjectExpression(cdpAfterAsmEdit.DEFAULT_CONFIG, { noDiskCache: true });
+  assert.notEqual(memAfterExpr, memBeforeExpr, 'Same Ch1 compiler instance must invalidate in-memory cache when ripple-core/*.js changes');
+
+  // GLSL shaders inside assembled ripple-core must be minified by preprocessPartToUnits
+  const { preprocessPartToUnits } = require(path.join(snap.pluginDir, 'src', 'compiler', 'part-preprocess.cjs'));
+  const rippleRaw = fs.readFileSync(path.join(snap.pluginDir, 'ripple-core.js'), 'utf8');
+  const [unit] = preprocessPartToUnits('ripple-core.js', rippleRaw, snap.pluginDir, { stripBrowserCjs: true });
+  assert.ok(unit, 'preprocessPartToUnits must return a unit for ripple-core.js');
+  const minifiedShaders = unit.src.split('"#version 300 es\\n').slice(1);
+  assert.equal(minifiedShaders.length, 3, 'All 3 #version 300 es GLSL shaders inside assembled ripple-core must be minified into string literals');
+  assert.equal(unit.src.includes('`#version 300 es'), false, 'No unminified backtick #version 300 es template literals may remain in ripple-core');
+  for (const [idx, tail] of minifiedShaders.entries()) {
+    const body = tail.slice(0, tail.indexOf('"'));
+    assert.equal(body.includes('//'), false, `Minified GLSL shader[${idx}] must not contain comments`);
+    assert.equal(body.includes('\n'), false, `Minified GLSL shader[${idx}] must not contain raw newlines`);
+  }
 });

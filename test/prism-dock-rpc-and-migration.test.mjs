@@ -1828,19 +1828,18 @@ test('getResetPreferenceKeys dynamically matches non-sensitive CONFIG_SCHEMA/DEF
   const dir = makeTempDir('ag-prism-reset-keys-');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-  // 1) Reset keys are derived from CONFIG_SCHEMA ∩ DEFAULT_CONFIG, excluding sensitive keys — never a stale hardcoded list
+  // 1) Reset keys are derived declaratively from settings-meta.cjs (resetPolicy === 'reset'),
+  // resetting user preferences (including autoPromptCdpRelaunch) while protecting user assets & internal state.
   const SENSITIVE_KEY_RE = /(?:key|token|secret|password|auth)/i;
-  const expectedResetKeys = Object.keys(cdp.CONFIG_SCHEMA).filter(
-    (key) => Object.hasOwn(cdp.DEFAULT_CONFIG, key)
-      && !SENSITIVE_KEY_RE.test(key)
-      && cdp.validateConfigEntry(key, cdp.DEFAULT_CONFIG[key])
-  );
+  const { getResettableKeys, getProtectedAssetKeys } = require(path.join(ROOT, 'src', 'config', 'settings-meta.cjs'));
+  const expectedResetKeys = getResettableKeys().filter((key) => !SENSITIVE_KEY_RE.test(key));
   const resetKeys = getResetPreferenceKeys();
-  assert.deepEqual(resetKeys, expectedResetKeys, 'getResetPreferenceKeys must track CONFIG_SCHEMA/DEFAULT_CONFIG dynamically');
+  assert.deepEqual(resetKeys, expectedResetKeys, 'getResetPreferenceKeys must track settings-meta.cjs declaratively');
   assert.equal(resetKeys.some((key) => SENSITIVE_KEY_RE.test(key)), false, 'sensitive keys must never be resettable preferences');
-  // CONFIG_SCHEMA keys absent from DEFAULT_CONFIG cannot be reset (nothing to reset to)
-  for (const key of Object.keys(cdp.CONFIG_SCHEMA)) {
-    if (!Object.hasOwn(cdp.DEFAULT_CONFIG, key)) assert.equal(resetKeys.includes(key), false, `${key} must not be a reset key`);
+  assert.equal(resetKeys.includes('autoPromptCdpRelaunch'), true, 'autoPromptCdpRelaunch must be reset back to true');
+  for (const keepKey of ['effortMemoryMap', 'themePrefs', 'configVersion', 'sideStageMiniPod', 'compatSeeded', 'autoRelaunchOnBareLaunch']) {
+    assert.equal(getProtectedAssetKeys().includes(keepKey), true, `${keepKey} must be marked protected in settings-meta.cjs`);
+    assert.equal(resetKeys.includes(keepKey), false, `protected key ${keepKey} must never be wiped by preference reset`);
   }
 
   // 2) config-reset applies every dynamic reset key back to defaults via prism-dock-actions

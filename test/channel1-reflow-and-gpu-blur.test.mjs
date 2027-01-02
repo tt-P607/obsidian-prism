@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readSidebarClientSource } from './helpers/read-bundle-sources.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -57,7 +58,7 @@ test('conv-aura, crystal-prism-core, and sidebar-client enforce ForcedReflow and
     'conv-aura.js must pass zero initial dimensions to mountBrandHorizonGlow'
   );
 
-  const sbClient = fs.readFileSync(path.join(ROOT, 'vendor/sidebar-studio/sidebar-client.js'), 'utf8');
+  const sbClient = readSidebarClientSource(ROOT);
   assert.equal(sbClient.includes('feGaussianBlur'), false, 'sidebar-client.js must not ship 11-filter feGaussianBlur brand SVG');
   assert.equal(sbClient.includes('blur(96px)'), false, 'sidebar-client.js must not use blur(96px) aura orbs');
 

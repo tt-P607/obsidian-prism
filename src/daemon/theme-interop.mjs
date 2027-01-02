@@ -1,4 +1,4 @@
-// Single-master Prism liveness signal & Borealis preset mirror for standalone coexistence
+// Single-master Prism liveness signal & external theme preset mirror for standalone coexistence
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,11 +8,35 @@ import fsSafe from '../utils/fs-safe.cjs';
 import { PKG_VERSION } from './constants.mjs';
 
 const VALID_BOREALIS_PRESETS = new Set(['terracotta', 'porcelain', 'lilac_mint', 'deep_night']);
+const SAFE_THEME_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+const SAFE_PRESET_ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/i;
 const MASTER_SIGNAL_NAME = '.obsidian-prism-master.json';
-const BOREALIS_CFG_NAME = 'borealis-config.json';
 const STATE_LIMIT = 64 * 1024;
 const HEARTBEAT_MS = 60_000;
 const LEASE_MS = 3 * HEARTBEAT_MS;
+
+export function normalizeExternalThemeId(themeId) {
+  if (typeof themeId !== 'string') return null;
+  const clean = themeId.trim().toLowerCase();
+  if (!clean || clean === 'classic' || !SAFE_THEME_ID_RE.test(clean)) return null;
+  return clean;
+}
+
+export function resolveSharedThemeConfigName(themeId) {
+  const clean = normalizeExternalThemeId(themeId);
+  return clean ? `${clean}-config.json` : null;
+}
+
+function validateSharedThemePreset(themeId, preset, opts = {}) {
+  const clean = typeof preset === 'string' ? preset.trim() : '';
+  if (!clean) return null;
+  if (opts.validPresets) {
+    const allowed = opts.validPresets instanceof Set ? opts.validPresets : new Set(opts.validPresets);
+    return allowed.has(clean) ? clean : null;
+  }
+  if (themeId === 'borealis') return VALID_BOREALIS_PRESETS.has(clean) ? clean : null;
+  return SAFE_PRESET_ID_RE.test(clean) ? clean : null;
+}
 
 function resolveGeminiConfigDir(opts = {}) {
   const homeDir = opts.homeDir || os.homedir();
@@ -101,9 +125,20 @@ export function startPrismMasterSignal(readThemeId, opts = {}) {
   timer.unref();
   return {
     refresh,
-    writePreset(preset) {
+    readPreset(targetThemeId) {
+      const resolvedThemeId =
+        targetThemeId !== undefined
+          ? targetThemeId
+          : (normalizeExternalThemeId(themeId) || 'borealis');
+      return readSharedThemeConfig(resolvedThemeId, opts);
+    },
+    writePreset(preset, targetThemeId) {
       if (readActivePrismMasterSignal(opts)?.instanceId !== instanceId) return { ok: false, skipped: true };
-      return writeSharedBorealisPreset(preset, opts);
+      const resolvedThemeId =
+        targetThemeId !== undefined
+          ? targetThemeId
+          : (normalizeExternalThemeId(themeId) || 'borealis');
+      return writeSharedThemePreset(resolvedThemeId, preset, opts);
     },
     stop() {
       clearInterval(timer);
@@ -112,16 +147,22 @@ export function startPrismMasterSignal(readThemeId, opts = {}) {
   };
 }
 
-export function readSharedBorealisConfig(opts = {}) {
+export function readSharedThemeConfig(themeId, opts = {}) {
+  const cleanId = normalizeExternalThemeId(themeId);
+  const cfgName = resolveSharedThemeConfigName(cleanId);
+  if (!cleanId || !cfgName) return null;
   try {
     const dir = resolveGeminiConfigDir(opts);
-    const target = path.join(dir, BOREALIS_CFG_NAME);
-    const raw = readThemeState(target, 'borealis shared config');
+    const target = path.join(dir, cfgName);
+    const raw = readThemeState(target, `${cleanId} shared config`);
     if (!raw) return null;
-    const preset = typeof raw.homePreset === 'string' ? raw.homePreset.trim()
-      : (typeof raw.borealisHomePreset === 'string' ? raw.borealisHomePreset.trim() : '');
+    const rawPreset = typeof raw.homePreset === 'string' && raw.homePreset.trim()
+      ? raw.homePreset.trim()
+      : (cleanId === 'borealis' && typeof raw.borealisHomePreset === 'string' ? raw.borealisHomePreset.trim() : '');
+    const validPreset = validateSharedThemePreset(cleanId, rawPreset, opts);
     return {
-      homePreset: VALID_BOREALIS_PRESETS.has(preset) ? preset : null,
+      themeId: cleanId,
+      homePreset: validPreset || null,
       updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
       source: typeof raw.source === 'string' ? raw.source : '',
     };
@@ -130,26 +171,44 @@ export function readSharedBorealisConfig(opts = {}) {
   }
 }
 
-export function writeSharedBorealisPreset(preset, opts = {}) {
-  const clean = typeof preset === 'string' ? preset.trim() : '';
-  if (!VALID_BOREALIS_PRESETS.has(clean)) return { ok: false, error: 'invalid_preset' };
+export function writeSharedThemePreset(themeId, preset, opts = {}) {
+  const cleanId = normalizeExternalThemeId(themeId);
+  const cfgName = resolveSharedThemeConfigName(cleanId);
+  if (!cleanId || !cfgName) return { ok: false, error: 'invalid_theme_id' };
+  const clean = validateSharedThemePreset(cleanId, preset, opts);
+  if (!clean) return { ok: false, error: 'invalid_preset' };
   try {
     const dir = resolveGeminiConfigDir(opts);
     if (!fs.existsSync(dir)) return { ok: false, skipped: true };
-    const target = path.join(dir, BOREALIS_CFG_NAME);
-    const prev = readThemeState(target, 'borealis shared config');
+    const target = path.join(dir, cfgName);
+    const prev = readThemeState(target, `${cleanId} shared config`);
     const next = {
       ...prev,
+      themeId: cleanId,
       homePreset: clean,
-      borealisHomePreset: clean,
+      ...(cleanId === 'borealis' ? { borealisHomePreset: clean } : null),
       source: 'obsidian-prism',
       updatedAt: new Date().toISOString(),
     };
     const content = JSON.stringify(next, null, 2) + '\n';
     if (Buffer.byteLength(content) > STATE_LIMIT) return { ok: false, error: 'shared_config_too_large' };
     writeFileAtomicSync(target, content, { mode: 0o600 });
-    return { ok: true, path: target, homePreset: clean };
+    return { ok: true, path: target, themeId: cleanId, homePreset: clean };
   } catch {
     return { ok: false };
   }
+}
+
+export function readSharedBorealisConfig(opts = {}) {
+  const res = readSharedThemeConfig('borealis', opts);
+  if (!res) return null;
+  return {
+    homePreset: res.homePreset,
+    updatedAt: res.updatedAt,
+    source: res.source,
+  };
+}
+
+export function writeSharedBorealisPreset(preset, opts = {}) {
+  return writeSharedThemePreset('borealis', preset, opts);
 }

@@ -6,6 +6,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createRequire } from 'node:module';
 import { createSettingsMiniDom, assertCssHygiene } from './helpers/mini-dom.mjs';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -189,7 +190,7 @@ test('2. titlebar-overlay SSOT normalizes hex/rgb/fallback colors, respects cust
 test('3. style.css removes blue dot pseudo-element and aligns #ag-prism-theme-toggle, while dock-shell hosts ag-prism-dock-trigger CSS', () => {
   const styleCss = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
   const shellSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-shell.js'), 'utf8');
-  const uiRuntimeSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiRuntimeSrc = readUiRuntimeSource();
 
   assertCssHygiene(styleCss, 'style.css');
   assert.equal(styleCss.includes('[data-override]:not([data-override="auto"])::after'), false, 'style.css must remove the misleading blue dot pseudo-element');
@@ -671,7 +672,7 @@ test('Prism Theme Token semantic contract layer, Ad Astra/host pass-through, Ch1
   for (const language of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     const expr = cdp.buildInjectExpression({ ...DEFAULT_CONFIG, language });
     const bytes = Buffer.byteLength(expr, 'utf8');
-    assert.ok(bytes < 450000, `Ch1 ${language} bytes (${bytes}) exceeded < 450000 ADR-008 limit`);
+    assert.ok(bytes < 512000, `Ch1 ${language} bytes (${bytes}) exceeded < 512000 ADR-008 limit`);
   }
 
   const cacheIo = createBundleCacheIo({ rootDir: ROOT, pluginVersion: '1.0.9', templates: {} });

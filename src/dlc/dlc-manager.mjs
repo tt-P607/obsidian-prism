@@ -48,7 +48,6 @@ export {
 const MAX_DLC_ROOT_ENTRIES = 512;
 
 export const DLC_MANIFEST_URL = 'https://rmvdesi.github.io/obsidian-prism/dlc/manifest.json';
-export const PERIODIC_CONSOLE_UPSTREAM = Object.freeze({ repo: 'RMvdesi/prism-periodic-console', license: 'GPL-3.0-only' });
 
 export const CLASSIC_THEME_MANIFEST = Object.freeze({
   id: 'classic', kind: 'theme', name: 'Obsidian Classic', version: '1.0.0', minPrismVersion: '1.0.9', license: 'GPL-3.0-only', builtin: true,
@@ -521,16 +520,22 @@ export async function installPack(packId, opts = {}) {
       && PERIODIC_3D_ONLY_FILES.every((name) => fs.existsSync(path.join(rootDir, 'vendor', 'periodic-picker', name)))) {
       let outDir;
       try {
-        const { buildPeriodic3dZip } = await import('../../scripts/build-dlc-pack.mjs');
-        if (cancelled()) return fail('install_cancelled');
-        outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-periodic-3d-'));
-        const built = buildPeriodic3dZip({ rootDir, outDir });
-        if (cancelled()) return fail('install_cancelled');
-        const builtHashes = built.fileHashes || Object.fromEntries(PERIODIC_3D_ONLY_FILES.map((name) => [
-          name, sha256Hex(fs.readFileSync(path.join(rootDir, 'vendor', 'periodic-picker', name))),
-        ]));
-        const trustedUiReleases = { [id]: { files: Object.fromEntries(Object.entries(builtHashes).map(([k, v]) => [k, [v]])) } };
-        return importOfflineZip(built.zipPath, { ...installOpts, [INTERNAL_PACK_OP]: true, expectedSha256: built.sha256, trustedUiReleases });
+        const [{ buildPeriodic3dZip }, { hasPeriodic3dSources, assemblePeriodic3dSources }] = await Promise.all([
+          import('../../scripts/build-dlc-pack.mjs'),
+          import('../../scripts/lib/assemble-periodic-3d.mjs'),
+        ]);
+        if (cancelled() || !hasPeriodic3dSources(rootDir)) {
+          if (cancelled()) return fail('install_cancelled');
+        } else {
+          outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-periodic-3d-'));
+          const built = buildPeriodic3dZip({ rootDir, outDir });
+          if (cancelled()) return fail('install_cancelled');
+          const builtHashes = built.fileHashes || Object.fromEntries(
+            [...assemblePeriodic3dSources(rootDir, PERIODIC_3D_ONLY_FILES)].map(([name, data]) => [name, sha256Hex(data)])
+          );
+          const trustedUiReleases = { [id]: { files: Object.fromEntries(Object.entries(builtHashes).map(([k, v]) => [k, [v]])) } };
+          return importOfflineZip(built.zipPath, { ...installOpts, [INTERNAL_PACK_OP]: true, expectedSha256: built.sha256, trustedUiReleases });
+        }
       } catch { /* No usable local archive. */ } finally { rmTree(outDir); }
     }
     const failCode = remote.error === 'dlc_loopback_blocked' ? 'dlc_loopback_blocked' : 'dlc_download_failed';

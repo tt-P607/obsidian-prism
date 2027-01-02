@@ -16,7 +16,7 @@
     '[data-testid="prism-wallpaper-slot"]{margin-top:10px}',
     '.ag-prism-wp-card,.ag-prism-wp-compat,.ag-prism-wp-meta,.ag-prism-wp-thumb-info,.ag-prism-wp-slider-item{display:flex;flex-direction:column}',
     '.ag-prism-wp-card{gap:10px;padding:12px 14px;border-radius:var(--ag-cs-r-md,10px);background:var(--ag-cs-tonal-2,rgba(20,22,28,.72))}',
-    'html[data-ag-cs-theme="light"] .ag-prism-wp-card,html>body:is(.theme-light,.light-theme,.light) .ag-prism-wp-card{background:var(--ag-cs-tonal-2,rgba(255,255,255,.88))}',
+    'html[data-ag-cs-theme="light"] .ag-prism-wp-card{background:var(--ag-cs-tonal-2,rgba(255,255,255,.88))}',
     '.ag-prism-wp-row,.ag-prism-wp-summary,.ag-prism-wp-hud-cta{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}',
     '.ag-prism-wp-meta{gap:2px;flex:1 1 200px;min-width:0}',
     '.ag-prism-wp-title{font-size:13.5px;font-weight:600;color:var(--foreground);line-height:1.35}',

@@ -58,10 +58,3 @@ export function agentExecutables({ platform = process.platform, home = homedir()
       : ['language_server', `language_server_${platform === 'darwin' ? 'macos' : 'linux'}_${arch === 'arm64' ? 'arm' : 'x'}64`, `language_server_${platform === 'darwin' ? 'macos' : 'linux'}`];
   return roots.flatMap((root) => names.map((name) => join(root, 'bin', name)));
 }
-
-export function installedAgentExecutable(options) {
-  const candidates = agentExecutables(options);
-  const file = candidates.find((candidate) => existsSync(candidate));
-  if (!file) throw new Error('Bundled language server not found; set ANTIGRAVITY_AGENTAPI_EXE to the installed host binary.');
-  return file;
-}

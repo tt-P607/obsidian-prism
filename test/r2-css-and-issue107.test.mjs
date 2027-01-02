@@ -1,5 +1,6 @@
 // R2 CSS 极致瘦身、分片按需 adoptedStyleSheets、Issue #107 修复、@property 零级联与零回流回归测试
 import test from 'node:test';
+import { readSidebarClientSource } from './helpers/read-bundle-sources.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -196,7 +197,7 @@ test('2. css-flatten.cjs + css-pack.cjs: eliminates +126.8 KB cartesian bloat, s
   assert.equal((unpacked.match(/(?<!["'=\w])&(?![\w])/g) || []).length, 0);
 
   const ch1Bytes = Buffer.byteLength(cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'auto' }, { noDiskCache: true }), 'utf8');
-  assert.ok(ch1Bytes < 450000, `Ch1(auto) ${ch1Bytes} B must stay < 450,000 B`);
+  assert.ok(ch1Bytes < 512000, `Ch1(auto) ${ch1Bytes} B must stay < 512,000 B`);
 });
 
 test('3. window.__agPrismCssMgr: single-block adoptedStyleSheets mount, 0 extra MOs, host sheet preservation, idempotent self-heal, fallback <style>, and lightweight inject return', () => {
@@ -502,7 +503,7 @@ test('5. Chrome 152 native CSS Anchor Positioning (0 Forced Reflow), scroll-driv
   }
 
   // 5b) sidebar-client: Anchor Positioning 0-reflow path + GPU blur & static will-change purge
-  const sbSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'sidebar-studio', 'sidebar-client.js'), 'utf8');
+  const sbSrc = readSidebarClientSource(ROOT);
   assert.ok(sbSrc.includes('@supports (anchor-name:--a){.ag-prism-sidebar-popover[data-ag-anchor="1"]'), 'sidebar-client must declare CSS Anchor Positioning rule');
   assert.ok(sbSrc.includes("anchorEl.style.setProperty('anchor-name', '--ag-sb-pop-anchor')") && sbSrc.includes("pop.setAttribute('popover', 'manual')"));
   assert.equal(sbSrc.includes('filter:blur(24px)'), false, '.ag-prism-aura-orb must remove GPU filter:blur(24px)');

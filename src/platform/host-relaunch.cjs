@@ -28,7 +28,7 @@ function isElectronHostBinaryPath(rawPath) {
   const s = String(rawPath || '').trim();
   if (!s) return false;
   const base = path.basename(s);
-  if (/^(?:antigravity|agy)(?:\.exe)?$/i.test(base)) return true;
+  if (/^(?:antigravity|antigravity-app|agy)(?:\.exe)?$/i.test(base)) return true;
   if (/Antigravity(?:\s+Helper(?:\s+\([^)]+\))?)?\.app[\\/]Contents[\\/]MacOS[\\/]/i.test(s)) return true;
   return false;
 }

@@ -167,9 +167,9 @@ color-scheme:light!important;--background:#F6F4EE !important;--content:#F6F4EE!i
 &[data-ag-cs-ligatures="1"]{--_fvl:contextual common-ligatures;--_ffs:"calt" 1,"liga" 1}
 & :is(pre,code,.code-block,.code-line,kbd,[data-lexical-editor="true"] code,.monaco-editor .view-lines,[data-testid="background-task-command"],.ag-prism-thought-code,.ag-prism-thought-pre){font-family:var(--ag-cs-mono-stack) !important;tab-size:2;font-variant-ligatures:var(--_fvl) !important;font-feature-settings:var(--_ffs) !important;}
 &[data-ag-cs-telemetry="off"] :is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar],[data-ag-prism-fallback="1"]){display:none !important;}
-&[data-ag-cs-ambient="0"]{--ag-ambient-mul:0;--ag-prism-strength:0;& :is(.ag-cs-conv-aura-host,.ag-cs-brand-glow,.ag-cs-ripple-canvas,.ag-cs-prism-rim-cv,.ag-cs-orch-canvas){opacity:0!important;visibility:hidden!important}& :is([data-ag-overview-running="1"],[data-ag-sp-running="1"])::after{opacity:0!important}}
-&[data-ag-cs-ambient="0.35"]{--ag-ambient-mul:.45;& :is(.ag-cs-conv-aura-host,.ag-cs-brand-glow,.ag-cs-ripple-canvas,.ag-cs-orch-canvas){opacity:.38}}
-&[data-ag-cs-ambient="0.7"]{--ag-ambient-mul:.78;& :is(.ag-cs-conv-aura-host,.ag-cs-brand-glow,.ag-cs-ripple-canvas,.ag-cs-orch-canvas){opacity:.72}}
+&[data-ag-cs-ambient="0"]{--ag-ambient-mul:0;--ag-prism-strength:0;& :is(.ag-cs-conv-aura-host,.ag-cs-brand-glow,.ag-cs-ripple-canvas,.ag-cs-prism-rim-cv){opacity:0!important;visibility:hidden!important}& :is([data-ag-overview-running="1"],[data-ag-sp-running="1"])::after{opacity:0!important}}
+&[data-ag-cs-ambient="0.35"]{--ag-ambient-mul:.45;& :is(.ag-cs-conv-aura-host,.ag-cs-brand-glow,.ag-cs-ripple-canvas){opacity:.38}}
+&[data-ag-cs-ambient="0.7"]{--ag-ambient-mul:.78;& :is(.ag-cs-conv-aura-host,.ag-cs-brand-glow,.ag-cs-ripple-canvas){opacity:.72}}
 &[data-ag-cs-ambient="1"]{--ag-ambient-mul:1}
 &[data-ag-cs-cjk="1"] :is([data-testid="planner-response-text"],[data-testid="agent-response"],[data-testid="artifact-view"]) :is(p,li,blockquote){line-height:1.7;letter-spacing:.005em}
 & ::selection{background:var(--bg-selection,color-mix(in srgb,var(--primary) 25%,#0000))}

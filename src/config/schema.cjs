@@ -95,7 +95,7 @@ function normalizeHiddenDockTabs(raw) {
   return DOCK_TAB_ORDER.filter((t) => seen.has(t)).join(',');
 }
 
-const EFFORT_MEMORY_LEVELS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+const EFFORT_MEMORY_LEVELS = new Set(['low', 'medium', 'high', 'xhigh', 'ultra', 'max']);
 const MAX_EFFORT_MEMORY_KEYS = 32;
 const MAX_THEME_PREFS_THEMES = 16;
 const MAX_THEME_PREFS_KEYS_PER_THEME = 32;
@@ -204,7 +204,7 @@ const CONFIG_SCHEMA = {
   targetFps: Object.freeze({ type: 'enum', values: Object.freeze(['60', '120', '180', 'native']), default: '180' }),
   telemetryModule: Object.freeze({ type: 'enum', values: AUTO_ON_OFF_VALUES, default: 'auto', coerceBoolToOnOff: true }),
   telemetryQuotaMode: Object.freeze({ type: 'enum', values: Object.freeze(['compact', 'both']), default: 'compact' }),
-  telemetryPassiveQuotaOnly: Object.freeze({ type: 'boolean', default: false, stringBoolMode: 'notOff', dockOnly: true }),
+  telemetryPassiveQuotaOnly: Object.freeze({ type: 'boolean', default: false, stringBoolMode: 'strictOn', dockOnly: true }),
   effortSliderModule: Object.freeze({ type: 'enum', values: AUTO_ON_OFF_VALUES, default: 'auto', coerceBoolToOnOff: true }),
   effortMemory: Object.freeze({ type: 'enum', values: ON_OFF_VALUES, default: 'on', coerceBoolToOnOff: true }),
   periodicModelPicker: Object.freeze({ type: 'enum', values: Object.freeze(['standard', 'keyboard3d', 'off']), default: 'standard', legacyMap: Object.freeze({ on: 'standard', '2d': 'standard', '3d': 'keyboard3d', lowpower: 'standard' }) }),
@@ -406,7 +406,7 @@ function reconcileConfigAliases(raw) {
   }
 
   const isFalseLike = (v) =>
-    v === false || (typeof v === 'string' && /^(?:off|false)$/i.test(v.trim()));
+    v === false || (typeof v === 'string' && /^(?:|off|false|0)$/i.test(v.trim()));
   for (const [boolKey, onOffKey] of BOOL_ON_OFF_ALIAS_PAIRS) {
     if (has(boolKey)) {
       const on = !isFalseLike(out[boolKey]);
@@ -467,10 +467,11 @@ function reconcileConfigAliases(raw) {
 
   for (const [key, mode] of STRING_BOOL_COERCIONS) {
     if (has(key) && typeof out[key] === 'string') {
+      const normalized = out[key].trim().toLowerCase();
       out[key] =
         mode === 'strictOn'
-          ? out[key] === 'on' || out[key] === 'true'
-          : out[key] !== 'off' && out[key] !== 'false';
+          ? normalized === 'on' || normalized === 'true' || normalized === '1'
+          : normalized !== '' && normalized !== 'off' && normalized !== 'false' && normalized !== '0';
     }
   }
 

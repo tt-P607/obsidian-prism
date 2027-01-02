@@ -303,7 +303,6 @@ const theme = Object.freeze({
 
 export const DLC_PARADIGM_REGISTRY = Object.freeze({ 'ui-addon': uiAddon, 'engine-dlc': engineDlc, theme });
 export const DLC_MANIFEST_FILES = freezeList(['dlc.manifest.json', 'manifest.json']);
-export const DLC_NATIVE_EXTENSIONS = freezeList(['.exe', '.dll', '.node']);
 
 export function isOfficialSignedTheme(manifest, extraPubkeys = null) {
   if (!manifest || manifest.kind !== 'theme') return false;

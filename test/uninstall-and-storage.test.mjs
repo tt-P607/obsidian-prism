@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { PrismDaemon } from '../sidecars/daemon/main.mjs';
 import { SessionHistory } from '../vendor/pulse-dashboard/sidecars/panel/history.mjs';
+import { readSetupCs } from './helpers/read-cs-sources.mjs';
 import { UsageLedger } from '../vendor/pulse-dashboard/sidecars/panel/usage.mjs';
 
 const require = createRequire(import.meta.url);
@@ -719,7 +720,7 @@ test('SessionHistory and UsageLedger enforce LRU file cap on disk without deleti
 });
 
 test('Windows Program.cs and macOS main.swift source contracts support --purge-data, config backup/restore, and redline protection', () => {
-  const cs = fs.readFileSync(path.join(ROOT, 'installer', 'setup', 'Program.cs'), 'utf8');
+  const cs = readSetupCs();
   assert.equal(cs.includes('\r\n'), false, 'Program.cs must use pure LF line endings');
   assert.ok(cs.includes('PurgeData'));
   assert.ok(cs.includes('--purge-data'));
@@ -1117,6 +1118,225 @@ test('purgeData removes all hostConfigDir & sidecar_data/obsidian-prism artifact
       assert.equal(fs.readFileSync(path.join(pd, 'keep.txt'), 'utf8'), 'protected');
     }
   } finally {
+    fs.rmSync(rootTmp, { recursive: true, force: true });
+  }
+});
+
+test('P0-3 regression (Node): resolveTelemetryDir validates explicit override, uninstallPlugin refuses telemetry ancestor symlink/junction, and usage cache depth > 64 fails closed', async () => {
+  const rootTmp = mkTempDir('prism-p0-3-node-');
+  const cleanupLinks = [];
+  try {
+    const geminiDir = path.join(rootTmp, '.gemini');
+    const hostConfigDir = path.join(geminiDir, 'config');
+    const targetDir = path.join(hostConfigDir, 'plugins', 'obsidian-prism');
+    const victimDir = path.join(rootTmp, 'victim');
+    const victimTel = path.join(victimDir, 'obsidian-prism', 'telemetry');
+    const evilLink = path.join(rootTmp, 'evil-ancestor');
+    for (const d of [hostConfigDir, targetDir, victimTel]) fs.mkdirSync(d, { recursive: true });
+    const victimKeep = path.join(victimTel, 'keep.json');
+    fs.writeFileSync(victimKeep, 'KEEP_VICTIM', 'utf8');
+
+    // 1) resolveTelemetryDir must validate explicitTelemetryDir against allowlist
+    const unallowlisted = path.join(rootTmp, 'random-user-workspace');
+    fs.mkdirSync(unallowlisted, { recursive: true });
+    assert.equal(installTool.resolveTelemetryDir(hostConfigDir, unallowlisted), null, 'Unallowlisted explicit telemetryDir must be rejected');
+    assert.equal(installTool.resolveTelemetryDir(hostConfigDir, '   '), null, 'Blank explicit telemetryDir must be rejected');
+    const validExplicitTel = path.join(rootTmp, 'obsidian-prism', 'telemetry');
+    assert.equal(installTool.resolveTelemetryDir(hostConfigDir, validExplicitTel), path.resolve(validExplicitTel));
+
+    // 2) Ancestor junction/symlink on telemetryDir must be refused by assertNoSymbolicLinkInChain during --purge-data
+    fs.symlinkSync(victimDir, evilLink, process.platform === 'win32' ? 'junction' : 'dir');
+    cleanupLinks.push(evilLink);
+    const linkedTel = path.join(evilLink, 'obsidian-prism', 'telemetry');
+    const un = await installTool.uninstallPlugin({
+      targetDir,
+      hostConfigDir,
+      telemetryDir: linkedTel,
+      noCdp: true,
+      syncShortcuts: false,
+      purgeData: true,
+    });
+    assert.equal(un.ok, true);
+    assert.equal(fs.readFileSync(victimKeep, 'utf8'), 'KEEP_VICTIM', 'Victim telemetry behind ancestor symlink/junction must never be purged');
+
+    // 3) resolveSafeUsageCacheOverridePath must fail closed if depth exceeds 64 without reaching stopRoot
+    const { resolveSafeUsageCacheOverridePath } = require(path.join(ROOT, 'src', 'platform', 'install-plugin', 'fs-and-paths.cjs'));
+    const deepSegments = Array.from({ length: 70 }, (_, i) => `d${i}`);
+    const deepOverride = path.join(rootTmp, ...deepSegments, 'obsidian-prism-usage-rollup-cache.json');
+    assert.equal(resolveSafeUsageCacheOverridePath(hostConfigDir, deepOverride), null, 'Depth > 64 without reaching stopRoot must fail closed');
+  } finally {
+    for (const lnk of cleanupLinks) {
+      try { fs.rmSync(lnk, { recursive: true, force: true }); } catch {}
+    }
+    fs.rmSync(rootTmp, { recursive: true, force: true });
+  }
+});
+
+test('R2-P1-3 & R2-P1-4 regression (Node): usage cache override and all 5 uninstall-flow paths refuse ancestor symlinks/junctions', async () => {
+  const rootTmp = mkTempDir('prism-r2-p1-34-');
+  const cleanupLinks = [];
+  const { resolveSafeUsageCacheOverridePath } = require(path.join(ROOT, 'src', 'platform', 'install-plugin', 'fs-and-paths.cjs'));
+  try {
+    const victimDir = path.join(rootTmp, 'victim');
+    const victimGemini = path.join(victimDir, '.gemini');
+    const victimCfg = path.join(victimGemini, 'config');
+    const victimSidecar = path.join(victimGemini, 'antigravity', 'sidecar_data', 'obsidian-prism');
+    const victimTarget = path.join(victimCfg, 'plugins', 'obsidian-prism');
+    const victimLegacy = path.join(victimCfg, 'plugins', 'antigravity-prism');
+    for (const d of [victimCfg, victimSidecar, victimTarget, victimLegacy]) {
+      fs.mkdirSync(d, { recursive: true });
+    }
+    const victimUsage = path.join(victimCfg, 'obsidian-prism-usage-rollup-cache.json');
+    const victimUsageWal = `${victimUsage}.wal.jsonl`;
+    const victimThought = path.join(victimCfg, 'obsidian-prism-thought.json');
+    const victimSidecarWp = path.join(victimSidecar, 'obsidian-prism-wallpaper.json');
+    const victimTargetFile = path.join(victimTarget, 'keep-target.txt');
+    const victimLegacyFile = path.join(victimLegacy, 'keep-legacy.txt');
+    fs.writeFileSync(victimUsage, '{"keep":true}', 'utf8');
+    fs.writeFileSync(victimUsageWal, '{"op":"keep"}\n', 'utf8');
+    fs.writeFileSync(victimThought, '{"secret":true}', 'utf8');
+    fs.writeFileSync(victimSidecarWp, '{"wp":true}', 'utf8');
+    fs.writeFileSync(victimTargetFile, 'KEEP_TARGET', 'utf8');
+    fs.writeFileSync(victimLegacyFile, 'KEEP_LEGACY', 'utf8');
+
+    const evilLink = path.join(rootTmp, 'evil-ancestor');
+    fs.symlinkSync(victimDir, evilLink, process.platform === 'win32' ? 'junction' : 'dir');
+    cleanupLinks.push(evilLink);
+
+    const linkedCfg = path.join(evilLink, '.gemini', 'config');
+    const linkedUsage = path.join(linkedCfg, 'obsidian-prism-usage-rollup-cache.json');
+    const linkedTarget = path.join(linkedCfg, 'plugins', 'obsidian-prism');
+
+    // 1) R2-P1-3: resolveSafeUsageCacheOverridePath must reject ancestor junction even when hostConfigDir == parentDir
+    assert.equal(
+      resolveSafeUsageCacheOverridePath(linkedCfg, linkedUsage),
+      null,
+      'resolveSafeUsageCacheOverridePath must not short-circuit on unverified hostConfigDir'
+    );
+
+    // 2) R2-P1-4(a,b,c): Safe targetDir + evil ancestor hostConfigDir must refuse backup write, hostConfig purge, sidecar purge & usage override purge
+    const safeRoot = path.join(rootTmp, 'safe-root');
+    const safeTarget = path.join(safeRoot, 'plugins', 'obsidian-prism');
+    fs.mkdirSync(safeTarget, { recursive: true });
+    fs.writeFileSync(path.join(safeTarget, 'config.json'), '{"palette":"warm"}', 'utf8');
+    const unBackup = await installTool.uninstallPlugin({
+      targetDir: safeTarget,
+      hostConfigDir: linkedCfg,
+      noCdp: true,
+      syncShortcuts: false,
+      purgeData: false,
+    });
+    assert.equal(unBackup.backedUpConfig, null, 'Backup write into ancestor-junction hostConfigDir must be refused');
+    assert.equal(fs.existsSync(path.join(victimCfg, 'obsidian-prism-config.backup.json')), false);
+
+    fs.mkdirSync(safeTarget, { recursive: true });
+    const unPurge = await installTool.uninstallPlugin({
+      targetDir: safeTarget,
+      hostConfigDir: linkedCfg,
+      usageCachePath: linkedUsage,
+      noCdp: true,
+      syncShortcuts: false,
+      purgeData: true,
+    });
+    assert.equal(unPurge.ok, true);
+    assert.equal(fs.readFileSync(victimUsage, 'utf8'), '{"keep":true}', 'Victim usage cache must survive ancestor junction purge');
+    assert.equal(fs.readFileSync(victimUsageWal, 'utf8'), '{"op":"keep"}\n', 'Victim usage WAL must survive ancestor junction purge');
+    assert.equal(fs.readFileSync(victimThought, 'utf8'), '{"secret":true}', 'Victim hostConfigDir files must survive ancestor junction purge');
+    assert.equal(fs.readFileSync(victimSidecarWp, 'utf8'), '{"wp":true}', 'Victim sidecarPluginDir files must survive ancestor junction purge');
+
+    // 3) R2-P1-4(d): targetDir behind ancestor junction must refuse deletion (throw fail-closed)
+    await assert.rejects(
+      () =>
+        installTool.uninstallPlugin({
+          targetDir: linkedTarget,
+          hostConfigDir: linkedCfg,
+          noCdp: true,
+          syncShortcuts: false,
+          purgeData: true,
+        }),
+      /Refusing symbolic link in target directory chain/
+    );
+    assert.equal(fs.readFileSync(victimTargetFile, 'utf8'), 'KEEP_TARGET', 'Victim targetDir behind ancestor junction must remain untouched');
+    assert.equal(fs.readFileSync(victimLegacyFile, 'utf8'), 'KEEP_LEGACY', 'Victim legacyDir behind ancestor junction must remain untouched');
+
+    // 4) R2-P1-4(e): Safe targetDir whose sibling antigravity-prism legacyDir traverses a junction must not delete victim legacy files
+    const safeSibRoot = path.join(rootTmp, 'safe-sib');
+    const safeSibTarget = path.join(safeSibRoot, 'obsidian-prism');
+    const linkedLegacySib = path.join(safeSibRoot, 'antigravity-prism');
+    fs.mkdirSync(safeSibTarget, { recursive: true });
+    fs.symlinkSync(victimLegacy, linkedLegacySib, process.platform === 'win32' ? 'junction' : 'dir');
+    cleanupLinks.push(linkedLegacySib);
+    const unLegacy = await installTool.uninstallPlugin({
+      targetDir: safeSibTarget,
+      hostConfigDir: path.join(safeSibRoot, 'cfg'),
+      noCdp: true,
+      syncShortcuts: false,
+      purgeData: false,
+    });
+    assert.equal(unLegacy.cleanedLegacyPluginDir, false, 'Symlink/junction legacyDir must not be deleted');
+    assert.equal(fs.readFileSync(victimLegacyFile, 'utf8'), 'KEEP_LEGACY');
+  } finally {
+    for (const lnk of cleanupLinks) {
+      try { fs.rmSync(lnk, { recursive: true, force: true }); } catch {}
+    }
+    fs.rmSync(rootTmp, { recursive: true, force: true });
+  }
+});
+
+test('R3-P2-1 regression (Node): uninstallPlugin rejects symlinked/ancestor-junction targetDir before touching daemon pid or requiring targetDir/cdp.js', async () => {
+  const rootTmp = mkTempDir('prism-r3-p2-1-');
+  const cleanupLinks = [];
+  try {
+    const victimDir = path.join(rootTmp, 'victim');
+    const victimTarget = path.join(victimDir, 'plugins', 'obsidian-prism');
+    fs.mkdirSync(victimTarget, { recursive: true });
+    const pidFile = path.join(victimTarget, '.daemon.pid');
+    const poisonMarker = path.join(rootTmp, 'cdp-required.marker');
+    fs.writeFileSync(pidFile, '999999\n', 'utf8');
+    fs.writeFileSync(
+      path.join(victimTarget, 'cdp.js'),
+      `require('node:fs').writeFileSync(${JSON.stringify(poisonMarker)}, 'EXECUTED', 'utf8'); module.exports = { readPort: () => null };\n`,
+      'utf8'
+    );
+
+    const evilAncestor = path.join(rootTmp, 'evil-link');
+    fs.symlinkSync(victimDir, evilAncestor, process.platform === 'win32' ? 'junction' : 'dir');
+    cleanupLinks.push(evilAncestor);
+    const linkedTarget = path.join(evilAncestor, 'plugins', 'obsidian-prism');
+
+    await assert.rejects(
+      () =>
+        installTool.uninstallPlugin({
+          targetDir: linkedTarget,
+          noCdp: false,
+          syncShortcuts: false,
+          purgeData: false,
+        }),
+      /Refusing symbolic link in target directory chain/
+    );
+    assert.equal(fs.existsSync(pidFile), true, '.daemon.pid inside victim behind ancestor junction must remain untouched');
+    assert.equal(fs.existsSync(poisonMarker), false, 'targetDir/cdp.js behind ancestor junction must never be required');
+
+    // Direct leaf junction on targetDir itself must also be rejected upfront
+    const leafLink = path.join(rootTmp, 'leaf-target-link');
+    fs.symlinkSync(victimTarget, leafLink, process.platform === 'win32' ? 'junction' : 'dir');
+    cleanupLinks.push(leafLink);
+    await assert.rejects(
+      () =>
+        installTool.uninstallPlugin({
+          targetDir: leafLink,
+          noCdp: false,
+          syncShortcuts: false,
+          purgeData: false,
+        }),
+      /Refusing symbolic link in target directory chain/
+    );
+    assert.equal(fs.existsSync(pidFile), true, '.daemon.pid behind leaf junction targetDir must remain untouched');
+    assert.equal(fs.existsSync(poisonMarker), false, 'targetDir/cdp.js behind leaf junction must never be required');
+  } finally {
+    for (const lnk of cleanupLinks) {
+      try { fs.rmSync(lnk, { recursive: true, force: true }); } catch {}
+    }
     fs.rmSync(rootTmp, { recursive: true, force: true });
   }
 });

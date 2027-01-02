@@ -6,6 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { readMascotRigSource } from './helpers/read-bundle-sources.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -16,7 +17,7 @@ const hopMod = require(path.join(ROOT, 'src', 'runtime', 'mascot-hop-transition.
 const rigMod = require(path.join(ROOT, 'dual-mascot-rig.js'));
 const rimMod = require(path.join(ROOT, 'prism-rim-canvas.js'));
 const hopSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'mascot-hop-transition.js'), 'utf8');
-const rigSrc = fs.readFileSync(path.join(ROOT, 'dual-mascot-rig.js'), 'utf8');
+const rigSrc = readMascotRigSource(ROOT);
 const rimSrc = fs.readFileSync(path.join(ROOT, 'prism-rim-canvas.js'), 'utf8');
 const uiMainFactory = require(path.join(ROOT, 'ui-runtime.js'));
 const i18nCore = require(path.join(ROOT, 'i18n-core.js'));

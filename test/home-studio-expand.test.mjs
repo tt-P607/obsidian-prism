@@ -523,9 +523,10 @@ test('CSS hygiene, narrow-viewport stacking, light theme rules, and Ch12 bundle 
   assert.ok(css.includes('[data-warn="1"]') && css.includes('[data-warn="2"]'), 'warning threshold rules');
   assert.ok(css.includes('max-width:680px') && css.includes('grid-template-columns:1fr'), 'narrow viewport graceful stack');
   assert.ok(css.includes('data-ag-cs-theme="light"'), 'light theme rules present');
+  assert.equal(css.includes('body:is(.theme-light'), false, 'light theme rules must use html[data-ag-cs-theme="light"] single truth source without body OR tear');
   assert.ok(
-    css.includes(':where(html[data-ag-cs-theme="light"],') &&
-      css.indexOf(':where(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light))') <
+    css.includes(':where(html[data-ag-cs-theme="light"])') &&
+      css.indexOf(':where(html[data-ag-cs-theme="light"]){') <
         css.indexOf('.ag-cs-hs-pool .ag-cs-hs-track[data-warn="1"] .ag-cs-hs-fill'),
     'light theme camp rules must use zero-specificity :where() and precede data-warn overrides so warn bars always win in light mode'
   );

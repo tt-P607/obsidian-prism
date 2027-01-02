@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { assertCssHygiene } from './helpers/mini-dom.mjs';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const cdp = require('../cdp.js');
@@ -597,7 +598,7 @@ test('PR #153 安全拆拣：两段切页 GPU 动效、双分屏滑入、发送�
   const scMod = require('../stream-choreography.js');
   const styleCss = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
   const scSrc = fs.readFileSync(path.join(ROOT, 'stream-choreography.js'), 'utf8');
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
 
   // 1) 已根治孤儿锁（style.css 不含 data-ag-cs-swapping/vp-live 硬隐藏），且 100% 保留 Wave P3-B overview-shell 静态 ::before 毛玻璃（绝无画质降级）
   assert.equal(styleCss.includes('data-ag-cs-swapping'), false, 'style.css 不应残留 data-ag-cs-swapping 孤儿锁规则');
@@ -1057,10 +1058,10 @@ test('2.38.0 holiday snow/frost seamless composer alignment, official model-sele
 });
 
 test('Home snow --ag-cs-snow-top sync (mascot-independent), targetFps native fallback, and same-frame caret coalescing in ui-runtime.js', () => {
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   assert.ok(
-    uiSrc.includes("const getTargetFps = () => cfg.targetFps || (curPm() === 'performance' ? '180' : 'native');"),
-    'getTargetFps() must default to native (0ms gap) in balanced/quality modes'
+    uiSrc.includes("const getTargetFps = () => cfg.targetFps || '180';") && uiSrc.includes('native: 0'),
+    'getTargetFps() must align fallback with CONFIG_SCHEMA (180) while preserving native (0ms gap)'
   );
 
   // Self-contained minimal DOM sandbox for ui-runtime.js Home snow + same-frame caret coalescing
@@ -1264,7 +1265,7 @@ test('Home snow --ag-cs-snow-top sync (mascot-independent), targetFps native fal
 });
 
 test('Round 3 polish (#1753/#1755): Overview close+reopen restores subagent ambient glow, Ctrl+Enter/cross-node caret invalidateLayout, applyRootAttrs idempotency, doc-hidden pause without freezing win-blur', async () => {
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const enhancerMod = require('../host-workbench-enhancer.js');
   const scMod = require('../stream-choreography.js');
 

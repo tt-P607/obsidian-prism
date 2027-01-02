@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readSidebarClientSource } from '../helpers/read-bundle-sources.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,25 +18,41 @@ const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const i18nCore = require(path.join(ROOT, 'i18n-core.js'));
 const i18nLocales = require(path.join(ROOT, 'i18n-locales.js'));
 
-const CANONICAL_11_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
+const CANONICAL_12_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
 const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const FORBIDDEN_TERM_RE = /八方旅人|octopath/i;
 
 function listRepoFiles() {
   try {
-    const out = execFileSync('git', ['ls-files'], {
+    const tracked = execFileSync('git', ['ls-files'], {
       cwd: ROOT,
       encoding: 'utf8',
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'ignore'],
     });
-    return out
-      .split(/\r?\n/)
+    const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return [...new Set([...tracked.split(/\r?\n/), ...untracked.split(/\r?\n/)])]
       .map((s) => s.trim())
-      .filter((s) => s && fs.existsSync(path.join(ROOT, s)));
+      .filter((s) => s && fs.existsSync(path.join(ROOT, s)))
+      .sort();
   } catch {
-    return [];
+    const out = [];
+    const walk = (dir) => {
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (ent.name === '.git' || ent.name === 'node_modules' || ent.name === 'dist' || ent.name === 'coverage') continue;
+        const abs = path.join(dir, ent.name);
+        if (ent.isDirectory()) walk(abs);
+        else if (ent.isFile()) out.push(path.relative(ROOT, abs).replace(/\\/g, '/'));
+      }
+    };
+    walk(ROOT);
+    return out.sort();
   }
 }
 
@@ -43,7 +60,7 @@ test('Law 9a: Full 12-locale completeness, 0 CJK in non-CJK locales, 0 standalon
   // 1) Core i18n-core.js + i18n-locales.js
   assert.deepEqual(
     i18nCore.LANG_OPTIONS.map((o) => o.id),
-    CANONICAL_11_LOCALES,
+    CANONICAL_12_LOCALES,
     'i18n-core LANG_OPTIONS must match the canonical 12 locales'
   );
   assert.equal(i18nCore.normalizeLanguage('yue'), 'zh-CN');
@@ -55,7 +72,7 @@ test('Law 9a: Full 12-locale completeness, 0 CJK in non-CJK locales, 0 standalon
   assert.equal(i18nCore.normalizeLanguage('ru-RU'), 'ru');
 
   const zhKeys = Object.keys(i18nLocales.getUiStrings('zh-CN'));
-  for (const loc of CANONICAL_11_LOCALES) {
+  for (const loc of CANONICAL_12_LOCALES) {
     const dict = i18nLocales.getUiStrings(loc);
     for (const k of zhKeys) {
       const rawVal = dict[k];
@@ -73,9 +90,9 @@ test('Law 9a: Full 12-locale completeness, 0 CJK in non-CJK locales, 0 standalon
 
   // 2) Omni Workbench 12-column table (zero yue column)
   for (const [k, row] of Object.entries(WORKBENCH_I18N)) {
-    assert.equal(row.length, CANONICAL_11_LOCALES.length, `WORKBENCH_I18N.${k} must have exactly 12 locale columns`);
-    for (let i = 0; i < CANONICAL_11_LOCALES.length; i++) {
-      const loc = CANONICAL_11_LOCALES[i];
+    assert.equal(row.length, CANONICAL_12_LOCALES.length, `WORKBENCH_I18N.${k} must have exactly 12 locale columns`);
+    for (let i = 0; i < CANONICAL_12_LOCALES.length; i++) {
+      const loc = CANONICAL_12_LOCALES[i];
       assert.ok(typeof row[i] === 'string' && row[i].length > 0, `WORKBENCH_I18N.${k}[${loc}] must be non-empty`);
       if (NON_CJK_LOCALES.includes(loc)) {
         assert.equal(CJK_RE.test(row[i]), false, `WORKBENCH_I18N.${k}[${loc}] must contain 0 CJK chars: "${row[i]}"`);
@@ -83,7 +100,7 @@ test('Law 9a: Full 12-locale completeness, 0 CJK in non-CJK locales, 0 standalon
     }
   }
 
-  // 3) Sidebar Studio greeting pools (11 locales, zero standalone yue, legacy yue -> zh-CN)
+  // 3) Sidebar Studio greeting pools (12 locales, zero standalone yue, legacy yue -> zh-CN)
   assert.equal(GREETING_POOLS.yue, undefined, 'GREETING_POOLS must not contain standalone yue');
   assert.equal(HERO_GREETING_POOLS.yue, undefined, 'HERO_GREETING_POOLS must not contain standalone yue');
   assert.equal(normalizeGreetingLang('yue'), 'zh-CN');
@@ -92,7 +109,7 @@ test('Law 9a: Full 12-locale completeness, 0 CJK in non-CJK locales, 0 standalon
   assert.equal(normalizeGreetingLang('vi-VN'), 'vi');
   assert.equal(normalizeGreetingLang('pt'), 'pt-BR');
   assert.equal(normalizeGreetingLang('ru-RU'), 'ru');
-  for (const loc of CANONICAL_11_LOCALES) {
+  for (const loc of CANONICAL_12_LOCALES) {
     assert.ok(GREETING_POOLS[loc]?.withUser?.length > 0, `GREETING_POOLS[${loc}].withUser missing`);
     assert.ok(HERO_GREETING_POOLS[loc]?.headlines?.length > 0, `HERO_GREETING_POOLS[${loc}].headlines missing`);
     if (NON_CJK_LOCALES.includes(loc)) {
@@ -110,7 +127,7 @@ test('Law 9a: Full 12-locale completeness, 0 CJK in non-CJK locales, 0 standalon
   }
 
   // 4) Sidebar client & workbench studio UI have no standalone yue dictionary/option
-  const sidebarClientSrc = fs.readFileSync(path.join(ROOT, 'vendor/sidebar-studio/sidebar-client.js'), 'utf8');
+  const sidebarClientSrc = readSidebarClientSource(ROOT);
   assert.equal(/^\s*['"]?yue['"]?\s*:/m.test(sidebarClientSrc), false, 'sidebar-client.js must not declare standalone yue dictionary');
   const studioHtml = fs.readFileSync(path.join(ROOT, 'workbench/studio.html'), 'utf8');
   assert.equal(/value="yue"/i.test(studioHtml), false, 'workbench/studio.html must not expose yue dropdown option');
@@ -143,7 +160,7 @@ test('Law 9b: Zero forbidden third-party game terms across all user-facing docs,
       rel.startsWith('docs/') ||
       rel.startsWith('.github/') ||
       rel.startsWith('installer/') ||
-      (rel.startsWith('vendor/host-i18n/') && rel.endsWith('.json')) ||
+      rel.startsWith('vendor/') ||
       (rel.startsWith('workbench/') && rel.endsWith('.html'))
     ) {
       userFacingTargets.add(rel);

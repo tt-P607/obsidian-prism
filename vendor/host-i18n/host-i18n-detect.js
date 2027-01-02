@@ -117,17 +117,18 @@ if (f && f.sibling) q.push(f.sibling);
 } catch (e) {}
 return null;
 }
-function detectStrongNativeHostI18n(doc, rootObj) {
+var NATIVE_EN_LOCALE_RE = /^en(?:$|[-_])/i;
+function detectStrongNativeHostI18n(doc, rootObj, ignoreEn) {
 var el = doc && doc.documentElement;
 if (el) {
 var natAttr = String(getAttr(el, 'data-ag-native-i18n') || '').trim();
-if (natAttr) return { hit: true, provider: 'native-host-i18n', detail: 'attr:' + natAttr };
+if (natAttr && !(ignoreEn && NATIVE_EN_LOCALE_RE.test(natAttr))) return { hit: true, provider: 'native-host-i18n', detail: 'attr:' + natAttr };
 }
 try {
 var uiLang = rootObj && rootObj.chrome && rootObj.chrome.i18n && isFn(rootObj.chrome.i18n.getUILanguage)
 ? String(rootObj.chrome.i18n.getUILanguage() || '').trim()
 : '';
-if (uiLang && !/^en(?:$|[-_])/i.test(uiLang)) {
+if (uiLang && !NATIVE_EN_LOCALE_RE.test(uiLang)) {
 return { hit: true, provider: 'native-host-i18n', detail: 'chrome-i18n:' + uiLang };
 }
 } catch (e) {}
@@ -137,7 +138,7 @@ return { hit: true, provider: 'native-host-i18n', detail: 'dom:auto-locale-butte
 }
 } catch (e) {}
 var fiberLoc = readNativeI18nProvider(doc);
-if (fiberLoc) {
+if (fiberLoc && !(ignoreEn && NATIVE_EN_LOCALE_RE.test(fiberLoc))) {
 return { hit: true, provider: 'native-host-i18n', detail: 'fiber:' + fiberLoc };
 }
 return null;
@@ -146,19 +147,19 @@ function detectHtmlLangNativeHostI18n(doc, ownedLang) {
 var el = doc && doc.documentElement;
 if (el && !hasAttr(el, 'data-ag-prism-lang-owned')) {
 var lang = String(getAttr(el, 'lang') || el.lang || '').trim();
-if (lang && lang !== ownedLang && !/^en(?:$|[-_])/i.test(lang)) {
+if (lang && lang !== ownedLang && !NATIVE_EN_LOCALE_RE.test(lang)) {
 return { hit: true, provider: 'native-host-i18n', detail: 'html-lang:' + lang };
 }
 }
 return null;
 }
-function detectNativeHostI18n(doc, ownedLang, rootObj) {
-return detectStrongNativeHostI18n(doc, rootObj) || detectHtmlLangNativeHostI18n(doc, ownedLang);
+function detectNativeHostI18n(doc, ownedLang, rootObj, ignoreEn) {
+return detectStrongNativeHostI18n(doc, rootObj, ignoreEn) || detectHtmlLangNativeHostI18n(doc, ownedLang);
 }
-function detectLayer1External(rootObj, doc, ownedLang) {
+function detectLayer1External(rootObj, doc, ownedLang, ignoreEn) {
 // Strong official native signals take precedence over everything; bare html[lang] runs after third-party signatures
 // so third-party zh plugins (e.g. Antigravity-Hans) are not misclassified as native-host-i18n in off mode.
-var nativeStrong = detectStrongNativeHostI18n(doc, rootObj);
+var nativeStrong = detectStrongNativeHostI18n(doc, rootObj, ignoreEn);
 if (nativeStrong) return nativeStrong;
 var acePanelOnly = isAcePanelOnly(rootObj);
 if (rootObj) {
@@ -316,8 +317,9 @@ ratio: ratio,
 };
 }
 function detectExternalLocalization(rootObj, doc, options) {
+var ignoreEn = Boolean(options && options.ignoreEnglishNative);
 var nativeOnly = options && (options.locale === 'tr' || options.locale === 'vi' || options.locale === 'pt-BR');
-var l1 = nativeOnly ? detectNativeHostI18n(doc, options.ownedLang, rootObj) : detectLayer1External(rootObj, doc, options && options.ownedLang);
+var l1 = nativeOnly ? detectNativeHostI18n(doc, options.ownedLang, rootObj, ignoreEn) : detectLayer1External(rootObj, doc, options && options.ownedLang, ignoreEn);
 if (!l1) return { detected: false, layer: 0, reason: null, provider: null, detail: null };
 if (l1.hit) return { detected: true, layer: 1, reason: 'external-ui-zh', provider: l1.provider || 'generic-external', detail: l1.detail };
 var l2 = detectLayer2ChromeZh(doc, options);

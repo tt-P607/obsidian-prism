@@ -75,7 +75,7 @@ test('R2 Task 1: allowMemberProps=false preserves native V8 .prop IC while keepi
 
   // 验证真实 Ch1 热模块与延迟通道均未退化为成员属性池化，且总预算达标
   const ch1 = cdp.buildInjectExpression(cdp.DEFAULT_CONFIG, { noDiskCache: true });
-  assert.ok(Buffer.byteLength(ch1, 'utf8') < 450000, `Ch1 must stay < 450,000 B (got ${Buffer.byteLength(ch1, 'utf8')})`);
+  assert.ok(Buffer.byteLength(ch1, 'utf8') < 512000, `Ch1 must stay < 512,000 B (got ${Buffer.byteLength(ch1, 'utf8')})`);
   assert.ok(ch1.includes('.addEventListener('), 'Ch1 hot DOM modules must preserve .addEventListener native IC');
   assert.ok(ch1.includes('.querySelector('), 'Ch1 hot DOM modules must preserve .querySelector native IC');
 

@@ -492,7 +492,7 @@
     var BARE_EN_SPACE_RE = /\s+(extra\s+high|xhigh|extra|ultra|max|high|medium|med|low|minimal|off)\s*$/i;
     var BARE_EN_HYPHEN_RE = /[\s-]+(extra[\s-]+high|xhigh|extra|ultra|max|high|medium|med|low|minimal|off)\s*$/i;
     var BARE_ZH_EFFORT_RE =
-      /\s+(超高思考|极高思考|極高思考|极致思考|極致思考|高思考|中等思考|中思考|低思考|极低思考|極低思考|最低思考|超深|超高|极高|極高|特高|很高|极致|極致|最高|最大|极限|極限|中等|极低|極低|最小|最低|极简|極簡|自动|自動|关闭|關閉|不推理|高|中|低)\s*$/;
+      /\s+(超高思考|极高思考|極高思考|极致思考|極致思考|高思考|中等思考|中思考|低思考|极低思考|極低思考|最低思考|超深|超高|极高|極高|特高|很高|极致|極致|最高|最大|极限|極限|中等|极低|極低|最小|最低|极简|極簡|自动|自動|关闭|關閉|不推理|无|無|高|中|低)\s*$/;
     var PURE_BRAND_ONLY_RE = /^(?:(?:google|gemini|v?\d+(?:\.\d+)*)(?:[\s-]+|$))+$/i;
 
     function parseEffortSuffix(rawLabel, allowHyphen) {

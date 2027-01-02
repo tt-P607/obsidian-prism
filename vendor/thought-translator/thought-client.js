@@ -23,7 +23,7 @@
   let scanSliceGen = 0, scanSliceRaf = 0, scanSliceTimer = null, scanSliceState = null, streamingWatchTimer = null, cachedConvRoot = null, reqSeq = 0;
 
   const SEL_TRIGGER = 'button[data-testid="thinking-collapsible-trigger"]', SEL_OVERLAY = '.ag-prism-thought-overlay[data-op-thought="1"]';
-  const SEL_TOOL_TRIGGERS = '[data-testid="tool-group-collapsible"], [data-testid="worked-for-collapsible"]', SEL_TOOL_ROWS = '[data-testid="tool-call-row"], [data-ag-tool-row="1"]';
+  const SEL_TOOL_TRIGGERS = '[data-testid="tool-group-collapsible"], [data-testid="worked-for-collapsible"]', SEL_TOOL_ROWS = '[data-testid="tool-call-row"],[data-ag-tool-row="1"],[data-testid="step-plan-item"]';
   const SEL_TITLE_CONTAINERS = '[data-testid="conversation-row-sidebar"], [data-testid="conversation-row-history"], [data-testid="breadcrumb-segment"], [data-ag-vtabs-label], .ag-prism-part-conv-title';
   const A_EXP = 'aria-expanded', A_RDY = 'data-op-zh-ready', A_PND = 'data-op-zh-pending', A_FLD = 'data-op-zh-failed', A_FBK = 'data-op-zh-fallback';
   const A_SIG = 'data-op-zh-sig', A_SRW = 'data-op-show-raw', A_MRW = 'data-op-manual-raw', A_BIL = 'data-op-bilingual', A_PNL = 'data-op-thought-panel';
@@ -640,8 +640,9 @@ trackedWaitPanels.delete(panel);
   function isToolSummaryCandidate(raw, targetLang = currentLang) {
     const norm = trm(raw);
     if (!norm || norm.length < 4 || norm.length > 280 || /__\s*OPID/i.test(norm)) return false;
-    if (isNativeNonEnI18n()) return false;
-    return isShortProseTranslatable(norm, targetLang, /^[\u4e00-\u9fff]/.test(norm));
+    const tl = normalizeLangCode(targetLang) || resolveActiveLang(), isZh = /^[\u4e00-\u9fff]/.test(norm);
+    if (isNativeNonEnI18n() && (isZh || !/^(?:zh|ja|ko|ru)/.test(tl))) return false;
+    return isShortProseTranslatable(norm, tl, isZh);
   }
 
   const getStore = () => W.localStorage || null;
@@ -2168,8 +2169,8 @@ trackedWaitPanels.delete(panel);
  if (prevRec && prevRec.trans === val && prevRec.lang === activeLang && prevRec.mode === currentMode) return;
  if (val.length > 1024) return;
  const trimmed = trm(val);
- if (!trimmed || isNativeNonEnI18n()) return;
- const staticTr = /^[\u4e00-\u9fff]/.test(trimmed) ? null : (W.__agPrismToolStepVerbs?.lookupStaticToolVerb?.(trimmed, activeLang) || null);
+ if (!trimmed) return;
+ const staticTr = (isNativeNonEnI18n() || /^[\u4e00-\u9fff]/.test(trimmed)) ? null : (tvApi()?.lookupStaticToolVerb?.(trimmed, activeLang) || null);
  if (staticTr) {
  if (c.st < 200) { c.st += 1; outList.push({ tn: rootNode, el: parEl(rootNode), raw: val, trimmed, staticTr }); }
  return;
@@ -2286,8 +2287,8 @@ trackedWaitPanels.delete(panel);
  if (isHiddenByAncestor(null, c)) continue;
  visSet.add(c); containers.push({ c, cands: cold });
  }
- const rowEls = queryAcrossScopes(SEL_TOOL_ROWS, false);
- if (rowEls && rowEls.length) {
+ const rowEls = [...new Set([...queryAcrossScopes(SEL_TOOL_ROWS, false), ...qsa('[data-testid="step-plan-item"]')])];
+ if (rowEls.length) {
  const orphanRaw = [];
  for (let i = 0; i < rowEls.length; i++) {
  const r = rowEls[i]; let insideKnown = false;
@@ -2554,7 +2555,9 @@ trackedWaitPanels.delete(panel);
  }
  function bfTool(el, lang, pfx) {
  const cs = []; collectToolSummaryTextNodes(el, cs, new Set(), null);
- for (const cd of cs) { const h = cd.staticTr || lookupToolCached(pfx, cd.trimmed); if (h) applyToolSummaryText(cd, h, lang, currentMode); }
+ let cold = false;
+ for (const cd of cs) { const h = cd.staticTr || lookupToolCached(pfx, cd.trimmed); if (h) applyToolSummaryText(cd, h, lang, currentMode); else cold = true; }
+ return cold;
  }
  function bfThought(btn) {
  if (!btn || !isConn(btn) || ga(btn, A_EXP) !== 'true' || isTriggerStreaming(btn)) return;
@@ -2583,6 +2586,7 @@ trackedWaitPanels.delete(panel);
  const lang = resolveActiveLang(), r = tv.runFastBackfill(recs, mkFastCtx(translateTitles && isSidebarStudioActive(), lang, `${currentMode}:${lang}:`, new Set()));
  if (r.syncTi && translateTitles) syncTitleObserverTargets();
  if (r.coldTi && translateTitles) scheduleTitleScan(140);
+ if (r.coldTl && translateToolSummaries) scheduleScan(160);
  }, { priority: 'normal', observeOptions: { childList: true, subtree: true } });
  }
  function isSafeTitleObserverRoot(el) {

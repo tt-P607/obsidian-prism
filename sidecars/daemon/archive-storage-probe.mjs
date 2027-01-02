@@ -85,6 +85,14 @@ function isPidAlive(pid, killFn) {
   }
 }
 
+function statTrustedBaseDirSync(baseDir, fsImpl) {
+  let st = fsImpl.lstatSync(baseDir);
+  if (st?.isSymbolicLink() && isTrustedWindowsGeminiRootJunction(baseDir, { fsImpl })) {
+    st = fsImpl.statSync(baseDir);
+  }
+  return st;
+}
+
 function probeStorageFilesSync(
   convDir,
   { fsImpl, now, recentWriteWindowMs, ignoreConvDirSelfMtime = false, ignoreFileNames = null }
@@ -95,10 +103,7 @@ function probeStorageFilesSync(
   let baseDirSt;
   let convDirSt;
   try {
-    baseDirSt = fsImpl.lstatSync(baseDir);
-    if (baseDirSt?.isSymbolicLink() && isTrustedWindowsGeminiRootJunction(baseDir, { fsImpl })) {
-      baseDirSt = fsImpl.statSync(baseDir);
-    }
+    baseDirSt = statTrustedBaseDirSync(baseDir, fsImpl);
     convDirSt = fsImpl.lstatSync(resolvedConvDir);
   } catch {
     return { busy: true, reason: 'invalid-or-missing-dir' };
@@ -215,7 +220,7 @@ function probeBaseStorageBaselineSync(baseDir, resolvedConvDir, settleBaseline, 
   let baseDirSt;
   let convDirSt;
   try {
-    baseDirSt = fsImpl.lstatSync(baseDir);
+    baseDirSt = statTrustedBaseDirSync(baseDir, fsImpl);
     convDirSt = fsImpl.lstatSync(resolvedConvDir);
   } catch {
     return { busy: true, reason: 'invalid-or-missing-dir' };
@@ -281,7 +286,7 @@ export function sampleStorageSettleSnapshot(convDir, fsImpl = fs) {
   try {
     const resolvedConvDir = path.resolve(convDir);
     const baseDir = path.dirname(resolvedConvDir);
-    const baseDirSt = fsImpl.lstatSync(baseDir);
+    const baseDirSt = statTrustedBaseDirSync(baseDir, fsImpl);
     const convDirSt = fsImpl.lstatSync(resolvedConvDir);
     if (
       !baseDirSt ||

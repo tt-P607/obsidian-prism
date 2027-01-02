@@ -30,20 +30,21 @@ jobs:
 
     steps:
       - name: Checkout main (sync script & trust roots)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           path: repo-main
           persist-credentials: false
 
       - name: Checkout dlc branch (catalog target)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: dlc
           path: dlc-branch
+          # Keeps default credentials strictly for pushing updated dlc/manifest.json below.
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 

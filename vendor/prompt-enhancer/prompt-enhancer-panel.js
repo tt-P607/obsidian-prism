@@ -363,21 +363,45 @@
    }
   }
   const positionTo = (anchorEl) => { applyTheme(); syncAnchorHost(anchorEl); dockMode = positionSuite(els, anchorEl, win, doc, getClips(anchorEl)); };
-  const isVt = () => { const h = doc?.documentElement; return Boolean(h?.classList?.contains?.('ag-th-sw') || h?.getAttribute?.('data-ag-br-vt-freeze') === '1'); };
+  const VT_RESUME_EVENTS = ['ag-theme:vt-resume', 'ag-br:vt-resume'];
+  const isVt = () => {
+   const h = doc?.documentElement;
+   return Boolean(
+    h?.classList?.contains?.('ag-th-sw') ||
+    h?.getAttribute?.('data-ag-theme-vt-freeze') === '1' ||
+    h?.getAttribute?.('data-ag-br-vt-freeze') === '1'
+   );
+  };
   const isG = () => Boolean(isVt() || (win?.__agPrismDomBus || G.__agPrismDomBus)?.isTransitionGuarded?.());
-  let vtOff = null;
+  let vtOff = null, lastVtCycle = null, lastVtAt = -1;
   const clrVt = () => { if (vtOff) { safe(vtOff); vtOff = null; } };
+  const isDupVtResume = (ev) => {
+   const cid = ev?.detail?.cycleId;
+   const now = Date.now();
+   if (cid !== undefined && cid !== null && cid === lastVtCycle && lastVtAt >= 0 && now - lastVtAt < 50) return true;
+   if ((cid === undefined || cid === null) && lastVtAt >= 0 && now - lastVtAt < 50) return true;
+   lastVtCycle = cid !== undefined && cid !== null ? cid : null;
+   lastVtAt = now;
+   return false;
+  };
   const layout = () => {
    if (!positionRaf) return; positionRaf = 0; clrVt();
    if (isG()) {
     const vt = isVt();
-    const wake = () => { if (positionRaf) { clearTimeout(positionRaf); positionRaf = 0; } clrVt(); schedulePosition(pendingAnchor); };
+    let fired = false;
+    const wake = (ev) => {
+     if (fired) return;
+     if (ev && isDupVtResume(ev)) return;
+     fired = true;
+     if (positionRaf) { clearTimeout(positionRaf); positionRaf = 0; }
+     clrVt();
+     schedulePosition(pendingAnchor);
+    };
     if (vt && isFn(doc?.addEventListener)) {
-     const onR = () => wake();
-     doc.addEventListener('ag-br:vt-resume', onR, { once: true });
-     vtOff = () => doc.removeEventListener?.('ag-br:vt-resume', onR);
+     for (const evName of VT_RESUME_EVENTS) doc.addEventListener(evName, wake);
+     vtOff = () => { for (const evName of VT_RESUME_EVENTS) doc.removeEventListener?.(evName, wake); };
     }
-    positionRaf = setTimeout(layout, vt ? 900 : 240); positionRaf?.unref?.(); return;
+    positionRaf = setTimeout(() => wake(null), vt ? 900 : 240); positionRaf?.unref?.(); return;
    }
    positionTo(pendingAnchor);
   };

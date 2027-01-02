@@ -15,6 +15,7 @@ function buildPageHealthProbeExpression(specs = []) {
   const telMode = st?.cfg?.telemetryModule || 'auto';
   const omniMode = st?.cfg?.omniModule || 'on';
   const sidebarMode = st?.cfg?.sidebarStudio === 'on' ? 'on' : 'off';
+  const hiMode = st?.cfg?.hostLocalization || 'auto';
   const needTelCheck = Boolean(api && telMode !== 'off');
   const hasPulseBar = needTelCheck && Boolean(
     (typeof document.getElementById === 'function' && (document.getElementById('ag-prism-pulse-bar') || document.getElementById('ag-pulse-status-bar'))) ||
@@ -31,7 +32,8 @@ function buildPageHealthProbeExpression(specs = []) {
     hasThoughtBridge: Boolean(window.__agPrismThoughtBridge && typeof window.__agPrismThoughtBridge.cacheStats === 'function'),
     hasUsageBridge: Boolean(window.__agPrismUsageBridge && typeof window.__agPrismUsageBridge.listSummaries === 'function'),
     nativeHostI18nActive: (() => {
-      if (root.getAttribute('data-ag-native-i18n') || '') return true;
+      const nat = String(root.getAttribute('data-ag-native-i18n') || '').trim();
+      if (nat && !(hiMode === 'on' && /^en(?:$|[-_])/i.test(nat))) return true;
       if (!(typeof root.hasAttribute === 'function' ? root.hasAttribute('data-ag-prism-lang-owned') : root.getAttribute('data-ag-prism-lang-owned') != null)) {
         const l = String(root.getAttribute('lang') || root.lang || '').trim();
         if (l && !/^en(?:$|[-_])/i.test(l)) return true;

@@ -8,6 +8,7 @@ import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { readCommonCs } from './helpers/read-cs-sources.mjs';
 import {
   parseHtmlToReadonlyDoc,
   runSnapshotProbe,
@@ -553,7 +554,7 @@ test('Issue #500: Antigravity 2.42.0 custom schemes are rejected across all 5 ho
 
 test('Antigravity v2.42.0: native C#/Swift host guards reject custom schemes and titlebar-overlay syncs wcvBrowser.setThemeColor', () => {
   const v242Schemes = ['agy-mcp-app', 'agy-browser-stream', 'agy-favicon'];
-  const csharpSrc = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'), 'utf8');
+  const csharpSrc = readCommonCs();
   const swiftSrc = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'CdpClient.swift'), 'utf8');
 
   for (const scheme of v242Schemes) {

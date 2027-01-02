@@ -168,7 +168,7 @@ const renderHeroOverview = (o) => {
   const subTok = toNum(data.subagentTokens), subSes = toNum(data.subagentSessions), subPct = data.tokens > 0 && subTok > 0 ? Math.round((subTok / data.tokens) * 100) : 0;
   const uL = 'subagentsUnit,tokenUnit,swarmBadge'.split(',').map((k, i) => ui[k] || fb[i]);
   const swarmSub = subTok > 0 ? `${rl[18]} ${100 - subPct}% · ${rl[19]} ${subPct}%` : '';
-  const sT = `${data.sessions}${subSes > 0 ? ` + ${subSes} ${uL[0]}` : ''}${arSplit ? ` (${arSplit})` : ''}`, sTip = arch > 0 && scL[6] ? `${sT} · ${scL[6]}` : sT;
+  const sT = `${data.sessions}${subSes > 0 ? ` + ${subSes} ${uL[0]}` : ''}${arSplit ? ` (${arSplit})` : ''}`, sTip = arch > 0 && (scL[5] || scL[6]) ? `${sT} · ${scL[5] || scL[6]}` : sT;
   const uCR = toNum(data.cacheReadTokens), uOut = toNum(data.outputTokens), uIn = Math.max(0, toNum(data.totalInput) - uCR);
   const tokBrk = uCR > 0 ? `${rl[4]} ${fmtTok(uIn)} + ${rl[3]} ${fmtTok(uCR)} + ${rl[5]} ${fmtTok(uOut)}` : '';
   const cacheTag = metricMode !== 'billable' && uCR > 0 ? (lang === 'zh-CN' ? `含缓存 ${fmtTok(uCR)}` : lang === 'zh-TW' ? `含快取 ${fmtTok(uCR)}` : `incl. ${fmtTok(uCR)} cache`) : '';
@@ -193,16 +193,19 @@ const renderHeroOverview = (o) => {
     }
   }
 
-  const topMod = data.models?.[0] || null, topPct = topMod && data.tokens > 0 ? ((topMod.tokens / data.tokens) * 100).toFixed(1) : '';
+  const topMod = data.groups?.[0] || data.models?.[0] || null, topPct = topMod && data.tokens > 0 ? ((topMod.tokens / data.tokens) * 100).toFixed(1) : '';
+  const mainTier = topMod?.subs?.length ? topMod.subs.reduce((a, b) => (a.tokens >= b.tokens ? a : b)) : null;
+  const tierSub = mainTier && (topMod.multi || mainTier.tier) ? `${mainTier.label}${topMod.multi && topMod.tokens ? ` ${Math.round((mainTier.tokens * 100) / topMod.tokens)}%` : ''}` : '';
   const todaySub = `${fmtCnt(toNum(data.todayCalls))} ${rl[14]}${toNum(data.avg7dTokens) > 0 ? ` · ${rl[13]} ${fmtTok(data.avg7dTokens)}` : ''}`;
   const sesSub = `${fmtCnt(data.calls)} ${ui.kpiCalls || 'Messages'}${arch > 0 ? ` · ${scL[3]} ${ar}` : ''}`;
-  const modSub = topMod ? `${fmtTok(topMod.tokens)}${topPct ? ` · ${rl[16]} ${topPct}%` : ''}` : '';
+  const modSub = tierSub || (topMod ? `${fmtTok(topMod.tokens)}${topPct ? ` · ${rl[16]} ${topPct}%` : ''}` : '');
+  const modTip = topMod ? `${dm} · ${fmtTok(topMod.tokens)}${topPct ? ` · ${rl[16]} ${topPct}%` : ''}${tierSub ? ` (${tierSub})` : ''}` : dm;
   const stats = dv(stC + 's ' + stC + 's-2x2');
   for (const [k, lb, vt, tt, stx, fn] of [
     ['today', rl[2], fmtTok(toNum(data.todayTokens)), `${fmtCnt(toNum(data.todayTokens))} ${uL[1]} · ${todaySub}`, todaySub],
     ['sessions', ui.kpiSessions || 'Sessions', fmtCnt(data.sessions), sTip, sesSub],
     ['cache', ui.kpiCacheHit || 'Cache Hit Rate', cacheVal, cacheTitle, scL[4]],
-    ['model', ui.kpiFavModel || 'Favorite model', dm, topMod ? `${dm} · ${modSub}` : dm, modSub, topMod ? () => onFocusModel(dm) : null],
+    ['model', ui.kpiFavModel || 'Favorite model', dm, modTip, modSub, topMod ? () => onFocusModel(dm) : null],
   ]) {
     const cell = dv(stC, { 'data-stat': k, ...skA }), val = sp(stC + '-value', skeleton ? '' : vt), sEl = !skeleton && stx ? sp(stC + '-sub', stx) : null;
     if (!skeleton) { val.title = tt; if (sEl) sEl.title = tt; if (fn) cell.addEventListener('click', fn); }

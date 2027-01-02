@@ -7,8 +7,11 @@ import path from 'node:path';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
 import * as arch from '../sidecars/daemon/conversation-archive.mjs';
-import { handleStorageAction } from '../src/daemon/storage-guard-actions.mjs';
-import { handleRestoreArchiveAction } from '../src/daemon/storage-guard-coordinator.mjs';
+import { scanBrainStorageAsync } from '../sidecars/daemon/brain-archive.mjs';
+import { attachWatcherFastFailMonitor } from '../src/daemon/online-archive-fallback.mjs';
+import { handleStorageAction, checkActiveHostIdleState } from '../src/daemon/storage-guard-actions.mjs';
+import { evalRendererRpcOnEntry } from '../src/daemon/telemetry-scope.mjs';
+import { handleRestoreArchiveAction, checkStorageGuardAndNotify } from '../src/daemon/storage-guard-coordinator.mjs';
 import { buildStorageGuardBannerExpression, STORAGE_GUARD_LOCALES, getStorageGuardLocaleStrings } from '../sidecars/daemon/storage-guard-ui.mjs';
 import { createRequire } from 'node:module';
 
@@ -608,6 +611,301 @@ test('online-archive Codex #2: rollback partial split writes status=partial_roll
     assert.equal(fs.readFileSync(path.join(convDir, `${idB}.db`), 'utf8'), 'db-b');
     assert.equal(fs.existsSync(path.join(convDir, `${idB}.db-wal`)), true);
     assert.equal(fs.existsSync(path.join(convDir, `${idA}.db`)), true);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('P0-1 regression: handleStorageAction awaits async steps so _archiveActionInFlight stays locked during flight and async errors are caught & redacted', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-p0-1-lock-'));
+  try {
+    const convDir = path.join(tmp, 'conversations');
+    const brainDir = path.join(tmp, 'brain');
+    const archiveDir = path.join(tmp, 'conversations_archive');
+    fs.mkdirSync(convDir, { recursive: true });
+    fs.mkdirSync(brainDir, { recursive: true });
+    fs.mkdirSync(archiveDir, { recursive: true });
+
+    const now = Date.now();
+    const oldIso = new Date(now - 7 * 3600 * 1000).toISOString();
+    const subId = makeUuid(71);
+    const mainId = makeUuid(72);
+    fs.writeFileSync(path.join(convDir, `${subId}.db`), 'x'.repeat(2048));
+    fs.writeFileSync(path.join(convDir, `${mainId}.db`), 'x'.repeat(2048));
+    arch.saveCatalogIndex(archiveDir, {
+      [subId]: { subagent: true, parentConversationId: mainId, lastModifiedTime: oldIso, status: '1' },
+      [mainId]: { subagent: false, lastModifiedTime: oldIso, status: '1' },
+    }, { mergeExisting: false, extraSignals: { protectedMainIds: [mainId] } });
+
+    // 1) While runArchiveAndRestartStep awaits checkIdle, _archiveActionInFlight must stay true and reject concurrent re-entry
+    let releaseIdle;
+    let idleStarted;
+    const idleStartedP = new Promise((resolve) => { idleStarted = resolve; });
+    const idleGateP = new Promise((resolve) => { releaseIdle = resolve; });
+
+    const upd = makeFakeUpd(tmp, { lang: 'en' });
+    const firstP = handleStorageAction(
+      upd,
+      'archive-and-restart',
+      {
+        convDir, archiveDir, brainDir, now, skipUsageSnapshot: true,
+        checkIdle: async () => {
+          idleStarted();
+          return idleGateP;
+        },
+      },
+      { confirm: true, lang: 'en', includeBrain: false }
+    );
+
+    await idleStartedP;
+    assert.equal(upd._archiveActionInFlight, true, '_archiveActionInFlight must remain locked while async step is pending');
+
+    const concurrentRes = await handleStorageAction(
+      upd,
+      'archive-and-restart',
+      { convDir, archiveDir, brainDir, now, skipUsageSnapshot: true },
+      { confirm: true, lang: 'en', includeBrain: false }
+    );
+    assert.equal(concurrentRes.ok, false);
+    assert.equal(concurrentRes.code, 'ARCHIVE_IN_PROGRESS');
+
+    releaseIdle({ idle: false, runningCount: 1, domBusy: true, reason: 'busy' });
+    const firstRes = await firstP;
+    assert.equal(firstRes.ok, false);
+    assert.equal(firstRes.code, 'HOST_BUSY');
+    assert.equal(upd._archiveActionInFlight, false, '_archiveActionInFlight must be released after awaited step completes');
+
+    // 2) Async throw inside runArchiveAndRestartStep must be caught by try/catch, redacted by sanitizeSecretText, and unlock in finally
+    const secretToken = 'sk-proj-supersecret9876543210';
+    const failRes = await handleStorageAction(
+      upd,
+      'archive-and-restart',
+      {
+        convDir, archiveDir, brainDir, now, skipUsageSnapshot: true,
+        checkIdle: async () => {
+          throw new Error(`CDP auth failed with Bearer ${secretToken}`);
+        },
+      },
+      { confirm: true, lang: 'en', includeBrain: false }
+    );
+    assert.equal(failRes.ok, false);
+    assert.equal(failRes.action, 'archive-and-restart');
+    assert.equal(String(failRes.error || '').includes(secretToken), false, 'async rejection error must be redacted');
+    assert.equal(upd._archiveActionInFlight, false, '_archiveActionInFlight must be released after async error');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('P0-2 regression: evalRendererRpcOnEntry(useSend) throws on exceptionDetails and checkActiveHostIdleState fails closed on unverified responses', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-p0-2-failclosed-'));
+  try {
+    const convDir = path.join(tmp, 'conversations');
+    const brainDir = path.join(tmp, 'brain');
+    const archiveDir = path.join(tmp, 'conversations_archive');
+    fs.mkdirSync(convDir, { recursive: true });
+    fs.mkdirSync(brainDir, { recursive: true });
+    fs.mkdirSync(archiveDir, { recursive: true });
+
+    const now = Date.now();
+    const oldIso = new Date(now - 7 * 3600 * 1000).toISOString();
+    const subId = makeUuid(81);
+    const mainId = makeUuid(82);
+    fs.writeFileSync(path.join(convDir, `${subId}.db`), 'x'.repeat(2048));
+    fs.writeFileSync(path.join(convDir, `${mainId}.db`), 'x'.repeat(2048));
+    arch.saveCatalogIndex(archiveDir, {
+      [subId]: { subagent: true, parentConversationId: mainId, lastModifiedTime: oldIso, status: '1' },
+      [mainId]: { subagent: false, lastModifiedTime: oldIso, status: '1' },
+    }, { mergeExisting: false, extraSignals: { protectedMainIds: [mainId] } });
+
+    const makeEntryWithSend = (sendResult) => ({
+      sidebarDocument: 0,
+      _rendererRpcInstalledDocGen: -1,
+      session: {
+        closed: false,
+        send: async () => sendResult,
+        evaluate: async () => '',
+      },
+    });
+
+    // 1) CDP exceptionDetails under useSend: true must throw and trigger fail-closed probe-failed -> HOST_BUSY
+    const excEntry = makeEntryWithSend({
+      result: { type: 'object', subtype: 'error' },
+      exceptionDetails: { text: 'Uncaught', exception: { description: 'ReferenceError: renderer crashed' } },
+    });
+    await assert.rejects(
+      () => evalRendererRpcOnEntry(excEntry, 'CheckHostIdleState', {}, 2000, { useSend: true }),
+      /renderer crashed/
+    );
+    const excUpd = makeFakeUpd(tmp, { lang: 'en' });
+    excUpd.getSessions().set('local-exc', excEntry);
+    const excIdle = await checkActiveHostIdleState(excUpd);
+    assert.equal(excIdle.idle, false);
+    assert.equal(excIdle.reason, 'probe-failed');
+
+    const excArchRes = await handleStorageAction(
+      excUpd,
+      'archive-and-restart',
+      { convDir, archiveDir, brainDir, now, skipUsageSnapshot: true },
+      { confirm: true, lang: 'en', includeBrain: false }
+    );
+    assert.equal(excArchRes.ok, false);
+    assert.equal(excArchRes.code, 'HOST_BUSY');
+    assert.equal(fs.existsSync(path.join(convDir, `${subId}.db`)), true);
+
+    // 2) { ok: false }, undefined, or missing boolean data.idle must trigger fail-closed probe-unverified -> HOST_BUSY
+    for (const badSendRes of [
+      { result: { value: { ok: false, error: 'renderer-busy-error' } } },
+      { result: {} },
+      { result: { value: { ok: true, data: {} } } },
+    ]) {
+      const badUpd = makeFakeUpd(tmp, { lang: 'en' });
+      badUpd.getSessions().set('local-bad', makeEntryWithSend(badSendRes));
+      const badIdle = await checkActiveHostIdleState(badUpd);
+      assert.equal(badIdle.idle, false);
+      assert.equal(badIdle.reason, 'probe-unverified');
+    }
+
+    const failObjUpd = makeFakeUpd(tmp, { lang: 'en' });
+    failObjUpd.getSessions().set('local-bad-obj', makeEntryWithSend({ result: { value: { ok: false, error: 'not-ready' } } }));
+    const failObjArchRes = await handleStorageAction(
+      failObjUpd,
+      'archive-and-restart',
+      { convDir, archiveDir, brainDir, now, skipUsageSnapshot: true },
+      { confirm: true, lang: 'en', includeBrain: false }
+    );
+    assert.equal(failObjArchRes.ok, false);
+    assert.equal(failObjArchRes.code, 'HOST_BUSY');
+    assert.equal(fs.existsSync(path.join(convDir, `${subId}.db`)), true);
+
+    // 3) Verified { ok: true, data: { idle: true } } succeeds cleanly
+    const okUpd = makeFakeUpd(tmp, { lang: 'en' });
+    okUpd.getSessions().set('local-ok', makeEntryWithSend({ result: { value: { ok: true, data: { idle: true, runningCount: 0, domBusy: false } } } }));
+    const okIdle = await checkActiveHostIdleState(okUpd);
+    assert.equal(okIdle.idle, true);
+    assert.equal(okIdle.reason, 'idle');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('online-archive regression: clearBrainScanCache refreshes brainCount/brainMb immediately after online archive/restore and fast-fail monitor handles signal/pre-exited child', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-online-brain-cache-'));
+  try {
+    const convDir = path.join(tmp, 'conversations');
+    const brainDir = path.join(tmp, 'brain');
+    const archiveDir = path.join(tmp, 'conversations_archive');
+    fs.mkdirSync(convDir, { recursive: true });
+    fs.mkdirSync(brainDir, { recursive: true });
+    fs.mkdirSync(archiveDir, { recursive: true });
+
+    const now = Date.now();
+    const oldIso = new Date(now - 7 * 3600 * 1000).toISOString();
+    const subId = makeUuid(201);
+    const mainId = makeUuid(202);
+    for (const id of [subId, mainId]) {
+      fs.writeFileSync(path.join(convDir, `${id}.db`), 'd'.repeat(2048));
+      fs.mkdirSync(path.join(brainDir, id), { recursive: true });
+      fs.writeFileSync(path.join(brainDir, id, 'blob.bin'), 'b'.repeat(600 * 1024));
+    }
+    arch.saveCatalogIndex(archiveDir, {
+      [subId]: { subagent: true, parentConversationId: mainId, lastModifiedTime: oldIso, status: '1' },
+      [mainId]: { subagent: false, lastModifiedTime: oldIso, status: '1' },
+    }, { mergeExisting: false, extraSignals: { protectedMainIds: [mainId] } });
+
+    // Warm _brainScanCache right before online archive (simulating pre-archive storage-health scan)
+    const preScan = await scanBrainStorageAsync(brainDir, { force: true });
+    assert.equal(preScan.brainCount, 2);
+    assert.ok(preScan.brainMb >= 1.1, `expected preScan brainMb >= 1.1, got ${preScan.brainMb}`);
+
+    const upd = makeFakeUpd(tmp, { lang: 'zh-CN' });
+    const archRes = await handleStorageAction(
+      upd,
+      'archive-and-restart',
+      {
+        convDir,
+        archiveDir,
+        brainDir,
+        now,
+        skipUsageSnapshot: true,
+        platform: 'win32',
+        inHostJobObject: true,
+        watcherAlive: false,
+        checkIdle: async () => ({ idle: false, runningCount: 1, reason: 'running' }),
+      },
+      { confirm: true, lang: 'zh-CN', includeBrain: true }
+    );
+    assert.equal(archRes.ok, true);
+    assert.equal(archRes.onlineArchive, true);
+    assert.equal(archRes.brainMovedCount, 1);
+    assert.equal(archRes.brainCount, 1, 'rebuildFreshStorageHealth must clear _brainScanCache and reflect post-archive brainCount immediately');
+    assert.ok(archRes.brainMb < preScan.brainMb, `expected post-archive brainMb (${archRes.brainMb}) < preScan (${preScan.brainMb})`);
+
+    // Warm cache again at brainCount=1, then online restore must immediately reflect brainCount=2
+    const restRes = await handleRestoreArchiveAction(
+      upd,
+      { confirm: true, batchName: archRes.batchName, lang: 'zh-CN', includeBrain: true },
+      {
+        convDir,
+        archiveDir,
+        brainDir,
+        now,
+        platform: 'win32',
+        inHostJobObject: true,
+        watcherAlive: false,
+        checkIdle: async () => ({ idle: false, runningCount: 1, reason: 'running' }),
+      }
+    );
+    assert.equal(restRes.ok, true);
+    assert.equal(restRes.onlineRestore, true);
+    assert.equal(restRes.restoredBrainCount, 1);
+    assert.equal(restRes.brainCount, 2, 'rebuildFreshStorageHealth must clear _brainScanCache and reflect post-restore brainCount immediately');
+
+    // attachWatcherFastFailMonitor must abort immediately for pre-exited and signal-terminated children
+    const preExitedMon = attachWatcherFastFailMonitor({ exitCode: 2, signalCode: null, once() {}, removeListener() {} });
+    assert.equal(preExitedMon.shouldAbort(), true);
+    assert.equal(preExitedMon.getState().exitCode, 2);
+    preExitedMon.cleanup();
+
+    const sigChild = new EventEmitter();
+    const sigMon = attachWatcherFastFailMonitor(sigChild);
+    assert.equal(sigMon.shouldAbort(), false);
+    sigChild.emit('exit', null, 'SIGTERM');
+    assert.equal(sigMon.shouldAbort(), true);
+    sigMon.cleanup();
+
+    // checkStorageGuardAndNotify wires allowBusyOnlineFallback=true on Win32 sidecar without watcher and false otherwise
+    for (const [label, ov, expectedFlag] of [
+      ['win32-sidecar', { platform: 'win32', inHostJobObject: true, watcherAlive: false }, '"allowBusyOnlineFallback":true'],
+      ['win32-watcher-alive', { platform: 'win32', inHostJobObject: true, watcherAlive: true }, '"allowBusyOnlineFallback":false'],
+      ['darwin', { platform: 'darwin', inHostJobObject: false, watcherAlive: false }, '"allowBusyOnlineFallback":false'],
+    ]) {
+      let capturedExpr = '';
+      const notifyUpd = makeFakeUpd(tmp, { lang: 'zh-CN' });
+      notifyUpd.isRunning = () => true;
+      notifyUpd._storageGuardBannerShownAt = 0;
+      notifyUpd.getSessions().set('local-0', {
+        session: {
+          closed: false,
+          send: async (_m, params) => {
+            if (params?.expression?.includes('ag-prism-storage-guard')) capturedExpr = params.expression;
+            return { result: { value: { mounted: true } } };
+          },
+          evaluate: async () => '',
+        },
+      });
+      const shown = await checkStorageGuardAndNotify(notifyUpd, {
+        convDir,
+        archiveDir,
+        brainDir,
+        now,
+        lsMemoryMb: 5000,
+        checkIdle: async () => ({ idle: true, runningCount: 0 }),
+        ...ov,
+      });
+      assert.equal(shown.shown, true, `${label} banner should mount`);
+      assert.ok(capturedExpr.includes(expectedFlag), `${label} expected ${expectedFlag} in mounted banner expression`);
+    }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

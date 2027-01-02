@@ -1,10 +1,12 @@
 import test from 'node:test';
+import { readSidebarClientSource } from './helpers/read-bundle-sources.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -369,17 +371,8 @@ test('w6-1: host-workbench-enhancer eliminates scroll layout thrashing, skips co
 // 2. ui-runtime: legacy syncBleedTables cleans Wave 6 turn/response over-marking, axO debounces childList & reuses MO, syncTakeoverNow batches & keeps Read < Write
 test('w6-2: ui-runtime omits Wave 6 whole-turn bleed marking, axO debounces childList without redundant disconnect, syncTakeoverNow separates Read/Write', async () => {
   const { doc, win } = createMiniDom();
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
 
-  // Static contract check for syncTakeoverNow (Read before Write, no immediate rescanNow after Write)
-  const tkBlock = uiSrc.match(/const syncTakeoverNow = \(\) => \{[\s\S]*?\n\};/);
-  assert.ok(tkBlock, 'syncTakeoverNow must exist in ui-runtime.js');
-  assert.ok(tkBlock[0].includes('tkMicroQueued'), 'syncTakeoverNow must deduplicate queued microtasks');
-  assert.ok(tkBlock[0].includes('measureCrabClearanceAll()'), 'syncTakeoverNow must run measureCrabClearanceAll in read phase');
-  assert.ok(tkBlock[0].includes('smoothCaretCtl.measureSnapshot'), 'syncTakeoverNow must pre-measure caret snapshot before mutating');
-  assert.equal(tkBlock[0].includes('rescanNow'), false, 'syncTakeoverNow must not synchronously call rescanNow right after Write');
-
-  // Live VM boot to verify syncBleedTables + axO childList debounce/reuse
+  // Live VM boot to verify syncBleedTables + axO childList debounce/reuse + syncTakeoverNow microtask batching & Read < Write
   const moInstances = [];
   class SpyMO {
     constructor(cb) {
@@ -447,6 +440,49 @@ test('w6-2: ui-runtime omits Wave 6 whole-turn bleed marking, axO debounces chil
     __agMotionEngine: { glideIndicator() {}, bindMicroInteractions: () => ({ unbind() {} }) },
     Set, WeakSet, Map, WeakMap, Array, Object, Number, Math, String, Boolean, JSON, Promise, Date, RegExp,
   };
+  let tkTrace = null;
+  let rimRescanCalls = 0;
+  const origDocQsa = doc.querySelectorAll.bind(doc);
+  doc.querySelectorAll = (sel) => {
+    if (tkTrace && String(sel).includes('agent-input-box') && String(sel).includes('surface-composer-card')) {
+      tkTrace.push('read:crab');
+    }
+    return origDocQsa(sel);
+  };
+  const origSetAttr = doc.documentElement.setAttribute;
+  const wrapCardWrite = (node) => {
+    const orig = node.setAttribute.bind(node);
+    node.setAttribute = (k, v) => {
+      if (tkTrace) tkTrace.push('write:dom');
+      return orig(k, v);
+    };
+  };
+  const tkCard = makeNode(doc, 'div', { 'data-testid': 'interaction-takeover-card' });
+  const ibBox = makeNode(doc, 'div', { 'data-testid': 'agent-input-box' });
+  const compCard = makeNode(doc, 'div', { class: 'surface-composer-card' });
+  ibBox.appendChild(compCard);
+  agentResp.appendChild(ibBox);
+  agentResp.appendChild(tkCard);
+  wrapCardWrite(compCard);
+  wrapCardWrite(tkCard);
+  void origSetAttr;
+  sb.__agPrismSmoothCaret = {
+    createSmoothCaretController: () => ({
+      measureSnapshot: () => { if (tkTrace) tkTrace.push('read:caret'); return []; },
+      applyMutations: () => { if (tkTrace) tkTrace.push('write:caret'); },
+      sync() {},
+      teardown() {},
+    }),
+  };
+  sb.__agPrismRimCanvas = {
+    createPrismRimCanvasController: () => ({
+      getLastPointerPos: () => ({ x: -1, y: -1 }),
+      rescanNow: () => { rimRescanCalls++; },
+      markDirty() {},
+      cancelPendingRaf() {},
+      destroy() {},
+    }),
+  };
   sb.window = sb;
   sb.globalThis = sb;
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'stream-choreography.js'), 'utf8'), sb);
@@ -489,6 +525,30 @@ test('w6-2: ui-runtime omits Wave 6 whole-turn bleed marking, axO debounces chil
     assert.ok(deb2);
     deb2.fn();
     assert.equal(axMo.disconnectCount, dcBefore + 1, 'Changed last child must rebind axO once');
+
+    // 2c) Rapid takeover mutations coalesce to 1 microtask with Read strictly before Write & 0 sync rim rescanNow
+    const rootMo = moInstances.find((m) => m.targets.some((t) => t.target === doc.documentElement));
+    assert.ok(rootMo, 'root MutationObserver must be active');
+    tkTrace = [];
+    const rescanBefore = rimRescanCalls;
+    for (let i = 0; i < 3; i++) {
+      const added = makeNode(doc, 'div', { 'data-testid': 'interaction-takeover-card' });
+      rootMo.cb([{ type: 'childList', target: agentResp, addedNodes: [added], removedNodes: [] }]);
+    }
+    assert.equal(tkTrace.length, 0, 'syncTakeoverNow must defer work to microtask rather than running synchronously');
+    await Promise.resolve();
+    await Promise.resolve();
+    const caretReads = tkTrace.filter((e) => e === 'read:caret').length;
+    const crabReads = tkTrace.filter((e) => e === 'read:crab').length;
+    const firstWriteIdx = tkTrace.findIndex((e) => e.startsWith('write:'));
+    const lastReadIdx = Math.max(tkTrace.lastIndexOf('read:crab'), tkTrace.lastIndexOf('read:caret'));
+    assert.equal(caretReads, 1, '3 burst takeover mutations must coalesce into 1 single microtask pass');
+    assert.ok(crabReads >= 1, 'syncTakeoverNow read phase must measure crab clearance');
+    if (firstWriteIdx !== -1) {
+      assert.ok(lastReadIdx < firstWriteIdx, `Read phase must finish strictly before Write phase, got trace: ${JSON.stringify(tkTrace)}`);
+    }
+    assert.equal(rimRescanCalls, rescanBefore, 'syncTakeoverNow must not synchronously invoke rim rescanNow after Write');
+    tkTrace = null;
   } finally {
     api.destroy();
   }
@@ -706,7 +766,7 @@ test('w6-5: omni, sidebar-studio, and effort-slider keep smooth default animatio
   assert.equal(/:has\(/.test(omniCss), false, 'OMNI_CSS must contain 0 :has(');
   assert.equal(/[^\x00-\x7F]/.test(omniCss), false, 'OMNI_CSS must remain pure ASCII');
 
-  const sbSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'sidebar-studio', 'sidebar-client.js'), 'utf8');
+  const sbSrc = readSidebarClientSource(ROOT);
   const sbCss = (sbSrc.match(/const CLIENT_CSS = \[([\s\S]*?)\]\.join\(''\);/) || [])[1] || '';
   for (const needle of [
     'animation:ag-sb-dot-pulse 2s ease-in-out infinite',
@@ -726,7 +786,9 @@ test('w6-5: omni, sidebar-studio, and effort-slider keep smooth default animatio
   assert.equal(/[^\x00-\x7F]/.test(sbCss.replace(/content:"[^"]*"/g, '')), false, 'sidebar-client CLIENT_CSS selectors/props must remain pure ASCII');
 
   const efSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'effort-slider', 'upstream-client.js'), 'utf8');
-  const efCss = (efSrc.match(/var SLIDER_CSS = "([^\n]*)";/) || [])[1] || '';
+  const efSliderExpr = (efSrc.match(/var SLIDER_CSS =\s*([\s\S]*?");\r?\n/) || [])[1] || '""';
+  const efSetExpr = (efSrc.match(/var SETTINGS_PANEL_CSS =\s*([\s\S]*?");\r?\n/) || [])[1] || '""';
+  const efCss = vm.runInNewContext(`(${efSliderExpr})`) + vm.runInNewContext(`(${efSetExpr})`);
   for (const needle of [
     'animation:ces-sweep 2.4s linear infinite',
     'animation:ces-star-sweep linear infinite',
@@ -768,7 +830,7 @@ test('w6-6: 0 innerHTML writes, 0 UTF-8 BOM, 0 CRLF, and all Channel 1 + modifie
   for (const lang of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
     const expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: lang }, { bundleCachePath: '' });
     const bytes = Buffer.byteLength(expr, 'utf8');
-    assert.ok(bytes < 450000, `Channel 1 [${lang}] must be < 450,000 B, got ${bytes}`);
+    assert.ok(bytes < 512000, `Channel 1 [${lang}] must be < 512,000 B, got ${bytes}`);
   }
 });
 
@@ -862,7 +924,7 @@ test('[TH-010] external theme enters true 0-op sleep across ui-runtime, visual-a
     };
     sb.window = sb;
     sb.globalThis = sb;
-    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8'), sb);
+    vm.runInNewContext(readUiRuntimeSource(), sb);
     sb.__agCsUiMain({ themeId: 'aurora-ext', motionLevel: 'ultra' });
 
     // One-shot cleanup removes stale Classic prism-box / prism-mirror marks

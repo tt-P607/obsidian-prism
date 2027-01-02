@@ -26,6 +26,17 @@ const GLSL_INTERFACE_QUALS = new Set(['uniform', 'in', 'out', 'varying', 'attrib
 const GLSL_SHORT_CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
 const GLSL_SHORT_REST = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
+function needsGlslJoinSpace(prev, cur) {
+  if (!prev || !cur || prev.endsWith('\n')) return false;
+  const a = prev[prev.length - 1];
+  const b = cur[0];
+  if (/[A-Za-z0-9_]/.test(a) && /[A-Za-z0-9_]/.test(b)) return true;
+  if ((a === '.' && /[A-Za-z0-9_]/.test(b)) || (/[0-9]/.test(a) && b === '.')) return true;
+  if ((a === '+' && b === '+') || (a === '-' && b === '-')) return true;
+  if (a === '/' && (b === '/' || b === '*')) return true;
+  return false;
+}
+
 function minifyGlsl(glsl) {
   let noComments = '';
   for (let i = 0; i < glsl.length; ) {
@@ -36,34 +47,45 @@ function minifyGlsl(glsl) {
     }
     if (glsl[i] === '/' && glsl[i + 1] === '*') {
       i += 2;
-      while (i < glsl.length && !(glsl[i] === '*' && glsl[i + 1] === '/')) i++;
+      let hasNewline = false;
+      while (i < glsl.length && !(glsl[i] === '*' && glsl[i + 1] === '/')) {
+        if (glsl[i] === '\n') hasNewline = true;
+        i++;
+      }
       i += 2;
-      noComments += ' ';
+      noComments += hasNewline ? '\n' : ' ';
       continue;
     }
     noComments += glsl[i++];
   }
-  const lines = noComments
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
+  const rawLines = noComments.split(/\r?\n/);
   const res = [];
-  for (let idx = 0; idx < lines.length; idx++) {
-    const line = lines[idx];
+  for (let idx = 0; idx < rawLines.length; idx++) {
+    const line = rawLines[idx].trim();
+    if (!line) continue;
     if (line.startsWith('#')) {
       if (res.length > 0 && !res[res.length - 1].endsWith('\n')) res.push('\n');
-      res.push(line + '\n');
+      let preLine = line;
+      while (preLine.endsWith('\\') && idx + 1 < rawLines.length) {
+        idx += 1;
+        preLine += '\n' + rawLines[idx].trim();
+      }
+      res.push(preLine + '\n');
     } else {
-      res.push(
-        line
-          .replace(/\s+/g, ' ')
-          .replace(/\s*([{}();,=*/<>?:])\s*/g, '$1')
-          .replace(/\s*([+\-])\s*(?!\1)/g, '$1')
-          .replace(/([+\-])\s+(?![+\-])/g, '$1')
-          .replace(/(?<![\w.])(\d+\.\d*?[1-9])0+(?![\w.])/g, '$1')
-          .replace(/(?<![\w.])(\d+)\.0+(?![\w.])/g, '$1.')
-          .replace(/(?<![\w.])0(\.\d+)/g, '$1')
-      );
+      const compacted = line
+        .replace(/\s+/g, ' ')
+        .replace(/\s*([{}();,=*/<>?:])\s*/g, '$1')
+        .replace(/(?<!\+)\s+\+/g, '+')
+        .replace(/(?<!-)\s+-/g, '-')
+        .replace(/\+\s+(?!\+)/g, '+')
+        .replace(/-\s+(?!-)/g, '-')
+        .replace(/(?<![\w.])(\d+\.\d*?[1-9])0+(?![\w.])/g, '$1')
+        .replace(/(?<![\w.])(\d+)\.0+(?![\w.])/g, '$1.')
+        .replace(/(?<![\w.])0(\.\d+)/g, '$1');
+      if (res.length > 0 && needsGlslJoinSpace(res[res.length - 1], compacted)) {
+        res.push(' ');
+      }
+      res.push(compacted);
     }
   }
   const compact = res.join('').trim();
@@ -77,8 +99,17 @@ function minifyGlsl(glsl) {
     const ch = compact[i];
     if (ch === '#' && (i === 0 || compact[i - 1] === '\n')) {
       let j = i + 1;
-      while (j < len && compact[j] !== '\n') j++;
-      if (j < len && compact[j] === '\n') j++;
+      while (j < len) {
+        if (compact[j] === '\n') {
+          if (j > i && compact[j - 1] === '\\') {
+            j++;
+            continue;
+          }
+          j++;
+          break;
+        }
+        j++;
+      }
       const pre = compact.slice(i, j);
       tokens.push({ t: 'pre', v: pre });
       for (const m of pre.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) {

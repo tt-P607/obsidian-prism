@@ -398,9 +398,12 @@
     return;
    }
 
+   const shownItems = [];
    const syncEmpty = () => {
-    const left = items.filter((it) => !it.failed);
-    if (!left.length && items.every((it) => it.hydrated)) card.hidden = true;
+    if (!shownItems.length) return;
+    if (shownItems.every((it) => it.hydrated) && !shownItems.some((it) => !it.failed && (it.thumbUrl || it.fullUrl))) {
+     card.hidden = true;
+    }
    };
    const openItem = (targetItem) => {
     Promise.all(items.map((it) => gallery.hydrateItem(it, it.cascadeId || cid))).then(() => {
@@ -458,6 +461,7 @@
 
    if (alive.length === 1) {
     const it = alive[0];
+    shownItems.push(it);
     const btn = mk('button', 'ag-cf-inline-single');
     btn.type = 'button'; btn.title = it.displayName || 'image';
     btn.style.aspectRatio = '16 / 9';
@@ -472,6 +476,7 @@
    const grid = mk('div', `ag-cf-inline-grid ${gridCls}`);
    for (let i = 0; i < showN; i++) {
     const it = alive[i];
+    shownItems.push(it);
     const cell = mk('button', 'ag-cf-inline-cell' + (showN === 3 && i === 0 ? ' is-hero' : ''));
     cell.type = 'button'; cell.title = it.displayName || 'image';
     cell.addEventListener('click', (ev) => { stopEv(ev); openItem(it); });
@@ -482,6 +487,7 @@
     grid.appendChild(cell);
    }
    card.appendChild(grid);
+   syncEmpty();
   }
 
   function syncStepMiniThumbs(steps, turnEl, cid, wsRoot, eager = true, nodeItemsMap = null, candPush = null) {

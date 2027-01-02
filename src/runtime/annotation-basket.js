@@ -71,7 +71,7 @@
     '& .ag-ab-btn:hover{background:var(--ag-prism-bg-hover);}',
     '& .ag-ab-btn.is-send{background:#F4F4F6;color:#111216;}',
     '& .ag-ab-btn.is-send:hover{background:#F4F4F6;color:#111216;opacity:.9;}',
-    '&[data-ag-cs-theme="light"] .ag-ab-btn.is-send,&>body:is(.theme-light,.light-theme,.light) .ag-ab-btn.is-send{background:#14151A;color:#FFFFFF;}',
+    '&[data-ag-cs-theme="light"] .ag-ab-btn.is-send{background:#14151A;color:#FFFFFF;}',
     '&[data-ag-cs-motion="off"] :is(.ag-ab-dock,.ag-ab-toast){animation:none!important;}',
     '&:is([data-ag-cs-perf-mode="performance"],[data-ag-cs-perf-mode="eco"],[data-ag-cs-motion="off"]) .ag-ab-dock{backdrop-filter:none!important;}',
     '}',

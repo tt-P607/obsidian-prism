@@ -6,6 +6,7 @@ import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { assertCssHygiene, assertFileHygiene } from './helpers/mini-dom.mjs';
+import { readPeriodicSource } from './helpers/read-periodic-sources.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -408,7 +409,7 @@ function createInteractionSandbox({ borderRadius = '9999px', rect = { left: 100,
     },
     load(files) {
       for (const name of files) {
-        vm.runInNewContext(fs.readFileSync(path.join(PP_DIR, name), 'utf8'), win, { filename: name });
+        vm.runInNewContext(readPeriodicSource(name), win, { filename: name });
       }
     },
   };
@@ -708,7 +709,7 @@ test('2D Periodic Table frosted glass compositor ::before, zero-reflow transitio
   ];
   assertFileHygiene(ownedFiles);
   for (const fp of ownedFiles.slice(0, 6)) {
-    const src = fs.readFileSync(fp, 'utf8');
+    const src = fp.startsWith(PP_DIR) ? readPeriodicSource(fp) : fs.readFileSync(fp, 'utf8');
     assert.equal(/\.(?:innerHTML|outerHTML)\s*[+]?=|\.\s*insertAdjacentHTML\s*\(/.test(src), false, `${path.basename(fp)} must contain 0 HTML sinks`);
     assert.equal(/feGaussianBlur/i.test(src), false, `${path.basename(fp)} must contain 0 feGaussianBlur`);
   }

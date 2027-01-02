@@ -560,7 +560,8 @@ test('peaceful coexistence: skins #ag-prism-pulse-bar with all 8 render IDs whil
     for (const id of requiredIds) {
       const node = sr.getElementById(id);
       assert.ok(node, `Original #${id} must never be deleted from shadowRoot`);
-      node.textContent = node.textContent;
+      const prevText = node.textContent;
+      node.textContent = prevText;
       node.style.setProperty('--test-noop', '1');
     }
 
@@ -2006,14 +2007,9 @@ test('inline-fallback renders 5h and weekly quota chips in composer bar, hides u
 test('Turkish / Vietnamese / Portuguese-BR / Russian (9th-12th locales) in pulse-vial-bridge: full 19-row coverage, auto navigator fallback, 0 CJK & 0 forbidden terms', async () => {
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   const FORBIDDEN_RE = /八方旅人|octopath/i;
-  const src = fs.readFileSync(BRIDGE_PATH, 'utf8');
-  const mL0 = src.match(/,L0=Z\('([^']+)'\.replace/);
-  assert.ok(mL0, 'L0 dictionary must exist in pulse-vial-bridge.js');
-  const rows = mL0[1].replace(/~/g, '/compact').replace(/\^/g, 'Swarm/').split('|').map((r) => {
-    let p = '';
-    return r.split(',').map((c) => (p = c || p));
-  });
-  assert.equal(rows.length, 19, 'L0 must contain all 19 localization rows');
+  const rows = bridgeMod.LOCALE_ROWS;
+  assert.ok(Array.isArray(rows), 'LOCALE_ROWS dictionary must be exposed by pulse-vial-bridge.js');
+  assert.equal(rows.length, 19, 'LOCALE_ROWS must contain all 19 localization rows');
   for (let i = 0; i < rows.length; i++) {
     assert.equal(rows[i].length, 12, `L0 row ${i} must have exactly 12 locale columns`);
     for (const [colIdx, code] of [[2, 'en'], [4, 'ko'], [5, 'es'], [6, 'fr'], [7, 'de'], [8, 'tr'], [9, 'vi'], [10, 'pt-BR'], [11, 'ru']]) {
@@ -2985,4 +2981,281 @@ test('pulse-vial-bridge persists telemetryVialMode via __agPrismSetting and hydr
   await bridge.sync();
   assert.equal(bridge.getDebugState().mode, 'vial');
   assert.equal(env.storage.getItem('agCs.pulseVialMode.v1'), 'vial');
+});
+
+test('compiled Ch13 telemetry bundle preserves 23-arg renderQuotaSection contract and renders Gemini/Claude 5h+weekly quota rows on #context-card open', async () => {
+  const cdpMod = require('../cdp.js');
+  const ch13Expr = cdpMod.buildTelemetryChannelExpression(
+    { telemetryModule: 'on', telemetryQuotaMode: 'compact', telemetryVialMode: 'vial', language: 'zh-CN' },
+    { noWriteCache: true }
+  );
+  assert.equal(/\bmountStandaloneFallback\b/.test(ch13Expr), false, 'Ch13 bundle must strip unreachable mountStandaloneFallback');
+  assert.equal(/\brequire\(/.test(ch13Expr), false, 'Ch13 bundle must contain 0 CommonJS require()');
+
+  const mkEl = (tag) => {
+    const attrs = new Map();
+    const listeners = new Map();
+    const styleMap = new Map();
+    const el = {
+      tagName: String(tag || 'DIV').toUpperCase(),
+      nodeType: 1,
+      children: [],
+      childNodes: [],
+      parentElement: null,
+      parentNode: null,
+      isConnected: true,
+      hidden: false,
+      textContent: '',
+      style: {
+        setProperty(k, v) { styleMap.set(k, String(v)); },
+        getPropertyValue(k) { return styleMap.get(k) || ''; },
+        removeProperty(k) { styleMap.delete(k); },
+      },
+      get id() { return attrs.get('id') || ''; },
+      set id(v) { v ? attrs.set('id', String(v)) : attrs.delete('id'); },
+      get className() { return attrs.get('class') || ''; },
+      set className(v) { v ? attrs.set('class', String(v)) : attrs.delete('class'); },
+      get firstChild() { return this.children[0] || null; },
+      get nextSibling() {
+        if (!this.parentElement) return null;
+        const arr = this.parentElement.children;
+        return arr[arr.indexOf(this) + 1] || null;
+      },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      hasAttribute(k) { return attrs.has(k); },
+      removeAttribute(k) { attrs.delete(k); },
+      appendChild(c) {
+        c.parentElement = this;
+        c.parentNode = this;
+        this.children.push(c);
+        this.childNodes.push(c);
+        return c;
+      },
+      insertBefore(c, ref) {
+        c.parentElement = this;
+        c.parentNode = this;
+        const i = this.children.indexOf(ref);
+        if (i >= 0) {
+          this.children.splice(i, 0, c);
+          this.childNodes.splice(i, 0, c);
+        } else {
+          this.children.push(c);
+          this.childNodes.push(c);
+        }
+        return c;
+      },
+      remove() {
+        if (this.parentElement) {
+          this.parentElement.children = this.parentElement.children.filter((x) => x !== this);
+          this.parentElement.childNodes = this.parentElement.childNodes.filter((x) => x !== this);
+          this.parentElement = null;
+          this.parentNode = null;
+        }
+        this.isConnected = false;
+      },
+      addEventListener(t, f) {
+        if (!listeners.has(t)) listeners.set(t, []);
+        listeners.get(t).push(f);
+      },
+      removeEventListener(t, f) {
+        if (listeners.has(t)) listeners.set(t, listeners.get(t).filter((x) => x !== f));
+      },
+      dispatchEvent(ev) {
+        const evt = { preventDefault() {}, stopPropagation() {}, ...ev };
+        for (const fn of [...(listeners.get(evt.type) || [])]) fn(evt);
+      },
+      attachShadow() {
+        const sr = mkEl('shadow-root');
+        sr.host = this;
+        this.shadowRoot = sr;
+        return sr;
+      },
+      getBoundingClientRect() { return { left: 0, top: 0, right: 900, bottom: 32, width: 900, height: 32 }; },
+      matches(sel) {
+        return String(sel || '').split(',').some((raw) => {
+          const s = raw.trim();
+          if (!s) return false;
+          if (s.startsWith('#')) return this.id === s.slice(1);
+          if (s.startsWith('.')) return ` ${this.className} `.includes(` ${s.slice(1)} `);
+          const m = s.match(/^([a-z0-9_-]*)\[([^\]=^$*]+)(?:(\^|\$|\*)?="([^"]*)")?\]$/i);
+          if (m) {
+            if (m[1] && this.tagName !== m[1].toUpperCase()) return false;
+            const v = this.getAttribute(m[2]);
+            if (m[4] === undefined) return this.hasAttribute(m[2]);
+            if (v === null) return false;
+            if (m[3] === '^') return v.startsWith(m[4]);
+            if (m[3] === '$') return v.endsWith(m[4]);
+            if (m[3] === '*') return v.includes(m[4]);
+            return v === m[4];
+          }
+          return this.tagName === s.toUpperCase();
+        });
+      },
+      closest(sel) {
+        let cur = this;
+        while (cur && cur.nodeType === 1) {
+          if (cur.matches(sel)) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      getElementById(id) { return this.querySelectorAll('*').find((x) => x.id === id) || null; },
+      querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+      querySelectorAll(sel) {
+        const out = [];
+        const walk = (n) => {
+          for (const ch of n.children || []) {
+            if (sel === '*' || ch.matches?.(sel)) out.push(ch);
+            walk(ch);
+          }
+        };
+        walk(this);
+        return out;
+      },
+      contains(n) { return n === this || this.children.some((c) => c === n || c.contains?.(n)); },
+    };
+    return el;
+  };
+  const deepText = (el) => (!el ? '' : [el.textContent || '', ...(el.children || []).map(deepText)].filter(Boolean).join(' '));
+
+  const cid = '480b0d91-4f5a-4077-b07f-181e372921a4';
+  const html = mkEl('html');
+  const head = mkEl('head');
+  const body = mkEl('body');
+  html.appendChild(head);
+  html.appendChild(body);
+  html.setAttribute('data-ag-cs-lang', 'zh-CN');
+
+  const conv = mkEl('div');
+  conv.setAttribute('data-testid', 'conversation-view');
+  conv.setAttribute('data-cascade-id', cid);
+  const box = mkEl('div');
+  box.setAttribute('data-testid', 'agent-input-box');
+  const footer = mkEl('div');
+  footer.className = 'agy-composer-footer';
+  const sendBtn = mkEl('button');
+  sendBtn.setAttribute('data-testid', 'input-send-button');
+  footer.appendChild(sendBtn);
+  box.appendChild(footer);
+  conv.appendChild(box);
+  body.appendChild(conv);
+
+  const doc = {
+    readyState: 'complete',
+    hidden: false,
+    title: 'Antigravity',
+    documentElement: html,
+    head,
+    body,
+    createElement: mkEl,
+    createTextNode: (t) => ({ nodeType: 3, nodeValue: String(t || '') }),
+    querySelector: (s) => html.querySelector(s),
+    querySelectorAll: (s) => html.querySelectorAll(s),
+    getElementById: (id) => html.getElementById(id),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const win = {
+    document: doc,
+    location: { protocol: 'vscode-file:', href: `vscode-file://vscode-app/c/${cid}`, pathname: `/c/${cid}`, search: '', hash: '' },
+    history: { pushState() {}, replaceState() {} },
+    navigator: { language: 'zh-CN', languages: ['zh-CN'] },
+    electronNative: {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+    addEventListener() {},
+    removeEventListener() {},
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    queueMicrotask,
+    Promise,
+    Uint8Array,
+    Uint16Array,
+    Uint32Array,
+    Int32Array,
+    ArrayBuffer,
+    DataView,
+    TextDecoder,
+    TextEncoder,
+    URL,
+    DecompressionStream,
+    Blob,
+    Response,
+    atob,
+    btoa,
+  };
+  win.window = win.globalThis = win.self = win.top = doc.defaultView = win;
+
+  const qGroups = [
+    {
+      id: 'gemini',
+      name: 'Gemini',
+      windows: {
+        '5h': { available: true, remaining: 0.99, resetAt: new Date(Date.now() + 14400e3).toISOString() },
+        weekly: { available: true, remaining: 0.62, resetAt: new Date(Date.now() + 160000e3).toISOString() },
+      },
+    },
+    {
+      id: 'claude',
+      name: 'Claude / GPT',
+      windows: {
+        '5h': { available: true, remaining: 1, resetAt: new Date(Date.now() + 18000e3).toISOString() },
+        weekly: { available: true, remaining: 0.21, resetAt: new Date(Date.now() + 200000e3).toISOString() },
+      },
+    },
+  ];
+  win.__agPrismMetricsCall = (raw) => {
+    const reqObj = JSON.parse(raw);
+    queueMicrotask(() =>
+      win.__agPrismMetricsResolve?.(reqObj.id, {
+        connection: 'live',
+        quotaContext: 'acct:1',
+        groups: qGroups,
+        speed: {
+          conversationId: cid,
+          model: 'Gemini Neon (XHigh)',
+          tps: 201.7,
+          context: { model: 'gemini-4-neon', usedTokens: 421100, maxTokens: 512000, usedFraction: 0.82 },
+        },
+      })
+    );
+  };
+
+  let bridge = null;
+  try {
+    const bootRes = await Promise.resolve(vm.runInNewContext(ch13Expr, win, { timeout: 5000 }));
+    assert.equal(bootRes?.ok, true, 'Compiled Ch13 bundle must boot cleanly');
+    await new Promise((r) => setTimeout(r, 50));
+    bridge = win.__agCsPulseBridgeInst || win.__agCsPulseVialBridge?.mountPulseVialBridge?.({ win, doc });
+    assert.ok(bridge, 'Compiled Ch13 must mount PulseVialBridge');
+    await bridge.sync?.();
+    await new Promise((r) => setTimeout(r, 30));
+
+    const bar = doc.querySelector('#ag-prism-pulse-bar');
+    const card = bar?.shadowRoot?.getElementById('context-card');
+    assert.ok(card, 'Compiled Ch13 must mount #context-card');
+    card.hidden = false;
+    assert.doesNotThrow(() => card.dispatchEvent({ type: 'toggle' }), 'Opening #context-card must not throw domUtils TypeError');
+
+    const qt = bar.shadowRoot.querySelector('.pv-qt');
+    const qtabs = bar.shadowRoot.querySelector('.pv-qtabs');
+    const qrows = bar.shadowRoot.querySelector('.pv-qrows');
+    assert.ok(qt && qt.hidden === false, 'Compiled Ch13 .pv-qt quota section must be visible');
+    assert.equal(qtabs?.children?.length, 2, 'Compiled Ch13 .pv-qtabs must render both Gemini & Claude tabs');
+    assert.equal(qrows?.children?.length, 2, 'Compiled Ch13 .pv-qrows must render both 5h and weekly quota rows');
+    assert.match(deepText(qrows), /99%/, 'Compiled Ch13 Gemini 5h quota row must render 99%');
+    assert.match(deepText(qrows), /62%/, 'Compiled Ch13 Gemini weekly quota row must render 62%');
+
+    // Clicking Claude tab switches active quota group without throwing
+    assert.doesNotThrow(() => qtabs.children[1].dispatchEvent({ type: 'click' }));
+    assert.match(deepText(qrows), /100%/, 'Switching to Claude tab must render 100% 5h quota');
+    assert.match(deepText(qrows), /21%/, 'Switching to Claude tab must render 21% weekly quota');
+  } finally {
+    bridge?.destroy?.();
+    win.__agPrismTelemetry?.destroy?.();
+  }
 });

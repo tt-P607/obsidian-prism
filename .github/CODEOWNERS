@@ -1,0 +1,11 @@
+# Default repository ownership
+* @RMvdesi
+
+# Supply-chain, release automation, security & native installers
+/.github/workflows/ @RMvdesi
+/.github/dependabot.yml @RMvdesi
+/src/security/ @RMvdesi
+/src/dlc/ @RMvdesi
+/src/config/dlc-trust-roots.cjs @RMvdesi
+/installer/ @RMvdesi
+/scripts/build-*.mjs @RMvdesi

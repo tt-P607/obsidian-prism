@@ -38,6 +38,7 @@ import {
 import { executePrismDockAction } from '../src/daemon/prism-dock-rpc.mjs';
 import { collectNativePluginEntries, createInstallManifestPayload } from '../scripts/build-common.mjs';
 import { applyManifestAtomicUpgrade } from '../src/platform/install-manifest.cjs';
+import { readPeriodicSource } from './helpers/read-periodic-sources.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -528,7 +529,7 @@ test('official 3D archive installs via explicit ZIP, hosted catalog, local archi
     fs.mkdirSync(pickerDir, { recursive: true });
     fs.writeFileSync(path.join(sourceRoot, '.git'), 'worktree fixture');
     for (const name of built.files) {
-      fs.copyFileSync(path.join(ROOT_DIR, 'vendor', 'periodic-picker', name), path.join(pickerDir, name));
+      fs.writeFileSync(path.join(pickerDir, name), readPeriodicSource(name), 'utf8');
     }
     assert.equal((await installPack(id, { ...dlcOpts('built'), rootDir: sourceRoot, fetchFn: offline })).ok, true);
     assert.equal(fs.existsSync(path.join(sourceRoot, 'dist')), false);
@@ -617,7 +618,7 @@ test('officialTrustedReleases matches repo periodic-picker hashes & uninstall re
     const trustedFiles = DLC_PARADIGM_REGISTRY['ui-addon'].officialTrustedReleases[id]?.files;
     assert.ok(trustedFiles && Object.keys(trustedFiles).length === 6);
     for (const [name, hashes] of Object.entries(trustedFiles)) {
-      const actual = makeSha256(fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'periodic-picker', name)));
+      const actual = makeSha256(Buffer.from(readPeriodicSource(name), 'utf8'));
       assert.ok(Array.isArray(hashes) && hashes.includes(actual), `officialTrustedReleases mismatch for ${name}`);
     }
 
@@ -709,12 +710,12 @@ test('periodic-keyboard-3d trust root enforces 1.1.0, blocks remoteCatalogVerifi
     assert.equal(builtManifest.version, '1.1.0');
     assert.equal(builtManifest.compat.minPrismVersion, '1.0.9');
     for (const name of fileNames) {
-      assert.equal(builtManifest.integrity.files[name], makeSha256(fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'periodic-picker', name))));
+      assert.equal(builtManifest.integrity.files[name], makeSha256(Buffer.from(readPeriodicSource(name), 'utf8')));
     }
 
     // 2) installRemotePack still rejects tampered files and old 1.0.0 version (no remoteCatalogVerified bypass)
     const dnsLookup = async () => [{ address: '185.199.108.153', family: 4 }];
-    const officialPayload = Object.fromEntries(fileNames.map((name) => [name, fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'periodic-picker', name))]));
+    const officialPayload = Object.fromEntries(fileNames.map((name) => [name, Buffer.from(readPeriodicSource(name), 'utf8')]));
     const makeRemoteZip = (version, overrides = {}) => {
       const payload = { ...officialPayload, ...overrides };
       const manifest = {
@@ -843,7 +844,7 @@ test('resolveVerifiedPeriodic3dDir and dlc-state both accept valid manifest.json
     fs.mkdirSync(packDir, { recursive: true });
     const integrityFiles = {};
     for (const name of fileNames) {
-      const buf = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'periodic-picker', name));
+      const buf = Buffer.from(readPeriodicSource(name), 'utf8');
       fs.writeFileSync(path.join(packDir, name), buf);
       integrityFiles[name] = makeSha256(buf);
     }
@@ -871,7 +872,7 @@ test('resolveVerifiedPeriodic3dDir and dlc-state both accept valid manifest.json
     // Also verify offline ZIP using manifest.json installs and validates cleanly
     const zipBuf = buildTestZip([
       { name: 'manifest.json', data: JSON.stringify(manifest) },
-      ...fileNames.map((name) => ({ name, data: fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'periodic-picker', name)) })),
+      ...fileNames.map((name) => ({ name, data: Buffer.from(readPeriodicSource(name), 'utf8') })),
     ]);
     const zipPath = path.join(root, 'periodic-manifest-only.zip');
     fs.writeFileSync(zipPath, zipBuf);

@@ -5,6 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { readPeriodicSource } from './helpers/read-periodic-sources.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -461,7 +462,7 @@ function createDomSandbox({ pathname = '/conv-1' } = {}) {
     CSS: { supports: () => true },
     MutationObserver: MockMO,
     ResizeObserver: class { observe() {} disconnect() {} },
-    KeyboardEvent: class { constructor(type, init = {}) { return createEvent(type, init); } },
+    KeyboardEvent: class { constructor(type, init = {}) { Object.assign(this, createEvent(type, init)); } },
     setTimeout: fakeSetTimeout,
     clearTimeout: fakeClearTimeout,
     setInterval: fakeSetInterval,
@@ -655,7 +656,7 @@ test('model-glyph-crystal & ui-runtime: readButtonLabelWithoutGlyph skips mini-k
 test('periodic-picker: blocks open/hold/replay when running & auto-collapses on mid-session lock or switching to running same/different-model session', () => {
   const env = createDomSandbox({ pathname: '/conv-idle' });
   for (const mod of PERIODIC_MODULES) {
-    vm.runInContext(fs.readFileSync(path.join(PERIODIC_DIR, mod), 'utf8'), env.sandbox);
+    vm.runInContext(readPeriodicSource(mod), env.sandbox);
   }
   const factory = env.sandbox.__agPrismPeriodicPickerFactory;
 

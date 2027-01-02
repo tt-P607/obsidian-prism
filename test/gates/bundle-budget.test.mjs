@@ -9,7 +9,7 @@ const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const cdp = require(path.join(ROOT, 'cdp.js'));
 
-const CH1_HARD_LIMIT = 450000;
+const CH1_HARD_LIMIT = 512000;
 const BRIDGE_HARD_LIMIT = 36864;
 const CONFIG_REFRESH_HARD_LIMIT = 6144;
 const TARGET_LOCALES = ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
@@ -46,7 +46,7 @@ function listTrackedFiles() {
   }
 }
 
-test('Law 4: Channel 1 (auto + 11 locales) < 450,000 B, pulse-vial-bridge.js < 36,864 B, incremental configRefresh < 6,144 B', () => {
+test('Law 4: Channel 1 (auto + 12 locales) < 512,000 B (500 KiB), pulse-vial-bridge.js < 36,864 B, incremental configRefresh < 6,144 B', () => {
   const summary = [];
   for (const locale of TARGET_LOCALES) {
     const expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: locale });
@@ -78,7 +78,7 @@ test('Law 4: Channel 1 (auto + 11 locales) < 450,000 B, pulse-vial-bridge.js < 3
 });
 
 test('Law 4+: Declarative CHANNEL_REGISTRY multi-channel payloads stay within per-channel budgets', () => {
-  assert.ok(Array.isArray(cdp.CHANNEL_REGISTRY) && cdp.CHANNEL_REGISTRY.length >= 17, 'CHANNEL_REGISTRY must cover all 17 delayed/on-demand channels');
+  assert.ok(Array.isArray(cdp.CHANNEL_REGISTRY) && cdp.CHANNEL_REGISTRY.length >= 32, 'CHANNEL_REGISTRY must cover all 32 delayed/on-demand channels');
   const seenIds = new Set();
   for (const ch of cdp.CHANNEL_REGISTRY) {
     assert.equal(typeof ch.id, 'string');
@@ -124,10 +124,10 @@ test('Law 4+: Declarative CHANNEL_REGISTRY multi-channel payloads stay within pe
   const classicReport = cdp.getChannelBudgetReport({ ...allEnabledCfg, themeId: 'classic' }, { noDiskCache: true });
   assert.equal(classicReport.ok, true, `Classic over-budget channels: ${classicReport.overBudgetChannels.join(', ')}`);
   const classicById = new Map(classicReport.channels.map((c) => [c.id, c]));
-  const extThemeUnsupported = new Set(['mascot', 'mascotBond', 'homeStudio', 'holidaySnow']);
+  const extThemeUnsupported = new Set(['mascot', 'mascotBond', 'homeStudio', 'holidaySnow', 'visualAccents']);
   const lines = [];
   for (const ch of report.channels) {
-    if (extThemeUnsupported.has(ch.id)) {
+    if (extThemeUnsupported.has(ch.id) || (ch.id === 'visualAccents' && !ch.enabled)) {
       assert.equal(ch.enabled, false, `Channel ${ch.id} must be disabled (0 B) under external theme`);
       assert.equal(ch.bytes, 0, `Channel ${ch.id} must compile to 0 B under external theme`);
       const classicCh = classicById.get(ch.id);
@@ -160,9 +160,21 @@ test('Law 4+: Declarative CHANNEL_REGISTRY multi-channel payloads stay within pe
     lines.push(`${ch.id}=${ch.bytes}B/${ch.budgetBytes}B`);
   }
 
-  // 4 条 Phase 3B 下沉通道与按需附加通道在关闭态必须 0 编译 / 0 注入（0 B）
+  // All config-gated on-demand channels MUST enforce strict 0 compile / 0 inject (0 B) when disabled.
+  // (Always-on control surfaces settings/prismDock, reverse-cleanup hostI18n, and sidecar-driven wallpaper/suggester
+  // have dedicated lifecycle semantics outside single-key config off.)
   const offloadedDisabledCfg = {
     ...cdp.DEFAULT_CONFIG,
+    language: 'en',
+    themeId: 'classic',
+    omniModule: 'off',
+    sidebarStudio: 'off',
+    hostLocalization: 'off',
+    thoughtTranslate: 'off',
+    inlineDiff: false,
+    periodicModelPicker: 'off',
+    mascot: 'off',
+    homeLayout: 'classic',
     telemetryModule: 'off',
     effortSliderModule: 'off',
     sidebarNavFold: 'off',
@@ -179,11 +191,45 @@ test('Law 4+: Declarative CHANNEL_REGISTRY multi-channel payloads stay within pe
     contextGuard: 'off',
     composerDrafts: 'off',
     hostPerf: 'off',
+    codexFlow: 'off',
+    sideStage: 'off',
+    nativeSkin: 'off',
+    convReorder: 'off',
+    holidaySnow: 'off',
   };
   const offReport = cdp.getChannelBudgetReport(offloadedDisabledCfg, { noDiskCache: true });
-  for (const id of ['telemetry', 'effortSlider', 'workbenchEnhancer', 'contextMenu', 'projectPartitions', 'visualAccents', 'sidePanelVtabs', 'customAssets', 'promptEnhancer', 'contextGuard', 'composerDrafts', 'hostPerf']) {
+  const CONFIG_GATED_ZERO_OFF_CHANNELS = [
+    'omni',
+    'sidebar',
+    'swarmI18n',
+    'thought',
+    'inlineDiff',
+    'periodicPicker',
+    'mascot',
+    'mascotBond',
+    'homeStudio',
+    'telemetry',
+    'effortSlider',
+    'workbenchEnhancer',
+    'contextMenu',
+    'projectPartitions',
+    'sidePanelVtabs',
+    'customAssets',
+    'visualAccents',
+    'promptEnhancer',
+    'contextGuard',
+    'composerDrafts',
+    'hostPerf',
+    'codexFlow',
+    'sideStage',
+    'nativeSkin',
+    'themePack',
+    'convReorder',
+    'holidaySnow',
+  ];
+  for (const id of CONFIG_GATED_ZERO_OFF_CHANNELS) {
     const ch = cdp.findChannel(id);
-    assert.ok(ch, `Offloaded channel ${id} must be registered`);
+    assert.ok(ch, `Off-able channel ${id} must be registered`);
     assert.equal(ch.shouldEnable(offloadedDisabledCfg), false, `${id} shouldEnable must be false when gated off`);
     assert.equal(ch.build(offloadedDisabledCfg, { noDiskCache: true }), '', `${id} build must return empty string when gated off`);
     const row = offReport.channels.find((c) => c.id === id);

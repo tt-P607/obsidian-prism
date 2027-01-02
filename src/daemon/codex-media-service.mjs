@@ -5,25 +5,28 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { sanitizeSecretText } from '../../sidecars/daemon/redact.mjs';
+import { isSensitiveInlineDiffPath } from './inline-diff-filter.mjs';
 import {
-  isSensitiveInlineDiffPath,
-  hasBlockedInlineDiffUnc,
-  hasDotDotPathSegment,
-} from './inline-diff-filter.mjs';
+  isBlockedUncOrDevicePath,
+  hasWindowsShortNameSegment,
+  hasDotDotSegment,
+  realpathNativeCleanSync,
+  splitCleanPathSegments,
+  isAllowedGeminiWorkspaceSubdir,
+} from '../security/path-guard.mjs';
 import {
   validateWallpaperMediaPath,
   ALLOWED_IMAGE_EXTENSIONS,
   ALLOWED_MEDIA_EXTENSIONS,
+  BLOCKED_DIR_SEGMENTS,
   MAX_IMAGE_FILE_BYTES,
   CONTROL_CHAR_RE,
   URL_SCHEME_RE,
-  isUncOrDevicePath,
-  hasWindowsShortNameSegment,
+  OPEN_NOFOLLOW_RDONLY,
   hasSymlinkInChain,
   isStrictlyWithinDir,
   isSystemOrBlockedSubpath,
   hasRedlineSegment,
-  realpathNativeCleanSync,
   verifyMediaMagicBytes,
 } from '../../vendor/wallpaper/media-security.mjs';
 
@@ -62,31 +65,80 @@ function redactUserHome(text, homeDir) {
   return sanitizeSecretText(out);
 }
 
-function isHardBlockedRawPath(rawPath) {
+function hasAuthorizedGeminiAntigravityRoot(realPath, matchedRoot) {
+  if (!matchedRoot || typeof matchedRoot !== 'object') return false;
+  const { hasEmptyCleanSeg, hasNonDriveColon, segPairs, segs } = splitCleanPathSegments(realPath);
+  if (hasEmptyCleanSeg || hasNonDriveColon) return false;
+  let foundGemini = false;
+  for (let i = 0; i < segs.length; i += 1) {
+    if (segs[i] !== '.gemini') continue;
+    foundGemini = true;
+    if (segPairs[i].raw !== '.gemini' || i + 3 >= segs.length) return false;
+    for (let k = i + 1; k < segs.length; k += 1) {
+      if (!segPairs[k].clean || segPairs[k].raw !== segPairs[k].clean) return false;
+    }
+    const s1 = segs[i + 1];
+    const s2 = segs[i + 2];
+    const okBrain = matchedRoot.kind === 'brain' && s1 === 'antigravity' && s2 === 'brain';
+    const okWorkspace = matchedRoot.kind === 'workspace' && isAllowedGeminiWorkspaceSubdir(segs, segPairs, i);
+    if (!okBrain && !okWorkspace) return false;
+  }
+  return foundGemini;
+}
+
+export function isHardBlockedRawPath(rawPath) {
   if (typeof rawPath !== 'string') return true;
   const trimmed = rawPath.trim();
   if (!trimmed || trimmed.length > 4096) return true;
   if (CONTROL_CHAR_RE.test(trimmed) || URL_SCHEME_RE.test(trimmed)) return true;
-  if (hasBlockedInlineDiffUnc(trimmed) || isUncOrDevicePath(trimmed) || hasDotDotPathSegment(trimmed)) return true;
-  const lower = trimmed.replace(/\\/g, '/').toLowerCase();
-  if (/(?:^|\/)\.system_generated\/logs(?:\/|$)/.test(lower)) return true;
-  if (/(?:^|\/)conversations\/[^/]+$/i.test(lower) || DB_EXT_RE.test(path.posix.basename(lower))) return true;
+  if (isBlockedUncOrDevicePath(trimmed) || hasDotDotSegment(trimmed)) return true;
+  const { norm, cleanNorm, rawBase, cleanBase, hasEmptyCleanSeg, hasNonDriveColon, segPairs, segs } = splitCleanPathSegments(trimmed);
+  if (hasEmptyCleanSeg || hasNonDriveColon || !rawBase || rawBase !== cleanBase || segPairs.some((pair) => pair.raw !== pair.clean)) return true;
+  if (/(?:^|\/)\.system_generated\/logs(?:\/|$)/.test(norm) || /(?:^|\/)\.system_generated\/logs(?:\/|$)/.test(cleanNorm)) return true;
+  if (
+    /(?:^|\/)conversations\/[^/]+$/i.test(norm) ||
+    /(?:^|\/)conversations\/[^/]+$/i.test(cleanNorm) ||
+    DB_EXT_RE.test(rawBase) ||
+    DB_EXT_RE.test(cleanBase)
+  ) {
+    return true;
+  }
+  for (let i = 0; i < segs.length; i += 1) {
+    const seg = segs[i];
+    if (seg !== '.gemini' && (BLOCKED_DIR_SEGMENTS.has(seg) || seg === '.git')) return true;
+  }
   return isSensitiveInlineDiffPath(trimmed);
 }
 
-function isAuthorizedGeminiPathAllowed(realPath, matchedRoot) {
-  const norm = realPath.replace(/\\/g, '/').toLowerCase();
-  if (/(?:^|\/)\.system_generated\/logs(?:\/|$)/.test(norm)) return false;
-  if (/(?:^|\/)conversations\/[^/]+$/i.test(norm) || DB_EXT_RE.test(path.posix.basename(norm))) return false;
+export function isAuthorizedGeminiPathAllowed(realPath, matchedRoot) {
+  if (!matchedRoot || typeof matchedRoot !== 'object') return false;
+  const { norm, cleanNorm, rawBase, cleanBase, hasEmptyCleanSeg, hasNonDriveColon, segPairs, segs } = splitCleanPathSegments(realPath);
+  if (hasEmptyCleanSeg || hasNonDriveColon || !rawBase || rawBase !== cleanBase || segPairs.some((pair) => pair.raw !== pair.clean)) return false;
+  if (/(?:^|\/)\.system_generated\/logs(?:\/|$)/.test(norm) || /(?:^|\/)\.system_generated\/logs(?:\/|$)/.test(cleanNorm)) return false;
+  if (
+    /(?:^|\/)conversations\/[^/]+$/i.test(norm) ||
+    /(?:^|\/)conversations\/[^/]+$/i.test(cleanNorm) ||
+    DB_EXT_RE.test(rawBase) ||
+    DB_EXT_RE.test(cleanBase)
+  ) {
+    return false;
+  }
   if (isSensitiveInlineDiffPath(realPath) || isSystemOrBlockedSubpath(realPath) || hasRedlineSegment(realPath)) return false;
-  const segs = norm.split('/').filter(Boolean);
   for (let i = 0; i < segs.length; i += 1) {
-    if (segs[i] === '.gemini') {
-      const s1 = segs[i + 1], s2 = segs[i + 2];
+    const seg = segs[i];
+    if (seg === '.gemini') {
+      if (segPairs[i].raw !== '.gemini' || i + 3 >= segs.length) return false;
+      for (let k = i + 1; k < segs.length; k += 1) {
+        if (!segPairs[k].clean || segPairs[k].raw !== segPairs[k].clean) return false;
+      }
+      const s1 = segs[i + 1];
+      const s2 = segs[i + 2];
       const okBrain = matchedRoot.kind === 'brain' && s1 === 'antigravity' && s2 === 'brain';
-      const okWorktree = matchedRoot.kind === 'workspace' && s1 === 'antigravity' && s2 === 'worktrees';
-      if (!okBrain && !okWorktree) return false;
+      const okWorkspace = matchedRoot.kind === 'workspace' && isAllowedGeminiWorkspaceSubdir(segs, segPairs, i);
+      if (!okBrain && !okWorkspace) return false;
+      continue;
     }
+    if (BLOCKED_DIR_SEGMENTS.has(seg) || seg === '.git') return false;
   }
   return true;
 }
@@ -111,7 +163,7 @@ function readSingleFdWithInodeCheck(realPath, maxBytes, onBytes) {
   }
   let fd = null;
   try {
-    fd = fs.openSync(realPath, 'r');
+    fd = fs.openSync(realPath, OPEN_NOFOLLOW_RDONLY);
     const stat = fs.fstatSync(fd);
     if (!stat.isFile()) return { ok: false, code: 'not-a-regular-file' };
     if (lstat.ino && stat.ino && (lstat.ino !== stat.ino || lstat.dev !== stat.dev)) return { ok: false, code: 'file-unreadable' };
@@ -196,8 +248,8 @@ export class CodexMediaService {
           if (!hasCleanChain(cand, realRoot)) return;
           if (seen.has(realRoot)) return;
           const candidateMeta = { kind: 'workspace', realRoot, rawRoot: cand };
-          if (!isUncOrDevicePath(realRoot) && !hasWindowsShortNameSegment(realRoot) &&
-            isAuthorizedGeminiPathAllowed(path.join(realRoot, 'probe.png'), candidateMeta)) {
+          if (!isBlockedUncOrDevicePath(realRoot) && !hasWindowsShortNameSegment(realRoot) &&
+            isAuthorizedGeminiPathAllowed(realRoot, candidateMeta)) {
             seen.add(realRoot);
             roots.push(candidateMeta);
           }
@@ -217,7 +269,7 @@ export class CodexMediaService {
         if (!lst.isSymbolicLink() && lst.isDirectory()) {
           const realBase = realpathNativeCleanSync(brainBase);
           const realBrain = realpathNativeCleanSync(brainDir);
-          if (!isUncOrDevicePath(realBrain) && !hasWindowsShortNameSegment(realBrain) && isStrictlyWithinDir(realBrain, realBase)) {
+          if (!isBlockedUncOrDevicePath(realBrain) && !hasWindowsShortNameSegment(realBrain) && isStrictlyWithinDir(realBrain, realBase)) {
             roots.push({ kind: 'brain', realRoot: realBrain, rawRoot: path.resolve(brainDir) });
           }
         }
@@ -239,7 +291,7 @@ export class CodexMediaService {
     let realPath;
     try { realPath = realpathNativeCleanSync(resolved); }
     catch { return { ok: false, code: 'file-unreadable' }; }
-    if (isUncOrDevicePath(realPath) || hasWindowsShortNameSegment(realPath)) return { ok: false, code: 'blocked-path' };
+    if (isBlockedUncOrDevicePath(realPath) || hasWindowsShortNameSegment(realPath)) return { ok: false, code: 'blocked-path' };
 
     const matchedRoot = authorizedRoots.find((r) => isStrictlyWithinDir(realPath, r.realRoot));
     if (!matchedRoot) return { ok: false, code: 'path-outside-root' };
@@ -262,7 +314,11 @@ export class CodexMediaService {
 
     const wpRes = validateWallpaperMediaPath(resolved, { expectedRootDir: matchedRoot.realRoot, maxImageBytes: MAX_IMAGE_FILE_BYTES });
     if (wpRes.ok) return validateRasterSingleFd(wpRes.realPath, wpRes.ext, { mimeType: wpRes.mimeType });
-    if (wpRes.code === 'blocked-sensitive-path' && (matchedRoot.kind === 'brain' || matchedRoot.kind === 'workspace')) {
+    if (
+      wpRes.code === 'blocked-sensitive-path' &&
+      hasAuthorizedGeminiAntigravityRoot(realPath, matchedRoot) &&
+      isAuthorizedGeminiPathAllowed(realPath, matchedRoot)
+    ) {
       return validateRasterSingleFd(realPath, ext, rasterSpec);
     }
     return { ok: false, code: wpRes.code || 'invalid-media' };
@@ -379,7 +435,7 @@ export class CodexMediaService {
     try {
       const lstat = fs.lstatSync(entry.realPath);
       if (lstat.isSymbolicLink() || !lstat.isFile()) { this._entries.delete(mediaId); return this._sendJson(res, 403, { ok: false, error: 'symlink_not_allowed' }, echoOrigin, headOnly); }
-      fd = fs.openSync(entry.realPath, 'r');
+      fd = fs.openSync(entry.realPath, OPEN_NOFOLLOW_RDONLY);
       const stat = fs.fstatSync(fd);
       if (!stat.isFile() || (entry.ino && stat.ino && (entry.ino !== stat.ino || entry.dev !== stat.dev))) {
         this._entries.delete(mediaId); try { fs.closeSync(fd); } catch {}

@@ -10,7 +10,7 @@ const THEME_PACK_SPECS = Object.freeze([
     tier: 'addon',
     topLevelPack: false,
     label: 'Theme Pack Engine (Borealis & Declarative Themes)',
-    configKeys: ['themeId', 'borealisHomePreset', 'themeOverride', 'themePrefs', 'language', 'motionLevel', 'performanceMode', 'targetFps', 'batterySaver'],
+    configKeys: ['themeId', 'borealisHomePreset', 'themeOverride', 'themePrefs', 'language', 'motionLevel', 'ignoreReducedMotion', 'performanceMode', 'targetFps', 'batterySaver'],
     files: [
       'src/runtime/theme-asset-bridge.js',
     ],
@@ -39,7 +39,7 @@ const THEME_PACK_SPECS = Object.freeze([
         const tp = cfg?.themePrefs && typeof cfg.themePrefs === 'object' && !Array.isArray(cfg.themePrefs) ? cfg.themePrefs[id] : null;
         if (tp && typeof tp === 'object' && !Array.isArray(tp)) tpSig = JSON.stringify(tp);
       } catch {}
-      return `${id}:${String(cfg?.borealisHomePreset || '')}:${String(cfg?.themeOverride || '')}:${resolveChannelLocaleSig(cfg)}:${String(cfg?.motionLevel || '')}:${String(cfg?.performanceMode || '')}:${String(cfg?.targetFps || '')}:${String(cfg?.batterySaver || '')}:${tpSig}`;
+      return `${id}:${String(cfg?.borealisHomePreset || '')}:${String(cfg?.themeOverride || '')}:${resolveChannelLocaleSig(cfg)}:${String(cfg?.motionLevel || '')}:${cfg?.ignoreReducedMotion === true ? '1' : '0'}:${String(cfg?.performanceMode || '')}:${String(cfg?.targetFps || '')}:${String(cfg?.batterySaver || '')}:${tpSig}`;
     },
   }),
 ]);

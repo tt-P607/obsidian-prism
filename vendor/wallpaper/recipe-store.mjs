@@ -79,6 +79,10 @@ export function normalizePreWallpaperTheme(raw) {
   const v = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
   return ALLOWED_PRE_WALLPAPER_THEMES.has(v) ? v : '';
 }
+export function normalizePreWallpaperHostMode(raw) {
+  const n = typeof raw === 'number' ? raw : (typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN);
+  return n === 1 || n === 2 || n === 3 ? n : 0;
+}
 
 function buildFrozenSlot(builtinId, exposure, zonalReadingMask, zonalSidebarTrans, oklchTintStrength) {
   return Object.freeze({
@@ -116,7 +120,7 @@ export const DEFAULT_WALLPAPER_CONFIG = Object.freeze({
 });
 
 export const DEFAULT_WALLPAPER_CONFIG_V2 = Object.freeze({
-  version: 1, schemaVersion: WALLPAPER_SCHEMA_VERSION, enabled: false, preWallpaperTheme: '', syncLightDarkSlot: false, adaptiveTint: true,
+  version: 1, schemaVersion: WALLPAPER_SCHEMA_VERSION, enabled: false, preWallpaperTheme: '', preWallpaperHostMode: 0, syncLightDarkSlot: false, adaptiveTint: true,
   mediaPath: '', path: '', mediaType: '', opacity: 0.36, blurPx: 0, dimOverlay: 0.45, convOverlay: null, fit: 'cover',
   pauseOnBlur: true, peekHotkey: 'Alt+Shift+P',
   steam: Object.freeze({ authorizedRoot: '', filter: 'all' }),
@@ -348,6 +352,7 @@ export function sanitizeStoredConfig(raw) {
     singleSlotMigrated,
     enabled: Boolean(src.enabled),
     preWallpaperTheme: normalizePreWallpaperTheme(src.preWallpaperTheme),
+    preWallpaperHostMode: normalizePreWallpaperHostMode(src.preWallpaperHostMode),
     syncLightDarkSlot: Boolean(src.syncLightDarkSlot),
     adaptiveTint: src.adaptiveTint === undefined ? true : Boolean(src.adaptiveTint),
     pauseOnBlur: src.pauseOnBlur === undefined ? true : Boolean(src.pauseOnBlur),
@@ -518,6 +523,7 @@ export function applySlotPatchObject(baseSlot, patchObj, slotKey) {
 export function applyTopAndSlotPatches(nextCfg, src, targetSlot) {
   if (hasOwn(src, 'enabled')) nextCfg.enabled = Boolean(src.enabled);
   if (hasOwn(src, 'preWallpaperTheme')) nextCfg.preWallpaperTheme = normalizePreWallpaperTheme(src.preWallpaperTheme);
+  if (hasOwn(src, 'preWallpaperHostMode')) nextCfg.preWallpaperHostMode = normalizePreWallpaperHostMode(src.preWallpaperHostMode);
   if (hasOwn(src, 'enabled') && src.enabled === false && !nextCfg.preWallpaperTheme) nextCfg.preWallpaperTheme = 'auto';
   if (hasOwn(src, 'syncLightDarkSlot')) nextCfg.syncLightDarkSlot = Boolean(src.syncLightDarkSlot);
   if (hasOwn(src, 'adaptiveTint')) nextCfg.adaptiveTint = Boolean(src.adaptiveTint);

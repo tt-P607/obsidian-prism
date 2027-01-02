@@ -8,7 +8,15 @@ const { isValidSourceStatsArray } = require('./cache-validate.cjs');
 function listSelfFingerprintFiles(rootDir) {
   const files = [{ rel: 'cdp.js', fullPath: path.join(rootDir, 'cdp.js'), optional: false }];
   const fixedSrc = [
-    'src/utils/fs-safe.cjs', 'src/config/schema.cjs', 'src/compat/third-party-compat.cjs',
+    'src/utils/fs-safe.cjs',
+    'src/utils/ui-runtime-assembler.cjs',
+    'src/utils/ripple-core-assembler.cjs',
+    'src/utils/custom-css-io.cjs',
+    'src/utils/sync-manifest.cjs',
+    'src/config/schema.cjs',
+    'src/config/dlc-trust-roots.cjs',
+    'src/compat/third-party-compat.cjs',
+    'src/compat/host-selectors.cjs',
   ];
   for (const rel of fixedSrc) {
     files.push({ rel, fullPath: path.join(rootDir, ...rel.split('/')), optional: true });
@@ -52,7 +60,7 @@ function matchesCachedStatTuples(cachedStats, fileSpecs, statFn = fs.statSync) {
     try {
       const st = statFn(item.fullPath);
       if (st.mtimeMs !== exp[1] || st.size !== exp[2] || st.ctimeMs !== exp[3]) return { ok: false, statSig: '' };
-      sigParts.push(`${item.rel}:${st.mtimeMs}:${st.size}`);
+      sigParts.push(`${item.rel}:${st.mtimeMs}:${st.size}:${st.ctimeMs ?? 0}:${st.ino ?? 0}`);
     } catch {
       if (!item.optional || exp[1] !== -1 || exp[2] !== -1 || exp[3] !== -1) return { ok: false, statSig: '' };
       sigParts.push(`${item.rel}:MISSING`);

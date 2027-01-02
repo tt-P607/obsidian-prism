@@ -2,6 +2,7 @@
 'use strict';
 
 const { defineSpec, resolveChannelLocaleSig, resolvePeriodicPickerMode } = require('./channel-spec.cjs');
+const { isCapabilitySupported } = require('../config/theme-capabilities.cjs');
 const {
   WALLPAPER_L0_CANDIDATE_FILES,
   WALLPAPER_CHANNEL_FILES,
@@ -40,8 +41,22 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
   defineSpec({
     id: 'sidebar', cacheFormat: 'minCode', channelNumber: 3, order: 30, tier: 'addon', topLevelPack: true,
     label: 'Sidebar Studio', configKeys: ['sidebarStudio', 'language'],
-    files: ['vendor/sidebar-studio/sidebar-client.js', 'vendor/sidebar-studio/sidebar-i18n.json'], mountGlobal: '__agPrismSidebar', bindingConst: 'SIDEBAR_BINDING',
-    probeHashKey: '', probeExtraKeys: ['hasSidebarBridge'], hashMode: 'none', budgetBytes: 144 * 1024,
+    files: [
+      'vendor/sidebar-studio/modules/01-assets-and-css.js',
+      'vendor/sidebar-studio/modules/02-helpers.js',
+      'vendor/sidebar-studio/modules/03-ui-i18n-and-models.js',
+      'vendor/sidebar-studio/modules/04-chat-isolation.js',
+      'vendor/sidebar-studio/modules/05-host-rpc-ops.js',
+      'vendor/sidebar-studio/modules/06-slots-and-chat-chrome.js',
+      'vendor/sidebar-studio/modules/07-policy-and-attachments.js',
+      'vendor/sidebar-studio/modules/08-pane-dock.js',
+      'vendor/sidebar-studio/modules/09-modals-and-menus.js',
+      'vendor/sidebar-studio/modules/10-list-renderer.js',
+      'vendor/sidebar-studio/modules/11-home-renderer.js',
+      'vendor/sidebar-studio/sidebar-client.js',
+      'vendor/sidebar-studio/sidebar-i18n.json',
+    ], mountGlobal: '__agPrismSidebar', bindingConst: 'SIDEBAR_BINDING',
+    probeHashKey: '', probeExtraKeys: ['hasSidebarBridge'], hashMode: 'none', budgetBytes: 176 * 1024,
     probeLines: [
       "hasSidebarBridge: Boolean(window.__agPrismSidebarBridge && typeof window.__agPrismSidebarBridge.call === 'function')",
       'hasSidebar: Boolean(window.__agPrismSidebar)',
@@ -214,25 +229,38 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
   }),
   defineSpec({
     id: 'mascot', channelNumber: 10, order: 100, tier: 'addon',
-    label: 'Dual Mascot Rig', configKeys: ['mascot', 'themeId'], files: ['src/runtime/mascot-hop-transition.js', 'src/runtime/mascot-winter-decor.js', 'dual-mascot-rig.js'],
-    mountGlobal: '__agDualMascotRig', budgetBytes: 144 * 1024,
+    label: 'Dual Mascot Rig', configKeys: ['mascot', 'themeId'], files: [
+      'src/runtime/mascot-hop-transition.js',
+      'src/runtime/mascot-winter-decor.js',
+      'vendor/clawd-mascot/rig/01-palettes-and-habitat.js',
+      'vendor/clawd-mascot/rig/02-sprite-atlas.js',
+      'vendor/clawd-mascot/rig/03-pixel-renderer.js',
+      'vendor/clawd-mascot/rig/04-pose-and-physics.js',
+      'vendor/clawd-mascot/rig/05-stage-dom-and-habitat.js',
+      'vendor/clawd-mascot/rig/06-stage-layout-and-stack.js',
+      'vendor/clawd-mascot/rig/07-stage-crabs-and-render.js',
+      'vendor/clawd-mascot/rig/08-stage-theater-and-physics.js',
+      'vendor/clawd-mascot/rig/09-stage-interaction-and-api.js',
+      'dual-mascot-rig.js',
+    ],
+    mountGlobal: '__agDualMascotRig', budgetBytes: 176 * 1024,
     probeLines: stdProbe('hasMascot', 'mascotCodeHash', '__agDualMascotRig'),
     fieldOverrides: {
       cdpShouldFn: 'shouldEnableMascot', cdpBuildFn: 'buildMascotChannelExpression',
       cdpRemoveConst: 'MASCOT_REMOVE_EXPRESSION',
     },
-    defaultShouldEnable: (cfg) => cfg?.themeId !== 'borealis' && cfg?.features?.mascot !== false && cfg?.mascot !== 'off' && cfg?.mascot !== false,
-    cfgSig: (cfg) => (cfg?.themeId === 'borealis' || cfg?.features?.mascot === false || cfg?.mascot === 'off' || cfg?.mascot === false ? 'off' : String(cfg?.mascot || 'crab')),
+    defaultShouldEnable: (cfg) => isCapabilitySupported(cfg?.themeId, 'supportsMascot', cfg?.themeManifest || null) && cfg?.features?.mascot !== false && cfg?.mascot !== 'off' && cfg?.mascot !== false,
+    cfgSig: (cfg) => (!isCapabilitySupported(cfg?.themeId, 'supportsMascot', cfg?.themeManifest || null) || cfg?.features?.mascot === false || cfg?.mascot === 'off' || cfg?.mascot === false ? 'off' : String(cfg?.mascot || 'crab')),
   }),
   defineSpec({
     id: 'mascotBond', channelNumber: 10.5, order: 105, tier: 'addon', topLevelPack: true,
     label: 'Mascot Bond & Codex UI', configKeys: ['mascot', 'themeId'],
     files: ['src/runtime/mascot-bond-core.js', 'src/runtime/mascot-bond-i18n.js', 'src/runtime/mascot-codex-theme.js', 'src/runtime/mascot-codex-ui.js'],
-    mountGlobal: '__agPrismMascotBond', budgetBytes: 64 * 1024,
+    mountGlobal: '__agPrismMascotBond', budgetBytes: 76 * 1024,
     probeLines: stdProbe('hasMascotBond', 'mascotBondCodeHash', '__agPrismMascotBond'),
     fieldOverrides: { cdpShouldFn: 'shouldEnableMascotBond', cdpBuildFn: 'buildMascotBondChannelExpression', cdpRemoveConst: 'MASCOT_BOND_REMOVE_EXPRESSION' },
-    defaultShouldEnable: (cfg) => cfg?.themeId !== 'borealis' && cfg?.features?.mascot !== false && cfg?.mascot !== 'off' && cfg?.mascot !== false,
-    cfgSig: (cfg) => (cfg?.themeId === 'borealis' || cfg?.features?.mascot === false || cfg?.mascot === 'off' || cfg?.mascot === false ? 'off' : String(cfg?.mascot || 'crab')),
+    defaultShouldEnable: (cfg) => isCapabilitySupported(cfg?.themeId, 'supportsMascot', cfg?.themeManifest || null) && cfg?.features?.mascot !== false && cfg?.mascot !== 'off' && cfg?.mascot !== false,
+    cfgSig: (cfg) => (!isCapabilitySupported(cfg?.themeId, 'supportsMascot', cfg?.themeManifest || null) || cfg?.features?.mascot === false || cfg?.mascot === 'off' || cfg?.mascot === false ? 'off' : String(cfg?.mascot || 'crab')),
   }),
   defineSpec({
     id: 'suggester', channelNumber: 11, order: 110, tier: 'addon', topLevelPack: true,
@@ -253,7 +281,7 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
   }),
   defineSpec({
     id: 'homeStudio', channelNumber: 12, order: 120, tier: 'studio',
-    label: 'Home Studio Dashboard', configKeys: ['homeLayout', 'language'], files: ['usage-core.js', 'src/runtime/home-studio-storage.js', 'src/runtime/home-studio-expand.js', 'src/runtime/home-studio-models-chart.js', 'src/runtime/home-studio-views.js', 'home-studio-panel.js'],
+    label: 'Home Studio Dashboard', configKeys: ['homeLayout', 'themeId', 'language'], files: ['usage-core.js', 'src/runtime/home-studio-storage.js', 'src/runtime/home-studio-expand.js', 'src/runtime/home-studio-models-chart.js', 'src/runtime/home-studio-views.js', 'home-studio-panel.js'],
     mountGlobal: '__agPrismHomeStudioPanel', probeExtraKeys: ['needsHomeStudioChannel'],
     respectSkippedByLiveCfg: true, budgetBytes: 112 * 1024,
     probeLines: [
@@ -265,8 +293,9 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
       cdpShouldFn: 'shouldEnableHomeStudio', cdpBuildFn: 'buildHomeStudioChannelExpression',
       cdpRemoveConst: 'HOME_STUDIO_REMOVE_EXPRESSION',
     },
-    defaultShouldEnable: (cfg) => (cfg?.homeLayout || cfg?.homeMode || 'studio') === 'studio',
+    defaultShouldEnable: (cfg) => isCapabilitySupported(cfg?.themeId, 'homeStudio', cfg?.themeManifest || null) && (cfg?.homeLayout || cfg?.homeMode || 'studio') === 'studio',
     cfgSig: (cfg) => {
+      if (!isCapabilitySupported(cfg?.themeId, 'homeStudio', cfg?.themeManifest || null)) return 'off';
       if ((cfg?.homeLayout || cfg?.homeMode || 'studio') !== 'studio') return 'off';
       const lang = resolveChannelLocaleSig({ language: cfg?.language || cfg?.lang });
       return `studio:${lang || 'auto'}`;
@@ -278,11 +307,14 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
     configKeys: ['telemetryModule', 'telemetryQuotaMode', 'telemetryMetrics', 'telemetrySpeedCard', 'telemetryCardOrder', 'telemetryVialMode', 'language'],
     files: [
       'vial-core.js', 'vendor/pulse-dashboard/capsule-skin.js',
+      'vendor/pulse-dashboard/telemetry-shared-state.js',
       'vendor/pulse-dashboard/telemetry-popover-layout.js', 'vendor/pulse-dashboard/telemetry-speed-card.js',
-      'vendor/pulse-dashboard/side-question-cid.js', 'pulse-vial-bridge.js',
+      'vendor/pulse-dashboard/side-question-cid.js',
+      'vendor/pulse-dashboard/pulse-vial-runtime.js',
+      'pulse-vial-bridge.js',
       'vendor/pulse-dashboard/inline-fallback.js',
     ],
-    mountGlobal: '__agPrismTelemetry', respectSkippedByLiveCfg: true, budgetBytes: 144 * 1024,
+    mountGlobal: '__agPrismTelemetry', respectSkippedByLiveCfg: true, budgetBytes: 176 * 1024,
     probeLines: stdProbe('hasTelemetry', 'telemetryCodeHash', '__agPrismTelemetry', `${gExpr('__agVialCore')} && ${gExpr('__agCsPulseVialBridge')}`),
     defaultShouldEnable: (cfg) => cfg?.telemetryModule !== 'off' && cfg?.telemetryModule !== false,
     cfgSig: (cfg) => (cfg?.telemetryModule === 'off' || cfg?.telemetryModule === false ? 'off' : String(cfg?.telemetryModule || 'auto')),
@@ -292,7 +324,7 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
     // effortMemory 同时供 Ch8 periodicPicker 消费：effortSliderModule==='off' 时不阻断 Ch8 独立使用 effortMemory
     label: 'Reasoning Effort Slider', configKeys: ['effortSliderModule', 'effortMemory'],
     files: ['crystal-prism-core.js', 'src/runtime/orch-crystal-panel.js', 'vendor/effort-slider/model-sync-helper.js', 'vendor/effort-slider/upstream-client.js', 'vendor/effort-slider/slider-coexist.js'],
-    mountGlobal: '__agPrismEffortSlider', respectSkippedByLiveCfg: true, budgetBytes: 144 * 1024,
+    mountGlobal: '__agPrismEffortSlider', respectSkippedByLiveCfg: true, budgetBytes: 168 * 1024,
     probeLines: stdProbe('hasEffortSlider', 'effortSliderCodeHash', '__agPrismEffortSlider'),
     defaultShouldEnable: (cfg) => {
       const raw = cfg?.effortSliderModule !== undefined ? cfg.effortSliderModule : cfg?.effortSlider;
@@ -344,7 +376,7 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
       'vendor/project-partitions/partitions-dnd.js',
       'vendor/project-partitions/partitions-client.js',
     ],
-    mountGlobal: '__agPrismProjectPartitions', respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 88 * 1024,
+    mountGlobal: '__agPrismProjectPartitions', respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 108 * 1024,
     probeLines: stdProbe('hasProjectPartitions', 'projectPartitionsCodeHash', '__agPrismProjectPartitions', "$g.getStatus?.()?.status !== 'destroyed'"),
     fieldOverrides: {
       skippedField: 'projectPartitionsSkipped',
@@ -373,7 +405,7 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
       'vendor/side-panel-vtabs/vtabs-theme.css',
       'vendor/side-panel-vtabs/vtabs-theme-light.css',
     ],
-    mountGlobal: '__agPrismSidePanelVtabs', respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 112 * 1024,
+    mountGlobal: '__agPrismSidePanelVtabs', respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 128 * 1024,
     probeLines: stdProbe('hasSidePanelVtabs', 'sidePanelVtabsCodeHash', '__agPrismSidePanelVtabs', "!$g.getState?.()?.destroyed && $g.getStatus?.()?.status !== 'destroyed'"),
     fieldOverrides: { skippedField: 'sidePanelVtabsSkipped', cdpShouldFn: 'shouldEnableSidePanelVtabs', cdpBuildFn: 'buildSidePanelVtabsChannel', cdpRemoveConst: 'SIDE_PANEL_VTABS_REMOVE_EXPRESSION' },
     defaultShouldEnable: (cfg) => cfg?.sidePanelVerticalTabs === 'on' || cfg?.sidePanelVerticalTabs === true,
@@ -384,7 +416,7 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
     label: 'Custom CSS & Global UI/Terminal Fonts',
     configKeys: ['customCss', 'uiFont', 'uiFontCustom', 'terminalFont', 'terminalFontCustom', 'chatFont', 'chatFontCustom', 'codeFont', 'codeFontCustom', 'language'],
     files: ['vendor/custom-assets/custom-assets-i18n.js', 'vendor/custom-assets/terminal-font-sync.js', 'vendor/custom-assets/custom-assets-client.js'],
-    mountGlobal: '__agPrismCustomAssets', respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 48 * 1024,
+    mountGlobal: '__agPrismCustomAssets', respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 56 * 1024,
     probeLines: stdProbe('hasCustomAssets', 'customAssetsCodeHash', '__agPrismCustomAssets', "!$g.getState?.()?.destroyed && $g.getStatus?.()?.status !== 'destroyed'"),
     fieldOverrides: { skippedField: 'customAssetsSkipped', cdpShouldFn: 'shouldEnableCustomAssets', cdpBuildFn: 'buildCustomAssetsChannel', cdpRemoveConst: 'CUSTOM_ASSETS_REMOVE_EXPRESSION' },
     defaultShouldEnable: (cfg) => Boolean(cfg?.customCss === 'on' || cfg?.customCss === true || (typeof cfg?.uiFont === 'string' && cfg.uiFont.trim() !== '' && cfg.uiFont.trim() !== 'default') || (typeof cfg?.terminalFont === 'string' && cfg.terminalFont.trim() !== '' && cfg.terminalFont.trim() !== 'default')),
@@ -454,7 +486,7 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
   defineSpec({
     id: 'visualAccents', channelNumber: 22, order: 220, tier: 'addon', topLevelPack: true,
     label: 'Visual Accents (Bubble Material & Duotone Permission Icons)',
-    configKeys: ['userBubbleStyle', 'permissionIconTone', 'themeOverride', 'palette', 'lightPreset', 'accentTone', 'performanceMode', 'motionLevel'],
+    configKeys: ['userBubbleStyle', 'permissionIconTone', 'themeId', 'themeOverride', 'palette', 'lightPreset', 'accentTone', 'performanceMode', 'motionLevel'],
     files: ['src/runtime/visual-accents.js'],
     mountGlobal: '__agPrismVisualAccents', respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 40 * 1024,
     probeLines: stdProbe('hasVisualAccents', 'visualAccentsCodeHash', '__agPrismVisualAccents', "$g.getStatus?.()?.status !== 'destroyed'"),
@@ -465,8 +497,10 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
       cdpRemoveConst: 'VISUAL_ACCENTS_REMOVE_EXPRESSION',
     },
     defaultShouldEnable: (cfg) =>
-      cfg?.userBubbleStyle === 'prism' || cfg?.userBubbleStyle === 'aura' || cfg?.permissionIconTone === 'duotone',
+      isCapabilitySupported(cfg?.themeId, 'visualAccents', cfg?.themeManifest || null) &&
+      (cfg?.userBubbleStyle === 'prism' || cfg?.userBubbleStyle === 'aura' || cfg?.permissionIconTone === 'duotone'),
     cfgSig: (cfg) => {
+      if (!isCapabilitySupported(cfg?.themeId, 'visualAccents', cfg?.themeManifest || null)) return 'off';
       const b = cfg?.userBubbleStyle === 'prism' || cfg?.userBubbleStyle === 'aura' ? cfg.userBubbleStyle : 'classic';
       const p = cfg?.permissionIconTone === 'duotone' ? 'duotone' : 'off';
       return b === 'classic' && p === 'off' ? 'off' : `${b}:${p}`;
@@ -476,7 +510,7 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
     id: 'promptEnhancer', channelNumber: 23, order: 230, tier: 'addon', topLevelPack: true,
     label: 'Prompt Enhancer', configKeys: ['promptEnhancer', 'hiddenDockTabs', 'language', 'motionLevel', 'performanceMode'],
     files: ['vendor/prompt-enhancer/prompt-enhancer-i18n.js', 'vendor/prompt-enhancer/prompt-enhancer-panel.js', 'vendor/prompt-enhancer/prompt-enhancer-client.js'],
-    mountGlobal: '__agPrismPromptEnhancer', bindingConst: 'PROMPT_ENHANCER_BINDING', respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 64 * 1024,
+    mountGlobal: '__agPrismPromptEnhancer', bindingConst: 'PROMPT_ENHANCER_BINDING', respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 76 * 1024,
     probeLines: stdProbe('hasPromptEnhancer', 'promptEnhancerCodeHash', '__agPrismPromptEnhancer', "!$g.getDebugState?.()?.destroyed && $g.getStatus?.()?.status !== 'destroyed'"),
     fieldOverrides: { skippedField: 'promptEnhancerSkipped', bindingAddedField: 'promptEnhancerBindingAdded', cdpShouldFn: 'shouldEnablePromptEnhancer', cdpBuildFn: 'buildPromptEnhancerChannel', cdpRemoveConst: 'PROMPT_ENHANCER_REMOVE_EXPRESSION' },
     defaultShouldEnable: (cfg) => Boolean((cfg?.promptEnhancer === 'on' || cfg?.promptEnhancer === true) && shouldEnableSuggester(cfg)),
@@ -541,13 +575,13 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
   }),
   defineSpec({
     id: 'sideStage', channelNumber: 28, order: 280, tier: 'runtime', topLevelPack: true,
-    label: 'Side Stage Fullscreen', configKeys: ['sideStage', 'sideStageMiniPod', 'language', 'motionLevel', 'performanceMode'],
+    label: 'Side Stage Fullscreen', configKeys: ['sideStage', 'language', 'motionLevel', 'performanceMode'],
     files: ['src/runtime/host-ls-bridge.js', 'src/runtime/annotation-basket.js', 'vendor/side-stage/side-stage-i18n.js', 'vendor/side-stage/side-stage-styles.js', 'vendor/side-stage/side-stage-capture.js', 'vendor/side-stage/side-stage-client.js'],
     mountGlobal: '__agPrismSideStage', bindingConst: 'VISUAL_CAPTURE_BINDING', respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 80 * 1024,
     probeLines: stdProbe('hasSideStage', 'sideStageCodeHash', '__agPrismSideStage', "!$g.getDebugState?.()?.destroyed && $g.getStatus?.()?.status !== 'destroyed'"),
     fieldOverrides: { skippedField: 'sideStageSkipped', bindingAddedField: 'sideStageBindingAdded', cdpShouldFn: 'shouldEnableSideStage', cdpBuildFn: 'buildSideStageChannel', cdpRemoveConst: 'SIDE_STAGE_REMOVE_EXPRESSION' },
     defaultShouldEnable: (cfg) => cfg?.sideStage !== 'off' && cfg?.sideStage !== false,
-    cfgSig: (cfg) => (cfg?.sideStage === 'off' || cfg?.sideStage === false ? 'off' : `on:${cfg?.sideStageMiniPod === 'on' || cfg?.sideStageMiniPod === true ? 1 : 0}:${resolveChannelLocaleSig(cfg)}:${String(cfg?.motionLevel || 'ultra')}`),
+    cfgSig: (cfg) => (cfg?.sideStage === 'off' || cfg?.sideStage === false ? 'off' : `on:${resolveChannelLocaleSig(cfg)}:${String(cfg?.motionLevel || 'ultra')}`),
   }),
   defineSpec({
     id: 'nativeSkin', channelNumber: 29, order: 290, tier: 'runtime', topLevelPack: true,

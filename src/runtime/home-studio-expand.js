@@ -12,22 +12,20 @@
 
   const EXPAND_I18N = Object.freeze(
     Object.fromEntries(
-      [
-        'zh-CN|展开双栏视图|收起紧凑视图|实时配额|同步|详情|等待实时额度快照…|暂无活跃配额池|5h|周|{n} 个池',
-        'zh-TW|展開雙欄檢視|收起精簡檢視|即時配額|同步|詳情|等待即時額度快照…|暫無作用中配額池|5h|週|{n} 個池',
-        'en|Expand two-column view|Collapse to compact view|Live Quotas|Sync|Inspect|Waiting for live quota snapshot…|No active quota pools|5h|Wk|{n} pools',
-        'ja|2カラム表示に展開|コンパクト表示に戻す|リアルタイム枠|同期|詳細|ライブ残量を取得中…|有効な枠なし|5h|週|{n} 枠',
-        'ko|2열 대시보드 펼치기|간편 보기로 접기|실시간 할당량|동기화|자세히|실시간 할당량 대기 중…|활성 할당량 풀 없음|5h|주|{n}개 풀',
-        'es|Expandir vista en dos columnas|Contraer a vista compacta|Cuotas en vivo|Sincronizar|Detalle|Esperando cuota en vivo…|Sin cuotas activas|5h|Sem|{n} grupos',
-        'fr|Étendre en deux colonnes|Réduire en vue compacte|Quotas en direct|Sync|Détails|En attente du quota en direct…|Aucun quota actif|5h|Sem.|{n} pools',
-        'de|Zweispaltig erweitern|Kompaktansicht wiederherstellen|Live-Kontingent|Sync|Details|Warte auf Live-Kontingent…|Keine aktiven Pools|5h|Wo.|{n} Pools',
-        'tr|İki sütunlu görünümü genişlet|Kompakt görünüme daralt|Canlı Kotalar|Yenile|İncele|Canlı kota bekleniyor…|Etkin kota havuzu yok|5s|Hf.|{n} havuz',
-        'vi|Mở rộng hai cột|Thu gọn một cột|Hạn mức trực tiếp|Đồng bộ|Chi tiết|Đang chờ hạn mức trực tiếp…|Không có nhóm hạn mức hoạt động|5g|Tuần|{n} nhóm',
-        'pt-BR|Expandir duas colunas|Recolher vista compacta|Cotas ao vivo|Sincronizar|Detalhes|Aguardando cota ao vivo…|Sem cotas ativas|5h|Sem.|{n} grupos',
-        'ru|Открыть в две колонки|Свернуть в компактный вид|Живые квоты|Обновить|Подробнее|Ожидание снимка квот…|Нет активных пулов квот|5ч|Нед.|{n} пулов',
-      ].map((row) => {
-        const [locale, expand, collapse, pools, sync, inspect, loading, empty, fiveHour, weekly, poolCount] = row.split('|');
-        return [locale, Object.freeze({ expand, collapse, pools, sync, inspect, loading, empty, fiveHour, weekly, poolCount })];
+      `zh-CN|展开双栏视图|收起紧凑视图|实时配额|同步|详情|等待实时额度快照…|暂无活跃配额池|5h|周|{n} 个池|实时遥测已关闭，可在设置中开启|使用本地 Gemini API 密钥时无法查看云端额度|配额服务未连接，请确认服务运行后重试|暂时无法获取实时配额，请稍后重试|重试
+zh-TW|展開雙欄檢視|收起精簡檢視|即時配額|同步|詳情|等待即時額度快照…|暫無作用中配額池|5h|週|{n} 個池|即時遙測已關閉，可在設定中開啟|使用本機 Gemini API 金鑰時無法查看雲端額度|配額服務未連線，請確認服務執行後重試|暫時無法取得即時配額，請稍後重試|重試
+en|Expand two-column view|Collapse to compact view|Live Quotas|Sync|Inspect|Waiting for live quota snapshot…|No active quota pools|5h|Wk|{n} pools|Live telemetry is off. Enable it in Settings.|Local Gemini API key in use. Cloud quotas unavailable.|Quota service is offline. Check connection and retry.|Could not load live quotas right now. Please retry.|Retry
+ja|2カラム表示に展開|コンパクト表示に戻す|リアルタイム枠|同期|詳細|ライブ残量を取得中…|有効な枠なし|5h|週|{n} 枠|ライブ計測はオフです。設定から有効にできます|ローカル Gemini API キーではクラウドの残枠を確認できません|残量サービスに接続できません。接続を確認して再試行してください|ライブ残量を取得できませんでした。再試行してください|再試行
+ko|2열 대시보드 펼치기|간편 보기로 접기|실시간 할당량|동기화|자세히|실시간 할당량 대기 중…|활성 할당량 풀 없음|5h|주|{n}개 풀|실시간 측정이 꺼져 있습니다. 설정에서 켤 수 있습니다.|로컬 Gemini API 키로는 클라우드 할당량을 볼 수 없습니다|할당량 서비스에 연결되지 않았습니다. 연결을 확인 후 다시 시도하세요.|실시간 할당량을 불러오지 못했습니다. 다시 시도해 주세요.|다시 시도
+es|Expandir vista en dos columnas|Contraer a vista compacta|Cuotas en vivo|Sincronizar|Detalle|Esperando cuota en vivo…|Sin cuotas activas|5h|Sem|{n} grupos|La telemetría en vivo está desactivada. Actívala en Ajustes.|Clave local de Gemini API. Cuotas en la nube no disponibles.|Servicio de cuotas sin conexión. Comprueba la conexión y reintenta.|No se pudieron cargar las cuotas ahora. Inténtalo de nuevo.|Reintentar
+fr|Étendre en deux colonnes|Réduire en vue compacte|Quotas en direct|Sync|Détails|En attente du quota en direct…|Aucun quota actif|5h|Sem.|{n} pools|La télémétrie en direct est désactivée. Activez-la dans Réglages.|Clé API Gemini locale. Quotas cloud indisponibles.|Service de quotas hors ligne. Vérifiez la connexion et réessayez.|Impossible de charger les quotas pour le moment. Réessayez.|Réessayer
+de|Zweispaltig erweitern|Kompaktansicht wiederherstellen|Live-Kontingent|Sync|Details|Warte auf Live-Kontingent…|Keine aktiven Pools|5h|Wo.|{n} Pools|Live-Telemetrie ist aus. In den Einstellungen aktivierbar.|Lokaler Gemini-API-Schlüssel. Cloud-Kontingente nicht verfügbar.|Kontingentdienst offline. Verbindung prüfen und erneut versuchen.|Live-Kontingente konnten gerade nicht geladen werden. Bitte erneut versuchen.|Erneut
+tr|İki sütunlu görünümü genişlet|Kompakt görünüme daralt|Canlı Kotalar|Yenile|İncele|Canlı kota bekleniyor…|Etkin kota havuzu yok|5s|Hf.|{n} havuz|Canlı telemetri kapalı. Ayarlardan açabilirsiniz.|Yerel Gemini API anahtarıyla bulut kotaları görünmez.|Kota hizmeti çevrimdışı. Bağlantıyı kontrol edip tekrar deneyin.|Canlı kotalar şu an yüklenemedi. Lütfen tekrar deneyin.|Tekrar dene
+vi|Mở rộng hai cột|Thu gọn một cột|Hạn mức trực tiếp|Đồng bộ|Chi tiết|Đang chờ hạn mức trực tiếp…|Không có nhóm hạn mức hoạt động|5g|Tuần|{n} nhóm|Đo lường trực tiếp đang tắt. Hãy bật trong Cài đặt.|Dùng khóa API Gemini cục bộ nên không xem được hạn mức đám mây.|Dịch vụ hạn mức đang ngoại tuyến. Kiểm tra kết nối rồi thử lại.|Hiện chưa thể tải hạn mức trực tiếp. Vui lòng thử lại.|Thử lại
+pt-BR|Expandir duas colunas|Recolher vista compacta|Cotas ao vivo|Sincronizar|Detalhes|Aguardando cota ao vivo…|Sem cotas ativas|5h|Sem.|{n} grupos|A telemetria ao vivo está desativada. Ative em Configurações.|Chave local da API Gemini. Cotas na nuvem indisponíveis.|Serviço de cotas offline. Verifique a conexão e tente novamente.|Não foi possível carregar as cotas agora. Tente novamente.|Tentar novamente
+ru|Открыть в две колонки|Свернуть в компактный вид|Живые квоты|Обновить|Подробнее|Ожидание снимка квот…|Нет активных пулов квот|5ч|Нед.|{n} пулов|Живая телеметрия выключена. Включите её в настройках.|С локальным ключом API Gemini облачные квоты недоступны.|Служба квот не в сети. Проверьте подключение и повторите.|Не удалось загрузить живые квоты. Повторите попытку.|Повторить`.split('\n').map((row) => {
+        const [locale, expand, collapse, pools, sync, inspect, loading, empty, fiveHour, weekly, poolCount, disabled, localApiKey, offline, error, retry] = row.split('|');
+        return [locale, Object.freeze({ expand, collapse, pools, sync, inspect, loading, empty, fiveHour, weekly, poolCount, disabled, localApiKey, offline, error, retry })];
       })
     )
   );
@@ -59,7 +57,7 @@
     '.ag-cs-hs-exp-btn:hover{background:var(--ag-cs-hover-wash);border-color:var(--ag-cs-border-2);color:var(--foreground)}' +
     '.ag-cs-hs-exp-btn:active{transform:scale(.94)}' +
     '.ag-cs-hs-exp-btn[aria-expanded="true"]{color:var(--_a);border-color:color-mix(in srgb,currentColor 32%,#0000);background:color-mix(in srgb,currentColor 10%,#0000)}' +
-    '.ag-cs-hs-exp-btn:focus-visible,.ag-cs-hs-sync:focus-visible,.ag-cs-hs-inspect:focus-visible{outline:2px solid var(--_a);outline-offset:1px}' +
+    '.ag-cs-hs-exp-btn:focus-visible,.ag-cs-hs-sync:focus-visible,.ag-cs-hs-inspect:focus-visible,.ag-cs-hs-retry:focus-visible{outline:2px solid var(--_a);outline-offset:1px}' +
     '.ag-cs-hs-exp-btn svg,.ag-cs-hs-inspect svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}' +
     '.ag-cs-hs-split{display:grid;grid-template-columns:minmax(0,1.58fr) minmax(0,1fr);gap:18px;align-items:stretch;min-width:0}' +
     '.ag-cs-hs-main{display:flex;flex-direction:column;gap:12px;min-width:0}' +
@@ -78,15 +76,15 @@
     '.ag-cs-hs-pools{display:flex;flex-direction:column;gap:10px;flex:1 1 auto;justify-content:flex-start;min-width:0}' +
     '.ag-cs-hs-pool{display:flex;flex-direction:column;gap:8px;padding:10px 11px;border-radius:var(--ag-cs-r-md);border:1px solid var(--_kb);background:var(--_tb);box-shadow:var(--_sp);min-width:0;transition:var(--_t3),box-shadow .14s ease}' +
     '.ag-cs-hs-pool:hover{border-color:var(--ag-cs-border-2);background:color-mix(in srgb,var(--foreground) 4.8%,var(--card));box-shadow:var(--_sp),0 2px 8px -4px #0000003D}' +
-    ':where(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)) .ag-cs-hs-pool:hover{box-shadow:inset 0 1px 0 #FFFFFFF5,0 2px 6px -2px #0F172A14}' +
+    ':where(html[data-ag-cs-theme="light"]) .ag-cs-hs-pool:hover{box-shadow:inset 0 1px 0 #FFFFFFF5,0 2px 6px -2px #0F172A14}' +
     '.ag-cs-hs-pool-head{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}' +
     '.ag-cs-hs-pool-name{font-size:12px;font-weight:600;line-height:16px;letter-spacing:-.01em;color:var(--foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}' +
     '.ag-cs-hs-pace{flex:none;padding:1px 6px;border-radius:999px;font-size:9.5px;font-weight:600;line-height:14px;border:1px solid var(--_kb);color:var(--muted-foreground);background:color-mix(in srgb,currentColor 7%,#0000)}' +
     '.ag-cs-hs-pace[data-pace="ok"]{color:var(--ag-cs-accent);border-color:color-mix(in srgb,currentColor 26%,var(--_kb))}' +
     '.ag-cs-hs-pace[data-pace="tight"]{color:#FBBF24;border-color:#F59E0B4D}' +
-    ':where(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)) .ag-cs-hs-pace[data-pace="tight"]{color:#B45309;border-color:#D977064D}' +
+    ':where(html[data-ag-cs-theme="light"]) .ag-cs-hs-pace[data-pace="tight"]{color:#B45309;border-color:#D977064D}' +
     '.ag-cs-hs-pace[data-pace="low"]{color:#F87171;border-color:#EF444452}' +
-    ':where(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)) .ag-cs-hs-pace[data-pace="low"]{color:#DC2626;border-color:#DC26264D}' +
+    ':where(html[data-ag-cs-theme="light"]) .ag-cs-hs-pace[data-pace="low"]{color:#DC2626;border-color:#DC26264D}' +
     '.ag-cs-hs-tracks{display:flex;flex-direction:column;gap:7px;min-width:0}' +
     '.ag-cs-hs-track{display:flex;flex-direction:column;gap:4px;min-width:0}' +
     '.ag-cs-hs-track-row{display:flex;align-items:baseline;justify-content:space-between;gap:6px;min-width:0}' +
@@ -99,7 +97,7 @@
     '.ag-cs-hs-pool[data-quota-kind="gemini"] .ag-cs-hs-fill{background:linear-gradient(90deg,#3B82F6,#60A5FA)}' +
     '.ag-cs-hs-pool[data-quota-kind="claude"] .ag-cs-hs-fill{background:linear-gradient(90deg,#D97757,#F29674)}' +
     '.ag-cs-hs-pool[data-quota-kind="other"] .ag-cs-hs-fill{background:linear-gradient(90deg,#14B8A6,#2DD4BF)}' +
-    ':where(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)){' +
+    ':where(html[data-ag-cs-theme="light"]){' +
     '& .ag-cs-hs-pool:hover{box-shadow:inset 0 1px 0 #FFFFFFF5,0 2px 6px -2px #0F172A14}' +
     '& .ag-cs-hs-pace[data-pace="tight"]{color:#B45309;border-color:#D977064D}' +
     '& .ag-cs-hs-pace[data-pace="low"]{color:#DC2626;border-color:#DC26264D}' +
@@ -113,7 +111,11 @@
     '.ag-cs-hs-pool .ag-cs-hs-track[data-warn="1"] .ag-cs-hs-track-pct{color:#FBBF24}' +
     '.ag-cs-hs-pool .ag-cs-hs-track[data-warn="2"] .ag-cs-hs-fill{background:linear-gradient(90deg,#DC2626,#F87171)}' +
     '.ag-cs-hs-pool .ag-cs-hs-track[data-warn="2"] .ag-cs-hs-track-pct{color:#F87171}' +
-    '.ag-cs-hs-empty{padding:20px 6px;font-size:11.5px;line-height:1.45;color:var(--muted-foreground);text-align:center;opacity:.86}' +
+    '.ag-cs-hs-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px 10px;font-size:11.5px;line-height:1.48;color:var(--muted-foreground);text-align:center;opacity:.9}' +
+    '.ag-cs-hs-empty-msg{max-width:260px}' +
+    '.ag-cs-hs-retry{appearance:none;display:inline-flex;align-items:center;justify-content:center;height:24px;padding:0 10px;border:1px solid var(--_kb);border-radius:6px;background:var(--_tb);box-shadow:var(--_sp);color:var(--foreground);font-family:inherit;font-size:11px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .14s ease,border-color .14s ease,color .14s ease,opacity .14s ease}' +
+    '.ag-cs-hs-retry:hover:not(:disabled){border-color:var(--ag-cs-border-2);background:var(--ag-cs-hover-wash)}' +
+    '.ag-cs-hs-retry:disabled{opacity:.52;cursor:default}' +
     '.ag-cs-hs-side-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;border-top:1px solid var(--_kd)}' +
     '.ag-cs-hs-summary{display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:11px;font-weight:500;line-height:16px;color:var(--muted-foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '.ag-cs-hs-inspect{appearance:none;display:inline-flex;align-items:center;gap:3px;height:22px;padding:0 7px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--ag-cs-accent);font-family:inherit;font-size:11px;font-weight:500;cursor:pointer;white-space:nowrap;flex:none;transition:background-color .14s ease,border-color .14s ease,color .14s ease}' +
@@ -396,12 +398,65 @@
     return ['ok', ui.quotaHealthy || fb?.[7] || 'Healthy'];
   };
 
+  const classifyQuotaStatus = (snap, telOff, hasBridge, hasUsable) => {
+    if (hasUsable) return null;
+    if (snap?.isUsingLocalGeminiApiKey === true) return { kind: 'local-api-key', connection: snap.connection || 'live', error: '' };
+    if (snap?.connection === 'disabled' || snap?.disabled === true || (telOff && !snap)) return { kind: 'disabled', connection: 'disabled', error: '' };
+    const errStr = String(snap?.quotaError || snap?.error || '').trim();
+    if (snap?.connection === 'offline' || (!snap && !hasBridge)) return { kind: 'offline', connection: 'offline', error: errStr };
+    if (errStr || !snap) return { kind: 'error', connection: snap?.connection || 'offline', error: errStr };
+    return { kind: 'empty', connection: snap.connection || 'live', error: '' };
+  };
+
+  const resolveEffectiveQuotaStatus = (liveQuotaSnap, quotaStatus, telOff, hasUsable) => {
+    if (hasUsable) return null;
+    if (liveQuotaSnap?.isUsingLocalGeminiApiKey === true) return { kind: 'local-api-key', connection: liveQuotaSnap.connection || 'live', error: '' };
+    if (telOff && quotaStatus?.kind !== 'local-api-key') return { kind: 'disabled', connection: 'disabled', error: '' };
+    return quotaStatus || null;
+  };
+
+  const resolveQuotaEmptyState = ({ liveQuotaSnap, quotaStatus, quotaPending, lang, ui, fb }) => {
+    const strings = getExpandStrings(lang);
+    if (liveQuotaSnap?.isUsingLocalGeminiApiKey === true || quotaStatus?.kind === 'local-api-key') {
+      return { kind: 'local-api-key', text: ui?.localApiKeyHint || fb?.[22] || strings.localApiKey, canRetry: false };
+    }
+    const kind = quotaStatus?.kind || '';
+    if (kind === 'disabled') return { kind: 'disabled', text: strings.disabled, canRetry: false };
+    if (kind === 'offline') return { kind: 'offline', text: strings.offline, canRetry: true };
+    if (kind === 'error') return { kind: 'error', text: strings.error, canRetry: true };
+    if (quotaPending) return { kind: 'pending', text: strings.loading, canRetry: false };
+    return { kind: 'empty', text: strings.empty, canRetry: false };
+  };
+
+  const renderQuotaEmptyState = (doc, ctx) => {
+    const { quotaPending, retryCooldown = false, onRetryQuota, lang, ui } = ctx;
+    const strings = getExpandStrings(lang);
+    const state = resolveQuotaEmptyState(ctx);
+    const showRetry = state.canRetry && isFn(onRetryQuota);
+    const box = makeEl(doc, 'div', 'ag-cs-hs-empty', showRetry ? null : state.text, { 'data-quota-state': state.kind });
+    if (showRetry) {
+      box.appendChild(makeEl(doc, 'span', 'ag-cs-hs-empty-msg', state.text));
+      const busy = !!quotaPending;
+      const cooling = !busy && !!retryCooldown;
+      const retryBtn = makeEl(doc, 'button', 'ag-cs-hs-retry', busy ? (ui?.thinkingEllipsis || '…') : strings.retry, {
+        'data-ag-hs-retry': '1',
+        ...(busy ? { 'data-quota-retrying': '1' } : {}),
+        ...(cooling ? { 'data-retry-cooldown': '1' } : {}),
+      });
+      retryBtn.type = 'button';
+      retryBtn.disabled = busy || cooling;
+      retryBtn.addEventListener('click', onRetryQuota);
+      box.appendChild(retryBtn);
+    }
+    return box;
+  };
+
   const renderExpandedOverview = (ctx) => {
     const {
       panel, doc, mainNodes, lang, ui, fb,
-      liveQuotaSnap, quotaPending, usageCore,
-      quotaCooldownSec = 0,
-      onSyncQuota, onInspectQuotas,
+      liveQuotaSnap, quotaStatus = null, quotaPending, usageCore,
+      quotaCooldownSec = 0, retryCooldown = false,
+      onSyncQuota, onRetryQuota, onInspectQuotas,
     } = ctx;
     const strings = getExpandStrings(lang);
     const nowMs = Date.now();
@@ -445,7 +500,10 @@
     }
 
     if (!resolvedPools.length) {
-      poolsWrap.appendChild(makeEl(doc, 'div', 'ag-cs-hs-empty', quotaPending ? strings.loading : strings.empty));
+      poolsWrap.appendChild(renderQuotaEmptyState(doc, {
+        liveQuotaSnap, quotaStatus, quotaPending, retryCooldown,
+        onRetryQuota: onRetryQuota || onSyncQuota, lang, ui, fb,
+      }));
     } else {
       for (const { grp, tracks, poolMin } of resolvedPools) {
         const kind = isFn(usageCore?.quotaGroupKind) ? usageCore.quotaGroupKind(grp) : 'other';
@@ -542,6 +600,10 @@
     animatePanelToggle,
     createExpandToggleButton,
     resolvePoolTracks,
+    classifyQuotaStatus,
+    resolveEffectiveQuotaStatus,
+    resolveQuotaEmptyState,
+    renderQuotaEmptyState,
     renderExpandedOverview,
   };
   if (typeof module === 'object' && module.exports) module.exports = api;

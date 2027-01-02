@@ -5,6 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { getFileSig, sha256Text, computeHash, serializeJsonForEval } = require('../utils/fs-safe.cjs');
+const { UI_CORE_PARTS } = require('../utils/ui-runtime-assembler.cjs');
+const { RIPPLE_CORE_PARTS } = require('../utils/ripple-core-assembler.cjs');
 const { flattenNestedCss, minifyCss, packCssJsExpr } = require('./css-pack.cjs');
 const { PACK_DEFLATE_B91_DEC, packDeflateBase91Expr } = require('./pack-deflate-b91.cjs');
 const { tokenizeJs } = require('./js-tokenizer.cjs');
@@ -23,7 +25,6 @@ const {
 const {
   RUNTIME_PARTS,
   getCh1CssFiles,
-  stripUnusedUpstreamMenuObserver,
   preprocessPartToUnits,
   desugarInterpolatedTemplateTokens,
   foldStaticCssConstTokens,
@@ -115,12 +116,19 @@ function createCh1Compiler({
     for (const partName of partNames) {
       const fullPath = path.join(rootDir, partName);
       let sig = getFileSig(fullPath);
-      if (partName === 'vendor/effort-slider/slider-coexist.js') {
-        const upPath = path.join(rootDir, 'vendor', 'effort-slider', 'upstream-client.js');
-        if (fs.existsSync(upPath)) sig += '|' + getFileSig(upPath);
-      } else if (partName === 'src/runtime/third-party-guard.js') {
+      if (partName === 'src/runtime/third-party-guard.js') {
         const compatPath = path.join(rootDir, 'src', 'compat', 'third-party-compat.cjs');
         if (fs.existsSync(compatPath)) sig += '|' + getFileSig(compatPath);
+      } else if (partName === 'ui-runtime.js') {
+        for (const corePart of UI_CORE_PARTS) {
+          const corePath = path.join(rootDir, corePart);
+          if (fs.existsSync(corePath)) sig += '|' + getFileSig(corePath);
+        }
+      } else if (partName === 'ripple-core.js') {
+        for (const corePart of RIPPLE_CORE_PARTS) {
+          const corePath = path.join(rootDir, corePart);
+          if (fs.existsSync(corePath)) sig += '|' + getFileSig(corePath);
+        }
       }
       sigParts.push(`${partName}:${sig}`);
       partMeta.push({ partName, fullPath, sig });
@@ -171,7 +179,7 @@ function createCh1Compiler({
           const varNames = activeItems.map((x) => x.varName);
           bindings = activeItems;
           const bodySep = bodyCode.endsWith(';') || bodyCode.endsWith('}') ? bodyCode : bodyCode + ';';
-          return `{let[${varNames.join(',')}]=__agSP.slice(${pool.length},${pool.length + activeItems.length});${bodySep}}`;
+          return `{let[${varNames.join(',')}]=globalThis.__agSP.slice(${pool.length},${pool.length + activeItems.length});${bodySep}}`;
         });
         const usePool = bindings && Buffer.byteLength(pooledCode) < Buffer.byteLength(plainMin);
         if (usePool) for (const item of bindings) pool.push(item.strVal);
@@ -218,15 +226,7 @@ function createCh1Compiler({
       prepped = minifyEmbeddedCssTemplate(prepped);
     } else if (normName === 'i18n-locales.js') {
       prepped = compactStaticStringArrayMap(prepped, 'UI_TABLE');
-    } else if (normName === 'vendor/effort-slider/slider-coexist.js') {
-      const upstreamPath = path.join(rootDir, 'vendor', 'effort-slider', 'upstream-client.js');
-      if (fs.existsSync(upstreamPath) && !rawSource.includes('AntigravityCodexEffortSlider = exportsObj')) {
-        const upstreamRaw = stripUnusedUpstreamMenuObserver(fs.readFileSync(upstreamPath, 'utf8'));
-        const upstreamMin = minifySingleSource(upstreamRaw);
-        const wrapperMin = minifySingleSource(rawSource);
-        return `globalThis.__agCodexEffortSliderDisableAutoBoot=!0;if(typeof window!=="undefined")window.__agCodexEffortSliderDisableAutoBoot=!0;\n${upstreamMin}\n${wrapperMin}`;
-      }
-    } else if (normName === 'src/runtime/third-party-guard.js') {
+    } else if (normName === 'src/runtime/third-party-guard.js' || normName === 'ui-runtime.js' || normName === 'ripple-core.js') {
       prepped = preprocessPartToUnits(normName, prepped, rootDir)[0].src;
     }
     const singleOpts = CH1_NO_MEMBER_PROP_POOL_PARTS.has(normName) ? { allowMemberProps: false } : null;

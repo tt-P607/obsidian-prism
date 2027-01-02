@@ -804,3 +804,204 @@ test('B10-13 (5/5): dom-bus <=1.5ms pre-paint fast-path (childList only, 0 chara
   sb.__agPrismThought.destroy();
   bus.destroy();
 });
+
+test('Issue #603: native zh-CN i18n translates dynamic English tool summaries & standalone step-plan-item while skipping native chrome, static 1-word verbs, and Latin-script native locales', async () => {
+  const verbsSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'tool-step-verbs.js'), 'utf8');
+  const clientSrc = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js']
+    .map((f) => fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8'))
+    .join(';\n');
+
+  const mountHarness = ({ nativeLang, targetLang, onBatch }) => {
+    const env = createMicrotaskDomEnv(5000);
+    env.doc.documentElement.setAttribute('data-ag-native-i18n', nativeLang);
+    const store = new Map();
+    const bus = domBusMod.createInstance(env.doc, env.win);
+    env.win.__agDomBus = bus;
+    env.win.__agPrismDomBus = bus;
+    const sb = {
+      window: null,
+      globalThis: null,
+      document: env.doc,
+      innerHeight: 900,
+      innerWidth: 1440,
+      MutationObserver: env.win.MutationObserver,
+      IntersectionObserver: env.win.IntersectionObserver,
+      performance: env.win.performance,
+      setTimeout: env.win.setTimeout,
+      clearTimeout: env.win.clearTimeout,
+      requestAnimationFrame: env.win.requestAnimationFrame,
+      cancelAnimationFrame: env.win.cancelAnimationFrame,
+      __agPrismDomBus: bus,
+      localStorage: {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => { store.set(k, String(v)); },
+        removeItem: (k) => { store.delete(k); },
+      },
+      __agPrismThoughtBridge: {
+        call: async () => ({ ok: true, styleTag: 'ai_technical' }),
+        translateStream: onBatch,
+      },
+      Set, WeakSet, Map, WeakMap, Array, Object, Number, Math, String, Boolean, JSON, Promise, RegExp, Date,
+    };
+    sb.window = sb;
+    sb.globalThis = sb;
+    vm.runInNewContext(`${verbsSrc};\n${clientSrc}`, sb);
+    sb.__agPrismThought.sync({
+      thoughtTranslate: 'ai',
+      language: targetLang,
+      translateTitles: false,
+      translateToolSummaries: true,
+      thoughtTrigger: 'expand',
+    });
+    return { env, sb, bus, store };
+  };
+
+  const batchItems = [];
+  const dict = {
+    'Inspecting auth token refresh flow': '正在检查认证令牌刷新流程',
+    'Verify Windows NTFS junction handling': '验证 Windows NTFS 联接处理',
+    'Audit standalone step plan checklist': '审计独立步骤计划清单',
+    'Deploying fresh build artifacts cleanly': '干净部署最新构建产物',
+  };
+  const { env, sb, bus } = mountHarness({
+    nativeLang: 'zh-CN',
+    targetLang: 'zh-CN',
+    onBatch: async (req) => {
+      const parsed = JSON.parse(req.text);
+      batchItems.push(...parsed.items);
+      return { ok: true, items: parsed.items.map((s) => dict[s] || s) };
+    },
+  });
+
+  // Pane-scoped tool rows + standalone floating [data-testid="step-plan"] outside conversation-view
+  const conv = env.makeEl('div', { attrs: { 'data-testid': 'conversation-view', 'data-cascade-id': 'c-603' } });
+  const rowStatic = env.makeEl('div', { attrs: { 'data-testid': 'tool-call-row' } });
+  const staticVerb = env.makeEl('span', { text: 'Analyzed' });
+  const nativeZh1 = env.makeEl('span', { text: '已分析 3 个文件' });
+  const nativeZh2 = env.makeEl('span', { text: '已查看 SKILL.md' });
+  const nativeZhMixed = env.makeEl('span', { text: '已查看 GitHub Actions 日志' });
+  const dynSummary = env.makeEl('span', { text: 'Inspecting auth token refresh flow' });
+  rowStatic.append(staticVerb, nativeZh1, nativeZh2, nativeZhMixed, dynSummary);
+
+  const inPanePlan = env.makeEl('div', { attrs: { 'data-testid': 'step-plan' } });
+  const inPaneItem = env.makeEl('div', { attrs: { 'data-testid': 'step-plan-item' } });
+  const inPaneSpan = env.makeEl('span', { text: 'Verify Windows NTFS junction handling' });
+  inPaneItem.append(inPaneSpan);
+  inPanePlan.append(inPaneItem);
+  conv.append(rowStatic, inPanePlan);
+
+  const standalonePlan = env.makeEl('div', { attrs: { 'data-testid': 'step-plan' } });
+  const standaloneItem = env.makeEl('div', { attrs: { 'data-testid': 'step-plan-item' } });
+  const standaloneSpan = env.makeEl('span', { text: 'Audit standalone step plan checklist' });
+  standaloneItem.append(standaloneSpan);
+  standalonePlan.append(standaloneItem);
+
+  env.body.append(conv, standalonePlan);
+
+  sb.__agPrismThought.scanImmediate();
+  for (const io of env.ios) {
+    io.emit(Array.from(io.observed, (target) => ({ target, isIntersecting: true })));
+  }
+  env.advance(40);
+  await Promise.resolve();
+  await Promise.resolve();
+
+  // Static 1-word verb & native ZH host chrome MUST stay untouched with 0 API calls
+  assert.equal(staticVerb.textContent, 'Analyzed', 'Static 1-word verb must stay gated under native non-en i18n');
+  assert.equal(nativeZh1.textContent, '已分析 3 个文件');
+  assert.equal(nativeZh2.textContent, '已查看 SKILL.md');
+  assert.equal(nativeZhMixed.textContent, '已查看 GitHub Actions 日志');
+  assert.equal(batchItems.includes('Analyzed'), false);
+  assert.equal(batchItems.includes('已分析 3 个文件'), false);
+  assert.equal(batchItems.includes('已查看 SKILL.md'), false);
+  assert.equal(batchItems.includes('已查看 GitHub Actions 日志'), false);
+
+  // Dynamic English summary & both in-pane and standalone step-plan-item rows MUST translate
+  assert.equal(dynSummary.textContent, '正在检查认证令牌刷新流程');
+  assert.equal(inPaneSpan.textContent, '验证 Windows NTFS 联接处理');
+  assert.equal(standaloneSpan.textContent, '审计独立步骤计划清单');
+  assert.deepEqual(
+    batchItems.slice().sort(),
+    ['Audit standalone step plan checklist', 'Inspecting auth token refresh flow', 'Verify Windows NTFS junction handling'],
+  );
+
+  // Clear any in-flight bus scan timer via scanImmediate(), then dynamically insert an uncached
+  // [data-testid="step-plan"] and verify runFastBackfill propagates coldTl=true -> scheduleScan -> translates
+  sb.__agPrismThought.scanImmediate();
+  const scheduled = [];
+  let scheduledScanFn = null;
+  const origSchedule = bus.scheduleTask.bind(bus);
+  bus.scheduleTask = (name, fn, opts) => {
+    scheduled.push(name);
+    if (name === 'conv:thought-scan') scheduledScanFn = fn;
+    return origSchedule(name, fn, opts);
+  };
+  const dynPlan = env.makeEl('div', { attrs: { 'data-testid': 'step-plan' } });
+  const dynItem = env.makeEl('div', { attrs: { 'data-testid': 'step-plan-item' } });
+  const dynSpan = env.makeEl('span', { text: 'Deploying fresh build artifacts cleanly' });
+  dynItem.append(dynSpan);
+  dynPlan.append(dynItem);
+  env.body.append(dynPlan);
+  env.flushObservers();
+  assert.ok(scheduled.includes('conv:thought-scan'), 'Uncached dynamic step-plan-item insertion must trigger coldTl scan scheduling');
+  assert.equal(typeof scheduledScanFn, 'function');
+  scheduledScanFn();
+  for (const io of env.ios) {
+    io.emit(Array.from(io.observed, (target) => ({ target, isIntersecting: true })));
+  }
+  env.advance(40);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(dynSpan.textContent, '干净部署最新构建产物', 'Dynamically inserted uncached step-plan-item must translate via coldTl scan');
+
+  // Direct runFastBackfill contract check for step-plan-item & coldTl propagation
+  const rFast = sb.__agPrismToolStepVerbs.runFastBackfill(
+    [{ type: 'childList', target: env.body, addedNodes: [dynPlan] }],
+    {
+      now: () => 0,
+      conn: () => true,
+      ign: () => false,
+      isTi: () => false,
+      ancTi: () => null,
+      isRel: () => false,
+      doTi: false,
+      doTl: true,
+      hasRoots: false,
+      selTh: '[data-testid="thinking-collapsible-trigger"]',
+      selTl: '[data-testid="tool-call-row"], [data-ag-tool-row="1"], [data-testid="step-plan-item"]',
+      selTi: '',
+      onTh: () => {},
+      onTl: () => true,
+      onTi: () => false,
+    },
+  );
+  assert.equal(rFast.coldTl, true);
+
+  sb.__agPrismThought.destroy();
+  bus.destroy();
+
+  // Same-script Latin native locale (de -> de) MUST keep skipping tool summaries to avoid translating German host chrome
+  const deBatches = [];
+  const deH = mountHarness({
+    nativeLang: 'de',
+    targetLang: 'de',
+    onBatch: async (req) => {
+      deBatches.push(req.text);
+      return { ok: true, items: [] };
+    },
+  });
+  const deConv = deH.env.makeEl('div', { attrs: { 'data-testid': 'conversation-view', 'data-cascade-id': 'c-603-de' } });
+  const deRow = deH.env.makeEl('div', { attrs: { 'data-testid': 'tool-call-row' } });
+  deRow.append(deH.env.makeEl('span', { text: 'Analysiert 3 Dateien im Projekt' }));
+  deConv.append(deRow);
+  deH.env.body.append(deConv);
+  deH.sb.__agPrismThought.scanImmediate();
+  for (const io of deH.env.ios) {
+    io.emit(Array.from(io.observed, (target) => ({ target, isIntersecting: true })));
+  }
+  deH.env.advance(40);
+  await Promise.resolve();
+  assert.equal(deBatches.length, 0, 'Same-script Latin native locale (de) must not dispatch tool summary translation batches');
+  deH.sb.__agPrismThought.destroy();
+  deH.bus.destroy();
+});

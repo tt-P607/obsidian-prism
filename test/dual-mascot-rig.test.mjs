@@ -5,6 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { readMascotRigSource } from './helpers/read-bundle-sources.mjs';
 
 const require = createRequire(import.meta.url);
 const rig = require('../dual-mascot-rig.js');
@@ -312,9 +313,16 @@ test('static frame cache & adaptive heartbeat: skips redundant clearRect + style
     assert.equal(clearRectCount, 2, 'Initial mount draws both main mascots once (habitat prop uses pure CSS SVG DataURI, 0 Canvas)');
     assert.equal(transformAssignCount, 2, 'Initial mount writes initial style.transform once per mascot');
 
-    // 等待 260ms（跨过 2 拍心跳）：因姿态、帧签名与坐标完全未变，必须 0 次 clearRect、0 次 style.transform 写入！
-    await new Promise((r) => setTimeout(r, 260));
-    const snapIdle = stage.getLayoutSnapshot();
+    // 等待至少跨过 2 拍 100ms 心跳（共享 CI 偶发定时器抖动时轮询至多 2000ms）：姿态、帧签名与坐标未变，必须 0 次 clearRect、0 次 style.transform 写入！
+    const skipDeadline = Date.now() + 2000;
+    let snapIdle = stage.getLayoutSnapshot();
+    while (
+      (snapIdle.perf.canvasSkips < 2 || snapIdle.perf.domTransformSkips < 2) &&
+      Date.now() < skipDeadline
+    ) {
+      await new Promise((r) => setTimeout(r, 25));
+      snapIdle = stage.getLayoutSnapshot();
+    }
     assert.equal(clearRectCount, 2, 'Unchanged idle frames must completely skip Canvas clearRect/redraw');
     assert.equal(transformAssignCount, 2, 'Stationary mascots must completely skip DOM style.transform writes');
     assert.ok(snapIdle.perf.canvasSkips >= 2, 'Must record skipped canvas redraws');
@@ -1640,10 +1648,10 @@ test('Issue #2/#4/#5 regressions: RLE fillRect batching pixel-equivalence, tier-
     const seenWriteFrames = new Set([
       stage.getLayoutSnapshot().actors.find((a) => a.id === 'cat').renderCache.frameIdx,
     ]);
-    await new Promise((r) => setTimeout(r, 240));
-    seenWriteFrames.add(stage.getLayoutSnapshot().actors.find((a) => a.id === 'cat').renderCache.frameIdx);
-    await new Promise((r) => setTimeout(r, 110));
-    seenWriteFrames.add(stage.getLayoutSnapshot().actors.find((a) => a.id === 'cat').renderCache.frameIdx);
+    for (let i = 0; i < 35 && seenWriteFrames.size < 2; i += 1) {
+      await new Promise((r) => setTimeout(r, 40));
+      seenWriteFrames.add(stage.getLayoutSnapshot().actors.find((a) => a.id === 'cat').renderCache.frameIdx);
+    }
     assert.ok(seenWriteFrames.size >= 2, 'write pose at streamTier===3 must alternate frames smoothly instead of freezing');
     assert.equal(getCtxCalls, initialCtxCalls, 'Cached _ctx must avoid redundant canvas.getContext("2d") calls across ticks');
 
@@ -1651,10 +1659,28 @@ test('Issue #2/#4/#5 regressions: RLE fillRect batching pixel-equivalence, tier-
     stage.setState({ streaming: false });
     stage.triggerDemo('doze');
     assert.equal(stage.getLayoutSnapshot().perf.timerIntervalMs, 400);
-    const catClearsAtSleepStart = catClears;
     const skipsAtSleepStart = stage.getLayoutSnapshot().perf.canvasSkips;
-    await new Promise((r) => setTimeout(r, 860)); // ~2 doze ticks within same Zzz phase
-    assert.equal(catClears, catClearsAtSleepStart, 'Cat sleep must hit static frame cache with 0 Canvas clearRect redraws');
+    let sleepSnap = stage.getLayoutSnapshot();
+    let lastSleepTick = sleepSnap.actors[0].tick;
+    let lastSleepFrame = sleepSnap.actors.find((a) => a.id === 'cat').renderCache.frameIdx;
+    let lastCatClears = catClears;
+    let samePhaseSleepTicks = 0;
+    for (let i = 0; i < 45 && samePhaseSleepTicks < 2; i += 1) {
+      await new Promise((r) => setTimeout(r, 50));
+      sleepSnap = stage.getLayoutSnapshot();
+      const curTick = sleepSnap.actors[0].tick;
+      if (curTick === lastSleepTick) continue;
+      const curCat = sleepSnap.actors.find((a) => a.id === 'cat');
+      const curFrame = curCat.renderCache.frameIdx;
+      if (curCat.renderCache.poseKey === 'sleep' && curFrame === lastSleepFrame) {
+        assert.equal(catClears, lastCatClears, 'Cat sleep must hit static frame cache with 0 Canvas clearRect redraws');
+        samePhaseSleepTicks += 1;
+      }
+      lastSleepTick = curTick;
+      lastSleepFrame = curFrame;
+      lastCatClears = catClears;
+    }
+    assert.ok(samePhaseSleepTicks >= 2, 'Cat sleep must observe at least 2 consecutive same-phase doze ticks');
     assert.ok(stage.getLayoutSnapshot().perf.canvasSkips >= skipsAtSleepStart + 2, 'Cat & Clawd sleep must increment canvasSkips');
 
     // macOS data-ag-cs-win-blur="1" -> pauses heartbeat to 0fps even from doze state, and removal restores 100ms TICK!
@@ -2721,15 +2747,15 @@ test('Octopath WebGL2 HD-2D engine: 4-FBO MRT pipeline, GL_NEAREST pixel filteri
   assert.equal(inst.pickSlot(0.0, -0.1), 2, '3D projected picking near center must hit slot 2 (GPT Dragon)');
   assert.equal(inst.pickSlot(0.99, 0.99), -1, 'Upper-right corner sky must return -1');
 
-  // Hot-swap external tavern-atlas-data.js if present (seamless Image decode -> gl.NEAREST upgrade)
+  // Hot-swap external tavern-atlas-data.json if present (seamless Image decode -> gl.NEAREST upgrade)
   const fs = require('node:fs');
   const path = require('node:path');
-  const atlasFile = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), 'vendor', 'clawd-mascot', 'tavern-atlas-data.js');
+  const atlasFile = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), 'vendor', 'clawd-mascot', 'tavern-atlas-data.json');
   if (fs.existsSync(atlasFile)) {
     const prevAtlas = globalThis.__agStarTavernAtlas;
     const prevImg = globalThis.Image;
     try {
-      const atlas = require(atlasFile);
+      const atlas = JSON.parse(fs.readFileSync(atlasFile, 'utf8'));
       globalThis.__agStarTavernAtlas = atlas;
       globalThis.Image = class MockImage {
         set src(val) {
@@ -2741,7 +2767,7 @@ test('Octopath WebGL2 HD-2D engine: 4-FBO MRT pipeline, GL_NEAREST pixel filteri
       };
       const okAtlas = inst.render(1050, { dt: 33, light: false, reducedMotion: false, art: rig.mascotArt, tickIdx: 7, slotInfos });
       assert.equal(okAtlas, true);
-      assert.deepEqual(inst.getStats().atlasLoaded, { wall: true, floor: true, props: true }, 'External tavern-atlas-data.js must hot-swap all 3 textures');
+      assert.deepEqual(inst.getStats().atlasLoaded, { wall: true, floor: true, props: true }, 'External tavern-atlas-data.json must hot-swap all 3 textures');
     } finally {
       if (prevAtlas === undefined) delete globalThis.__agStarTavernAtlas;
       else globalThis.__agStarTavernAtlas = prevAtlas;
@@ -2763,6 +2789,7 @@ test('Octopath WebGL2 HD-2D engine: 4-FBO MRT pipeline, GL_NEAREST pixel filteri
   const stageBundleExpr = cdp.buildMascotStageBundleExpression(cdp.DEFAULT_CONFIG);
   const ch9Expr = cdp.buildSettingsChannelExpression();
   assert.ok(stageBundleExpr.includes('__agStarTavernStageWebGL'), 'MascotStage bundle must embed stage WebGL module');
+  assert.ok(stageBundleExpr.includes('__agStarTavernAtlas') && stageBundleExpr.includes('wallDataUrl'), 'MascotStage bundle must inline tavern-atlas-data.json into __agStarTavernAtlas');
   assert.ok(!stageBundleExpr.includes('__agOctopathStageWebGL'), 'MascotStage bundle must not emit legacy symbol');
   assert.equal(ch9Expr.includes('__agStarTavernStageWebGL'), false, 'Channel 9 Dock bridge must not bundle heavy WebGL stage');
   assert.ok(cdp.PRISM_DOCK_REMOVE_EXPRESSION.includes('__agStarTavernStage'), 'PRISM_DOCK_REMOVE_EXPRESSION must clean WebGL stage globals');
@@ -3884,7 +3911,7 @@ test('PR #250: pointermove with buttons=0 terminates orphan drag while synthetic
 
 test('PR #204: lazy mascot-bond binding, interaction event hooks, state/flush API, and dispose cleanup', async () => {
   // 0) Browser VM mode (no CommonJS require): degrades safely to null before __agPrismMascotBond loads, then binds lazily once loaded
-  const rigPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dual-mascot-rig.js');
+  const rigRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const vmDoc = createRigMockDom(760);
   const vmSandbox = {
     window: vmDoc.doc.defaultView,
@@ -3905,7 +3932,7 @@ test('PR #204: lazy mascot-bond binding, interaction event hooks, state/flush AP
     Boolean,
   };
   vmSandbox.globalThis = vmSandbox;
-  vm.runInNewContext(fs.readFileSync(rigPath, 'utf8'), vmSandbox);
+  vm.runInNewContext(readMascotRigSource(rigRoot), vmSandbox);
   const vmHost = vmDoc.doc.createElement('div');
   vmDoc.doc.body.appendChild(vmHost);
   const vmStage = vmSandbox.__agDualMascotRig.mountDualMascotStage(vmHost, { mascot: 'crab', reducedMotion: true });
@@ -4759,4 +4786,72 @@ test('hover back-and-forth rubbing triggers pet pose and bond hook across all 4 
     if (prevGlobalBond === undefined) delete globalThis.__agPrismMascotBond;
     else globalThis.__agPrismMascotBond = prevGlobalBond;
   }
+});
+
+test('Blind-review [R2-P2-2]: mountDualMascotStage rollback removes matchMedia change listener when stage DOM creation throws mid-init', () => {
+  const addedListeners = [];
+  const removedListeners = [];
+  const fakeMql = {
+    matches: false,
+    addEventListener(type, fn) { addedListeners.push({ type, fn }); },
+    removeEventListener(type, fn) { removedListeners.push({ type, fn }); },
+  };
+  const fakeDoc = {
+    hidden: false,
+    documentElement: {
+      dataset: {},
+      getAttribute: () => null,
+      hasAttribute: () => false,
+    },
+    head: { appendChild() {}, querySelector: () => null },
+    body: { appendChild() {} },
+    getElementById: () => null,
+    querySelector: () => null,
+    createElement(tag) {
+      if (tag === 'canvas') throw new Error('simulated canvas creation failure');
+      return {
+        tagName: String(tag).toUpperCase(),
+        style: {},
+        dataset: {},
+        className: '',
+        children: [],
+        setAttribute() {},
+        removeAttribute() {},
+        getAttribute: () => null,
+        hasAttribute: () => false,
+        appendChild(c) { this.children.push(c); return c; },
+        remove() {},
+        addEventListener() {},
+        removeEventListener() {},
+      };
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  const fakeWin = {
+    devicePixelRatio: 1,
+    innerWidth: 1200,
+    innerHeight: 800,
+    matchMedia: () => fakeMql,
+    addEventListener() {},
+    removeEventListener() {},
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame() {},
+    performance: { now: () => Date.now() },
+  };
+  fakeDoc.defaultView = fakeWin;
+  const fakeHost = fakeDoc.createElement('div');
+  fakeHost.ownerDocument = fakeDoc;
+  fakeHost.isConnected = true;
+  fakeHost.getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 120 });
+
+  assert.throws(
+    () => rig.mountDualMascotStage(fakeHost, { doc: fakeDoc, win: fakeWin, mascot: 'claude+gemini' }),
+    /simulated canvas creation failure/,
+    'Mid-init DOM error must surface after rollback'
+  );
+  assert.equal(addedListeners.length, 1, 'Expected exactly one matchMedia change listener registered');
+  assert.equal(removedListeners.length, 1, 'Rollback must remove matchMedia change listener via S.oRC with 0 leaks');
+  assert.equal(removedListeners[0].type, 'change');
+  assert.strictEqual(removedListeners[0].fn, addedListeners[0].fn, 'Rollback must remove the exact registered listener reference');
 });

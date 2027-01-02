@@ -388,8 +388,17 @@ function resolveDefaultDlcDir(opts) {
 
 function compileRuntime({ themeId, cssText, assets = [], sourceBodies, hasSignedScripts = false }) {
   const isScripted = themeId === 'borealis' || hasSignedScripts;
+  // Borealis exposes init and sync as aliases. Other signed themes may need both.
+  const isBorealis = themeId === 'borealis';
+  const init = isBorealis ? 'if(api.init!==api.sync)api.init?.(bootCfg);' : 'api.init?.(bootCfg);';
+  // A sparse Workbench refresh inherits normalized values of the live instance.
+  const inheritPerformance = isBorealis ? `
+    const html=document.documentElement;
+    if(bootCfg.targetFps==null)bootCfg.targetFps=html.getAttribute?.('data-ag-br-fps');
+    if(bootCfg.batterySaver==null)bootCfg.batterySaver=html.getAttribute?.('data-ag-br-battery');
+  ` : '';
   const runtimeBody = isScripted
-    ? `${sourceBodies.bridge}\n__AG_BOREALIS_ENGINES__();\n${sourceBodies.rest || ''}\nconst api=window.__agPrismThemePack;if(!api||typeof api.sync!=='function')return{ok:false,status:'mount-failed'};const style=document.createElement('style');style.id='ag-prism-theme-pack-css';style.setAttribute('data-ag-prism-theme-pack-owned','1');style.textContent=css;(document.head||document.documentElement).appendChild(style);api.init?.(bootCfg);api.sync(Object.assign({},bootCfg,{cssText:css}));`
+    ? `${sourceBodies.bridge}\n__AG_BOREALIS_ENGINES__();\n${sourceBodies.rest || ''}\nconst api=window.__agPrismThemePack;if(!api||typeof api.sync!=='function')return{ok:false,status:'mount-failed'};const style=document.createElement('style');style.id='ag-prism-theme-pack-css';style.setAttribute('data-ag-prism-theme-pack-owned','1');style.textContent=css;(document.head||document.documentElement).appendChild(style);${init}api.sync(Object.assign({},bootCfg,{cssText:css}));`
     : `${sourceBodies.bridge}\nconst prior=window.__agPrismThemePack;if(prior&&typeof prior.destroy==='function')prior.destroy();const style=document.createElement('style');style.id='ag-prism-theme-pack-css';style.setAttribute('data-ag-prism-theme-pack-owned','1');style.textContent=css;(document.head||document.documentElement).appendChild(style);const root=document.documentElement;root.setAttribute('data-ag-theme-id',themeId);let dead=false;const api={status:'loading',destroy:function(){if(dead)return;dead=true;this.status='destroyed';style.remove();root.removeAttribute('data-ag-theme-id');(window.__agPrismThemeAssetBridge||window.__agPrismBorealisAssetBridge)?.revokeAll?.();window.__agPrismThemePack=null;},sync:function(){if(!dead)root.setAttribute('data-ag-theme-id',themeId);},getStatus:function(){return{status:this.status};},getDebugState:function(){return{destroyed:dead,themeId:themeId};}};window.__agPrismThemePack=api;Promise.all(assets.map((asset)=>(window.__agPrismThemeAssetBridge||window.__agPrismBorealisAssetBridge).loadAssetObjectUrl(asset.path,themeId))).then((urls)=>{if(dead)return;let rendered=css;for(let i=0;i<urls.length;i+=1)rendered=rendered.split(assets[i].marker).join(urls[i]+assets[i].fragment);style.textContent=rendered;api.status='active';}).catch(()=>api.destroy());`;
   const raw = `(() => {try {
 ${CHANNEL_MAIN_FRAME_HOST_GUARD}
@@ -403,6 +412,7 @@ rootWin.__agPrismThemePrefsCache=safeClonePrefs(bootCfg.themePrefs);
 rootWin.__agPrismThemePackSetPref=(tid,patchObj)=>{try{if(typeof tid!=='string'||!/^[a-z0-9][a-z0-9-]{0,63}$/.test(tid))return false;if(!patchObj||typeof patchObj!=='object'||Array.isArray(patchObj))return false;const pt=Object.getPrototypeOf(patchObj);if(pt!==Object.prototype&&pt!==null)return false;if(Object.prototype.hasOwnProperty.call(patchObj,'__proto__'))return false;const base=safeClonePrefs(rootWin.__agPrismThemePrefsCache);const cur=Object.assign({},base[tid]||{});for(const k of Object.keys(patchObj)){if(k==='__proto__'||k==='constructor'||k==='prototype'||typeof k!=='string'||k.length<1||k.length>64||/[\\x00-\\x1f\\x7f]/.test(k))return false;const v=patchObj[k];if(typeof v==='boolean'||(typeof v==='number'&&Number.isFinite(v))||(typeof v==='string'&&v.length<=120&&v.indexOf('\\u0000')<0))cur[k]=v;else return false;}if(Object.keys(cur).length>32)return false;if(utf8Len(JSON.stringify(cur))>4096)return false;base[tid]=cur;if(Object.keys(base).length>16)return false;const payload=JSON.stringify({action:'patch-batch',entries:{themePrefs:base}});if(payload.length>8192)return false;const setter=rootWin.__agPrismSetting;if(typeof setter!=='function')return false;setter(payload);rootWin.__agPrismThemePrefsCache=base;return true;}catch{return false;}};
 const previous=rootWin.__agPrismThemePack;
 if(${isScripted ? 'true' : 'false'}&&previous&&previous.__prismCodeHash===targetHash&&typeof previous.syncConfig==='function'&&previous.getStatus?.()?.status!=='destroyed'){
+  ${inheritPerformance}
   previous.syncConfig(Object.assign({},bootCfg,{cssText:css}));
   return{ok:true,status:'mounted',syncedInPlace:true,themeId:themeId,codeHash:targetHash};
 }
@@ -418,7 +428,9 @@ ${runtimeBody}
 const mounted=rootWin.__agPrismThemePack;if(mounted&&typeof mounted==='object')mounted.__prismCodeHash=targetHash;
 return{ok:true,status:'mounted',themeId:themeId,codeHash:targetHash};
 }catch(error){return __ERR_BND__(error);}})()`;
-  const compiledShell = minifySingleSource(raw, { allowMemberProps: false })
+  const compiledShell = minifySingleSource(raw, isBorealis
+    ? { allowMemberProps: true, longDotAccessOnly: true }
+    : { allowMemberProps: false })
     .replace(/__ERR_BND__\(([^)]+)\)/, (_, v) => `{ ok: false, status: 'error', channel: 'themePack', error: String(${v} && ${v}.message || ${v}).slice(0, 300), stack: String(${v} && ${v}.stack || '').slice(0, 600) }`);
   if (!isScripted) return compiledShell;
   const enginesBlock = sourceBodies.engines ? `\n;${sourceBodies.engines}\n` : '';
@@ -609,9 +621,16 @@ function createThemePackBuilder({ rootDir = DEFAULT_ROOT_DIR, readConfig = null,
           sourceBodies: theme.sourceBodies,
           hasSignedScripts: Boolean(signedMeta),
         });
-        const minRuntime = template
-          .replace('__CSS__', () => packLzssJsExpr(theme.cssText) || serializeJsonForEval(theme.cssText))
-          .replace('__ASSETS__', () => serializeJsonForEval(theme.assets || []));
+        const escapeSlotSentinel = (jsonExpr) => jsonExpr.replace(/__(?:BC|TH)__/g, (m) => `\\u005f${m.slice(1)}`);
+        const packedCss = packLzssJsExpr(theme.cssText);
+        const rtMap = {
+          __CSS__:
+            packedCss && !/__BC__|__TH__/.test(packedCss)
+              ? packedCss
+              : escapeSlotSentinel(serializeJsonForEval(theme.cssText)),
+          __ASSETS__: escapeSlotSentinel(serializeJsonForEval(theme.assets || [])),
+        };
+        const minRuntime = template.replace(/__CSS__|__ASSETS__/g, (m) => rtMap[m]);
         const codeHash = computeHash(minRuntime);
         return { minRuntime, codeHash };
       };
@@ -647,9 +666,8 @@ function createThemePackBuilder({ rootDir = DEFAULT_ROOT_DIR, readConfig = null,
       const curTp = Object.prototype.hasOwnProperty.call(rawTp, themeId) && rawTp[themeId] && typeof rawTp[themeId] === 'object' && !Array.isArray(rawTp[themeId]) ? rawTp[themeId] : {};
       const bootJson = serializeJsonForEval({ ...cfg, themeId, themePrefs: rawTp, currentThemePrefs: curTp });
       const hashJson = serializeJsonForEval(compiled.codeHash);
-      const expression = compiled.minRuntime
-        .replace('__BC__', () => bootJson)
-        .replace('__TH__', () => hashJson);
+      const tplMap = { __BC__: bootJson, __TH__: hashJson };
+      const expression = compiled.minRuntime.replace(/__BC__|__TH__/g, (m) => tplMap[m]);
       return tagChannelExpressionHash(expression, compiled.codeHash);
     } catch {
       return '';

@@ -65,8 +65,9 @@ function renderMascot(ct,x){
   const ps='crab|masCrab|masCrabSub;minis|masMinis|masMinisSub;quad|masQuad|masQuadSub;quad-minis|masQuadMinis|masQuadMinisSub;off|masOff|masOffSub'.split(';').map((s)=>s.split('|'));
   const rc=M(x,'div',{class:'prism-roster-chips'}),rh=M(x,'div',{class:'prism-row-desc',text:tr(x,'masRosterHint')});
   const rb=M(x,'div',{class:'prism-roster-badge','data-testid':'prism-mascot-lineup'},[M(x,'span',{class:'prism-row-label',text:tr(x,'masTavernLineup')}),rc,rh]);
+  const defMascot=Number(gC(x)?.configVersion)>=2?'off':'crab';
   let curRaw=cur(),curLbl='',curAct=false,bSnap=readBond(x),cs=[],cdxCardApi=null,mSt=null;
-  const rst=kit.resetButton?kit.resetButton(x,{key:'mascot',defaultValue:'off',value:curRaw}):/* CH20_ELIDE_START */x?.renderResetDot?.('mascot','off')/* CH20_ELIDE_END */;
+  const rst=kit.resetButton?kit.resetButton(x,{key:'mascot',defaultValue:defMascot,value:curRaw}):/* CH20_ELIDE_START */x?.renderResetDot?.('mascot',defMascot)/* CH20_ELIDE_END */;
   const statusData=()=>({text:`${tr(x,'swStatMascotReady','Mascot Stage')} \u00b7 ${curLbl}`,meta:`Lv.${bSnap.lv} \u00b7 ${bSnap.done}/${bSnap.total}`,active:curAct});
   const openCdx=(e,selectedPet)=>{
     e?.stopPropagation?.();if(!masSup)return;
@@ -83,7 +84,7 @@ function renderMascot(ct,x){
     const hit=ps.find((p)=>p[0]===v);
     curLbl=hit?tr(x,hit[1]):(ns.length?ns.join(' + '):tr(x,'masOff'));
     curAct=v!=='off'&&ns.length>0;
-    rh.hidden=std;if(rst){const md=v!=='off';rst.hidden=!md;rst.classList?.toggle?.('is-modified',md);}
+    rh.hidden=std;if(rst){const md=v!==defMascot;rst.hidden=!md;rst.classList?.toggle?.('is-modified',md);}
     cdxCardApi?.syncRoster?.(v);
     mSt?.updateStatus?.(statusData());
   };
@@ -93,6 +94,13 @@ function renderMascot(ct,x){
   const spM=gSp(x);
   mSt=spM?.renderSwissStatusHeader?spM.renderSwissStatusHeader(x,{...statusData(),testId:'prism-mascot-status-bar'}):null;
   const gS=kit.section(x,{id:'mascot-squad',title:tr(x,'masGrpRoster'),children:[rb,gr],attrs:{'data-prism-group':'mascot-squad','data-dock-section':'mascot-squad'}});
+  // External opt-in exposes the roster editor and stage. Ch1 still yields
+  // the in-composer rig, so editing a preference is not a live preview.
+  if (masSup && tc.isExt && kit.themeYieldBanner) {
+    gS.appendChild(kit.themeYieldBanner(x, {
+      themeId: tid, themeName: tc.themeName, testId: 'prism-mascot-yield-banner',
+    }));
+  }
   const gh=gS.querySelector?.('.group-head'),gt=gh?.querySelector?.('.group-title');
   if(gh){const bb=M(x,'span',{class:'micro-badge is-warn',text:'Beta'});if(gt&&gt.parentNode===gh){gt.remove?.();gh.appendChild(M(x,'div',{class:'module-name-row'},[gt,bb]));}else gh.appendChild(bb);if(rst)gh.appendChild(rst);}
 

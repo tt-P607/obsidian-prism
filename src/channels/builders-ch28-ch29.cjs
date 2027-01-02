@@ -213,10 +213,8 @@ function createCh28Ch29Builders({ rootDir = DEFAULT_ROOT_DIR, readConfig = null,
       if (!minRuntime || !codeHash) return '';
       const bootCfgJson = serializeJsonForEval(def.pickCfg(cfg));
       const hashJson = serializeJsonForEval(codeHash);
-      return tagChannelExpressionHash(
-        minRuntime.replace('__BC__', () => bootCfgJson).replace('__TH__', () => hashJson),
-        codeHash
-      );
+      const tplMap = { __BC__: bootCfgJson, __TH__: hashJson };
+      return tagChannelExpressionHash(minRuntime.replace(/__BC__|__TH__/g, (m) => tplMap[m]), codeHash);
     },
     clearMemCache() {
       for (const k of STANDALONE_MEM_CACHE.keys()) {

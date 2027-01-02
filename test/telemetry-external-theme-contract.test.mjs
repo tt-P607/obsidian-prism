@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -171,7 +172,7 @@ function createMiniDom(initialPath = '/') {
 }
 
 test('Contract 1: <html> exposes all 7 data-ag-cs-telemetry* attrs including -vial-mode & mirror -vial, and teardown removes them', () => {
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const expectedAttrs = [
     'data-ag-cs-telemetry',
     'data-ag-cs-telemetry-quota',
@@ -181,11 +182,7 @@ test('Contract 1: <html> exposes all 7 data-ag-cs-telemetry* attrs including -vi
     'data-ag-cs-telemetry-vial-mode',
     'data-ag-cs-telemetry-vial',
   ];
-  const baseLine = uiSrc.match(/const CS_BASE_S = '([^']+)'/);
-  assert.ok(baseLine, 'CS_BASE_S must exist in ui-runtime.js');
-  const baseKeys = baseLine[1].split('|').map((k) => 'data-ag-cs-' + k);
   for (const attr of expectedAttrs) {
-    assert.ok(baseKeys.includes(attr), `ui-runtime.js CS_BASE_S must mirror ${attr}`);
     assert.ok(teardownMod.REMOVE_EXPRESSION.includes(`'${attr}'`), `teardown.cjs must remove ${attr}`);
   }
 
@@ -244,6 +241,10 @@ test('Contract 1: <html> exposes all 7 data-ag-cs-telemetry* attrs including -vi
   assert.equal(docEl.getAttribute('data-ag-cs-telemetry-vial-mode'), 'vial');
   assert.equal(docEl.getAttribute('data-ag-cs-telemetry-vial'), 'vial');
   win.__agPrism?.destroy?.();
+  vm.runInContext(teardownMod.REMOVE_EXPRESSION, sb, { filename: 'teardown.cjs:REMOVE_EXPRESSION' });
+  for (const attr of expectedAttrs) {
+    assert.equal(docEl.hasAttribute(attr), false, `teardown REMOVE_EXPRESSION must remove ${attr} from <html>`);
+  }
 });
 
 test('Contract 2-4: #ag-prism-pulse-bar uses open Shadow DOM, stable chips/cards, and preserves external theme <style>', () => {
@@ -372,18 +373,16 @@ test('Contract 5: Home cold-start empty_quota_groups short-backoff self-heals to
 
 test('Contract 6 (PR #517 / #516): pulse-vial-bridge emits .pv-qmark[data-pace-trend="fast|on_track|slow"] with style.left="<pct>%"', () => {
   const pvbSrc = fs.readFileSync(path.join(ROOT, 'pulse-vial-bridge.js'), 'utf8');
-  assert.ok(pvbSrc.includes("qPc=(r,m0,w"), 'pulse-vial-bridge.js must include linear pace calculator qPc');
-  assert.ok(pvbSrc.includes("'fast':dl>=th?'slow':'on_track'"), 'pulse-vial-bridge.js must normalize neutral paceTrend to on_track (never steady)');
+  const pvbMod = require(path.join(ROOT, 'pulse-vial-bridge.js'));
+  assert.equal(typeof pvbMod.computeQuotaPace, 'function', 'pulse-vial-bridge.js must expose computeQuotaPace');
   assert.equal(pvbSrc.includes("'steady'"), false, 'pulse-vial-bridge.js must not emit legacy steady paceTrend');
-  assert.ok(pvbSrc.includes("c:j+'qmark',[D+'pace-trend']:pc.tr"), 'pulse-vial-bridge.js must render .pv-qmark[data-pace-trend]');
-  assert.ok(pvbSrc.includes("mk[ST].left=f0(pc.ex*100)+'%'"), 'pulse-vial-bridge.js must position .pv-qmark with style.left="<pct>%"');
+  assert.ok(pvbSrc.includes("'pv-qmark'") && pvbSrc.includes("'data-pace-trend'"), 'pulse-vial-bridge.js must render .pv-qmark[data-pace-trend]');
+  assert.ok(pvbSrc.includes('markEl.style.left ='), 'pulse-vial-bridge.js must position .pv-qmark with style.left="<pct>%"');
   assert.ok(pvbSrc.includes('#context-card .pv-qrow .pv-qbar{overflow:visible!important}'), '.pv-qbar must allow .pv-qmark overflow:visible');
   assert.ok(pvbSrc.includes(':host([data-pv-light="1"]) .pv-qmark'), '.pv-qmark must support light polarity');
 
-  // Execute qPc directly to verify all 3 trends + idle edge
-  const fnMatch = pvbSrc.match(/qPc=(.*?)(?=,ML=)/);
-  assert.ok(fnMatch, 'Extractable qPc function');
-  const qPc = vm.runInNewContext(`const N=null,WW='weekly';(${fnMatch[1]})`);
+  // Execute computeQuotaPace directly to verify all 3 trends + idle edge
+  const qPc = pvbMod.computeQuotaPace;
   const span5h = 18e6;
   assert.equal(qPc(0.20, span5h * 0.5, '5h')?.tr, 'fast');
   assert.equal(qPc(0.51, span5h * 0.5, '5h')?.tr, 'on_track');
@@ -393,11 +392,11 @@ test('Contract 6 (PR #517 / #516): pulse-vial-bridge emits .pv-qmark[data-pace-t
 
 test('Contract 9 (Q7): pulse-vial-bridge uses subgrid alignment, consumes backend pace/expPct/paceTrend, keeps .pv-qval clean and puts ~ETA in row title', () => {
   const pvbSrc = fs.readFileSync(path.join(ROOT, 'pulse-vial-bridge.js'), 'utf8');
-  assert.ok(pvbSrc.includes("pK.indexOf(o?.pace)"), 'rQ must consume backend pace field');
-  assert.ok(pvbSrc.includes("o?.expPct"), 'rQ must consume backend expPct field');
-  assert.ok(pvbSrc.includes("o?.etaMs"), 'rQ must consume backend etaMs field');
-  assert.ok(pvbSrc.includes("em<m0*.95?' ~'"), 'rQ must compute compact ~ETA when depleting before reset');
-  assert.ok(pvbSrc.includes('grid-template-columns:subgrid!important'), 'QP_CSS must align .pv-qbar tracks via subgrid');
+  assert.ok(pvbSrc.includes('PACE_LEVELS.indexOf(raw?.pace)'), 'renderQuotaSection must consume backend pace field');
+  assert.ok(pvbSrc.includes('raw?.expPct'), 'renderQuotaSection must consume backend expPct field');
+  assert.ok(pvbSrc.includes('raw?.etaMs'), 'renderQuotaSection must consume backend etaMs field');
+  assert.ok(pvbSrc.includes('etaMs < msLeft * 0.95'), 'renderQuotaSection must compute compact ~ETA when depleting before reset');
+  assert.ok(pvbSrc.includes('grid-template-columns:subgrid!important'), 'QUOTA_PACE_CSS must align .pv-qbar tracks via subgrid');
   const pvbMod = require(path.join(ROOT, 'pulse-vial-bridge.js'));
   const { doc, win, body, mkNode } = createMiniDom('/c/99999999-9999-4999-8999-999999999999');
   const origCE = doc.createElement;

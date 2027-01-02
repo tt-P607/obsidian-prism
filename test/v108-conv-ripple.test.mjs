@@ -5,6 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -995,7 +996,7 @@ test('Issue #63 ui-runtime integration: 4-tier convRipple (off/subtle/medium/ful
 
   // Bind host module inside sandbox context so document/window references resolve to sb
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'home-ripple-host.js'), 'utf8'), sb);
-  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8'), sb);
+  vm.runInNewContext(readUiRuntimeSource(), sb);
 
   // 1) Default config (convRipple omitted -> 'off'): 0 intrusion
   sb.__agCsUiMain({ homeLayout: 'off', homeRipple: false, motionLevel: 'ultra', ambientIntensity: '100' });

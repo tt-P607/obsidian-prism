@@ -11,13 +11,24 @@ import { readTranscriptUsageIncremental } from './transcript-incremental-cursor.
 export const MAX_TRANSCRIPT_BYTES = 64 * 1024 * 1024;
 export const MAX_TRANSCRIPT_LINE_BYTES = 512 * 1024;
 
-const { resolveTrustedWindowsGeminiRootJunction } = fsSafe;
+const { resolveTrustedWindowsGeminiRootJunction, isTrustedWindowsGeminiRootJunction } = fsSafe;
 
 async function lstatSafe(targetPath, expectDir) {
   try {
     const stat = await lstat(targetPath);
     return !stat.isSymbolicLink() && (expectDir ? stat.isDirectory() : stat.isFile());
   } catch { return false; }
+}
+
+async function resolveVerifiedLocalAntigravityBase(homeDir) {
+  const geminiRoot = path.join(homeDir, '.gemini');
+  const rawBase = path.join(geminiRoot, 'antigravity');
+  const trustedBase = resolveTrustedWindowsGeminiRootJunction(rawBase, { homeDir });
+  const base = trustedBase || rawBase;
+  const rootOk = (await lstatSafe(geminiRoot, true))
+    || Boolean(trustedBase && isTrustedWindowsGeminiRootJunction(geminiRoot, { homeDir }));
+  if (!rootOk || !(await lstatSafe(base, true))) return null;
+  return base;
 }
 
 export async function hasAnyLocalConversationFile(ids, homeDir = homedir()) {
@@ -32,11 +43,10 @@ export async function hasAnyLocalConversationFile(ids, homeDir = homedir()) {
     if (candidates.length >= 16) break;
   }
   if (!candidates.length) return false;
-  const geminiRoot = path.join(homeDir, '.gemini');
-  const rawBase = path.join(geminiRoot, 'antigravity');
-  const base = resolveTrustedWindowsGeminiRootJunction(rawBase, { homeDir }) || rawBase;
+  const base = await resolveVerifiedLocalAntigravityBase(homeDir);
+  if (!base) return false;
   const convDir = path.join(base, 'conversations');
-  if (!(await lstatSafe(geminiRoot, true)) || !(await lstatSafe(base, true)) || !(await lstatSafe(convDir, true))) return false;
+  if (!(await lstatSafe(convDir, true))) return false;
   return (await Promise.all(
     candidates.flatMap((cid) => [lstatSafe(path.join(convDir, `${cid}.pb`), false), lstatSafe(path.join(convDir, `${cid}.db`), false)])
   )).some(Boolean);
@@ -381,16 +391,13 @@ export async function fetchFullGeneratorMetadata(client, id) {
 export async function resolveLocalTranscriptPath(id, homeDir = homedir()) {
   const cid = String(id || '').trim().toLowerCase();
   if (!homeDir || typeof homeDir !== 'string' || !GUID_RE.test(cid)) return null;
-  const geminiRoot = path.join(homeDir, '.gemini');
-  const rawBase = path.join(geminiRoot, 'antigravity');
-  const base = resolveTrustedWindowsGeminiRootJunction(rawBase, { homeDir }) || rawBase;
+  const base = await resolveVerifiedLocalAntigravityBase(homeDir);
+  if (!base) return null;
   const brainDir = path.join(base, 'brain');
   const convDir = path.join(brainDir, cid);
   const sysDir = path.join(convDir, '.system_generated');
   const logsDir = path.join(sysDir, 'logs');
   if (
-    !(await lstatSafe(geminiRoot, true)) ||
-    !(await lstatSafe(base, true)) ||
     !(await lstatSafe(brainDir, true)) ||
     !(await lstatSafe(convDir, true)) ||
     !(await lstatSafe(sysDir, true)) ||

@@ -1,0 +1,116 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true,
+    "defaultBranch": "main"
+  },
+  "files": {
+    "ignoreUnknown": true,
+    "includes": [
+      "**",
+      "!node_modules",
+      "!dist",
+      "!coverage",
+      "!package-lock.json",
+      "!installer",
+      "!tools/wgc-scene-bridge"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineEnding": "lf",
+    "lineWidth": 120
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "always",
+      "trailingCommas": "es5"
+    }
+  },
+  "css": {
+    "formatter": {
+      "enabled": true
+    },
+    "linter": {
+      "enabled": true
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "a11y": {
+        "noSvgWithoutTitle": "off",
+        "useSemanticElements": "off",
+        "useFocusableInteractive": "off",
+        "useValidAnchor": "off"
+      },
+      "correctness": {
+        "noInnerDeclarations": "off",
+        "noUndeclaredVariables": "error"
+      },
+      "style": {
+        "noParameterAssign": "off",
+        "noDescendingSpecificity": "off",
+        "useTemplate": "off",
+        "useExponentiationOperator": "off",
+        "useSingleVarDeclarator": "off",
+        "noUnusedTemplateLiteral": "off"
+      },
+      "complexity": {
+        "noImportantStyles": "off",
+        "noCommaOperator": "off",
+        "noForEach": "off",
+        "useArrowFunction": "off",
+        "useOptionalChain": "off"
+      },
+      "suspicious": {
+        "useIterableCallbackReturn": "off",
+        "noRedundantUseStrict": "off",
+        "noAssignInExpressions": "off",
+        "noControlCharactersInRegex": "off",
+        "noEmptyBlockStatements": "off",
+        "noDoubleEquals": "warn",
+        "noShadowRestrictedNames": "warn"
+      },
+      "performance": {
+        "noDelete": "off"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "ui-runtime.js",
+        "src/runtime/ui-core/**",
+        "ripple-core.js",
+        "src/runtime/ripple-core/**",
+        "vendor/periodic-picker/keyboard-3d-gl.js",
+        "vendor/periodic-picker/periodic-picker.js",
+        "vendor/periodic-picker/gl/**",
+        "vendor/periodic-picker/picker/**"
+      ],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUndeclaredVariables": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["vendor/side-panel-vtabs/*.js"],
+      "javascript": {
+        "globals": ["__vtabsInit"]
+      }
+    }
+  ],
+  "assist": {
+    "enabled": false
+  }
+}

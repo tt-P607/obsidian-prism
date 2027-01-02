@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const { createWorkbenchServer, DEFAULT_TOKENS, validateAndNormalizeTokens } = require('../workbench/server.cjs');
@@ -231,7 +232,7 @@ test('workbench & host runtime enforce GPU compositor optimization, 32% aura hei
   ]
     .map((rel) => fs.readFileSync(path.resolve(import.meta.dirname, '..', rel), 'utf8'))
     .join('\n');
-  const runtimeSrc = fs.readFileSync(runtimePath, 'utf8') + '\n' + extractedParts;
+  const runtimeSrc = readUiRuntimeSource() + '\n' + extractedParts;
 
   // 1. Composer send/cancel & sidebar running indicator parity
   assert.ok(src.includes('ag-v2-send-btn'));

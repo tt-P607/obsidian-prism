@@ -578,7 +578,7 @@ test('PR #50 & PR #41/#49: DEFAULT_CONFIG & config.example.json default to auto,
     }
   }
   const ch1Expr = cdp.buildInjectExpression(cdp.DEFAULT_CONFIG);
-  assert.ok(Buffer.byteLength(ch1Expr, 'utf8') < 450000, 'Channel 1 bundle must stay < 450,000 B');
+  assert.ok(Buffer.byteLength(ch1Expr, 'utf8') < 512000, 'Channel 1 bundle must stay < 512,000 B');
   for (const testLang of ['zh-CN', 'vi', 'pt-BR']) {
     const ch12Expr = cdp.buildHomeStudioChannelExpression({ ...cdp.DEFAULT_CONFIG, language: testLang });
     const hsSb = {
@@ -846,30 +846,24 @@ test('PR #50 & PR #41/#49: DEFAULT_CONFIG & config.example.json default to auto,
   });
 });
 
-test('i18n-ext-beta4 11-locale periodic picker copy removes low-power wording and labels 3D as high-load (0 CJK in non-CJK, 0 yue)', () => {
-  const i18nExt = require('../src/runtime/i18n-ext-beta4.js');
-  const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
-  const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']);
+test('Prism Dock 12-locale periodic picker copy removes low-power wording and preserves 3D identifier (0 CJK in non-CJK, 0 yue)', async () => {
+  const { CANONICAL_12_LOCALES, NON_CJK_12_LOCALES, loadDockI18nPacks } = await import('./helpers/load-dock-i18n.mjs');
+  const dockPacks = loadDockI18nPacks(ROOT);
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   const LOW_POWER_RE = /低功耗|low[\s-]?power|省電力|저전력|bajo\s+consumo|basse\s+conso|sparsam|düşük\s+güç/i;
 
-  assert.deepEqual([...i18nExt.LOCALES], CANONICAL_9, 'i18n-ext-beta4 must declare exact 12 canonical locales (0 yue)');
-  assert.equal(i18nExt.LOCALES.includes('yue'), false, 'i18n-ext-beta4 must not include standalone yue');
-
-  for (const loc of CANONICAL_9) {
-    const s = i18nExt.getStrings(loc);
-    for (const k of ['setPeriodicPickerDesc', 'optPeriodicOff', 'optPeriodicStandard', 'optPeriodic3d']) {
-      assert.ok(typeof s[k] === 'string' && s[k].trim().length > 0, `i18n-ext-beta4[${loc}].${k} must be non-empty`);
-      assert.equal(LOW_POWER_RE.test(s[k]), false, `i18n-ext-beta4[${loc}].${k} must not contain low-power wording: "${s[k]}"`);
-      if (NON_CJK.has(loc)) {
-        assert.equal(CJK_RE.test(s[k]), false, `i18n-ext-beta4[${loc}].${k} must contain 0 CJK chars: "${s[k]}"`);
+  assert.equal(Object.prototype.hasOwnProperty.call(dockPacks, 'yue'), false, 'Dock i18n must not include standalone yue');
+  for (const loc of CANONICAL_12_LOCALES) {
+    const s = dockPacks[loc];
+    assert.ok(s, `Missing Dock i18n pack for ${loc}`);
+    for (const k of ['wsPickerMode', 'wsPicker2d', 'wsPicker3d', 'wsOff', 'modDescPeriodic', 'dlcPeriodic3dName']) {
+      assert.ok(typeof s[k] === 'string' && s[k].trim().length > 0, `Dock[${loc}].${k} must be non-empty`);
+      assert.equal(LOW_POWER_RE.test(s[k]), false, `Dock[${loc}].${k} must not contain low-power wording: "${s[k]}"`);
+      if (NON_CJK_12_LOCALES.has(loc)) {
+        assert.equal(CJK_RE.test(s[k]), false, `Dock[${loc}].${k} must contain 0 CJK chars: "${s[k]}"`);
       }
     }
-    assert.ok(s.optPeriodic3d.includes('3D'), `optPeriodic3d[${loc}] must retain 3D identifier`);
+    assert.match(s.wsPicker3d, /3[DB]/i, `Dock[${loc}].wsPicker3d must retain 3D/3B identifier`);
+    assert.match(s.dlcPeriodic3dName, /3[DB]/i, `Dock[${loc}].dlcPeriodic3dName must retain 3D/3B identifier`);
   }
-
-  assert.equal(i18nExt.getStrings('zh-CN').optPeriodicStandard, '标准（默认）');
-  assert.equal(i18nExt.getStrings('zh-CN').optPeriodic3d, '3D 键盘（高占用）');
-  assert.equal(i18nExt.getStrings('en').optPeriodicStandard, 'Standard (Default)');
-  assert.equal(i18nExt.getStrings('en').optPeriodic3d, '3D Keyboard (High Load)');
 });

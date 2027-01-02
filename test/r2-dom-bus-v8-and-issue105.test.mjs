@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -541,7 +542,7 @@ test('MO convergence into dom-bus & offscreen skipping across host-i18n, omni-cl
   wbBus.destroy(wbEnv.doc, wbEnv.win);
 
   // 3) Static architectural verification across all R2 targets
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   assert.equal(/\bnew\s+Proxy\b/.test(uiSrc), false, 'ui-runtime.js must contain 0 new Proxy allocations');
   assert.equal(/(?:Array\.from|AF)\s*\([^)]*\.children\b/.test(uiSrc), false, 'ui-runtime.js must contain 0 Array.from/AF(*.children) allocations');
   assert.ok(uiSrc.includes('PICK_SETS') && !uiSrc.includes("s.split('|').includes(v)"), 'ui-runtime.js pickOf must use cached Set');

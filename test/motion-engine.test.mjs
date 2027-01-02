@@ -5,6 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1625,7 +1626,7 @@ test('smooth-caret aligns trailing ZWSP/BOM text node after inline Quote pill an
 test('ui-runtime invalidates smooth-caret selection and queues lightweight caret sync on in-editor decorator mount without waking composer clearance scan', () => {
   const vm = require('node:vm');
   const cdp = require(path.join(ROOT_DIR, 'cdp.js'));
-  const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const mos = [];
   const makeNode = (tag, attrsObj = {}) => {
     const attrs = new Map(Object.entries(attrsObj));

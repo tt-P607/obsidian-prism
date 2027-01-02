@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { listCommonCsFiles, listSetupCsFiles, listWatcherCsFiles, readCommonCs, readSetupCs, readWatcherCs } from './helpers/read-cs-sources.mjs';
 import { buildInstaller } from '../scripts/build-installer.mjs';
 
 const require = createRequire(import.meta.url);
@@ -46,10 +47,9 @@ function runExeAllowFail(exePath, args, timeoutMs = 25000, customEnv = null) {
 
 test('all hardened installer source files use pure LF and UTF-8 without BOM', () => {
   const files = [
-    path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'),
-    path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
-    path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'),
-    path.join(ROOT_DIR, 'installer', 'watcher', 'OneShotRelaunch.cs'),
+    ...listSetupCsFiles({ root: ROOT_DIR }),
+    ...listCommonCsFiles({ root: ROOT_DIR, includeInstallManifest: true }),
+    ...listWatcherCsFiles({ root: ROOT_DIR }),
     path.join(ROOT_DIR, 'installer', 'macos', 'Setup', 'main.swift'),
     path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'CdpClient.swift'),
     path.join(ROOT_DIR, 'tools', 'install-plugin.cjs'),
@@ -127,9 +127,7 @@ test(
           '/r:System.dll',
           '/r:System.Core.dll',
           '/r:System.Net.Http.dll',
-          path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
+          ...listCommonCsFiles({ root: ROOT_DIR }),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -468,7 +466,7 @@ test('tools/install-plugin.cjs overwrites read-only files cleanly, preserves sym
 });
 
 test('Windows CdpClient and macOS Setup main.swift contain v1.0.7-beta.3 installer hardening contracts', () => {
-  const cdpCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'), 'utf8');
+  const cdpCs = readCommonCs();
   assert.ok(cdpCs.includes('IsSafeNonRedirectReparseTag'), 'CdpClient.cs must distinguish safe WOF/Cloud reparse tags');
   assert.ok(cdpCs.includes('IsUnsafeReparsePoint'), 'CdpClient.cs must expose IsUnsafeReparsePoint');
   assert.ok(cdpCs.includes('ClearReadOnlyAndHiddenAttributes'), 'CdpClient.cs must clear ReadOnly/Hidden before overwrite');
@@ -476,7 +474,7 @@ test('Windows CdpClient and macOS Setup main.swift contain v1.0.7-beta.3 install
   assert.ok(cdpCs.includes('"--import="'), 'CdpClient.cs FindBareAntigravityMainProcess must exclude --import= sidecars');
   assert.ok(cdpCs.includes('out int skippedCount'), 'CdpClient.cs EnsureAntigravityShortcutsOptIn must report skipped shortcuts');
 
-  const setupCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'), 'utf8');
+  const setupCs = readSetupCs();
   assert.ok(setupCs.includes('class InstallerStepException'), 'Program.cs must carry structured step/path diagnostics');
   assert.ok(setupCs.includes('WriteZipEntryWithRetry'), 'Program.cs must retry locked/readonly ZIP writes');
   assert.ok(setupCs.includes('TryCleanupLegacySiblingPluginDir'), 'Program.cs must clean legacy antigravity-prism sibling');
@@ -563,9 +561,7 @@ test(
           '/r:System.dll',
           '/r:System.Core.dll',
           '/r:System.Net.Http.dll',
-          path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
+          ...listCommonCsFiles({ root: ROOT_DIR }),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -594,7 +590,16 @@ test(
 );
 
 test('tools/install-plugin.cjs enforces POSIX least-privilege chmod, atomic upgrade engine (0 raw copyFileSync), and thought-cache symlink guard', () => {
-  const src = fs.readFileSync(path.join(ROOT_DIR, 'tools', 'install-plugin.cjs'), 'utf8');
+  const installerDir = path.join(ROOT_DIR, 'src', 'platform', 'install-plugin');
+  const installerModules = fs
+    .readdirSync(installerDir)
+    .filter((f) => f.endsWith('.cjs'))
+    .sort()
+    .map((f) => fs.readFileSync(path.join(installerDir, f), 'utf8'));
+  const src = [
+    fs.readFileSync(path.join(ROOT_DIR, 'tools', 'install-plugin.cjs'), 'utf8'),
+    ...installerModules,
+  ].join('\n');
   assert.ok(src.includes('process.platform === "win32"'), 'clearReadOnlyIfRegularFile must branch on win32 vs POSIX');
   assert.ok(src.includes('(st.mode & 0o200) === 0'), 'POSIX clearReadOnlyIfRegularFile must only add owner write bit when missing');
   assert.ok(src.includes('(st.mode & 0o777) | 0o200'), 'POSIX clearReadOnlyIfRegularFile must preserve existing bits without making files world-writable');
@@ -706,17 +711,17 @@ test('macOS CdpClient.swift, macOS Setup main.swift, and Windows watcher/setup c
     'main.swift copyItemSafelyWithRetry must copy to unique tmp path first and roll back on replacement failure'
   );
 
-  const watcherCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'), 'utf8');
+  const watcherCs = readWatcherCs();
   assert.ok(watcherCs.includes('IsUnsafeReparsePoint(_pidFile)'), 'watcher Program.cs must guard _pidFile against unsafe reparse points');
   assert.ok(watcherCs.includes('IsUnsafeReparsePoint(_logFile)'), 'watcher Program.cs must guard _logFile against unsafe reparse points');
 
-  const setupCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'), 'utf8');
+  const setupCs = readSetupCs();
   assert.ok(setupCs.includes('bool movedToOld = false;'), 'setup Program.cs must track movedToOld for PE rollback');
   assert.ok(setupCs.includes('File.Move(staleOld, destPath)'), 'setup Program.cs must roll back staleOld when stage-2 PE replacement fails');
   assert.ok(setupCs.includes('QuotePathArgumentStrict'), 'setup Program.cs must validate and quote custom path arguments');
   assert.ok(setupCs.includes('depth > 8'), 'setup Program.cs CleanupStaleOldFiles must recurse safely with max depth 8');
 
-  const cdpCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'), 'utf8');
+  const cdpCs = readCommonCs();
   assert.ok(cdpCs.includes('ERROR_FILE_NOT_FOUND'), 'CdpClient.cs IsUnsafeReparsePoint must check Win32 ERROR_FILE_NOT_FOUND');
   assert.ok(cdpCs.includes('ERROR_PATH_NOT_FOUND'), 'CdpClient.cs IsUnsafeReparsePoint must check Win32 ERROR_PATH_NOT_FOUND');
   assert.ok(cdpCs.includes('HasUnsafeReparsePointInChain'), 'CdpClient.cs must verify ~/.gemini -> cfgDir ancestor chain');
@@ -893,12 +898,8 @@ test(
           '/r:System.IO.Compression.FileSystem.dll',
           '/r:System.Net.Http.dll',
           '/r:System.Windows.Forms.dll',
-          path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'InstallManifest.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'GeneratedSsot.g.cs'),
-          path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'),
+          ...listCommonCsFiles({ root: ROOT_DIR, includeInstallManifest: true }),
+          ...listSetupCsFiles({ root: ROOT_DIR }),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -954,7 +955,7 @@ test(
 );
 
 test('PID reuse & ancestor-chain hardening contracts across Windows C# and macOS Swift installers', () => {
-  const cdpCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'), 'utf8');
+  const cdpCs = readCommonCs();
   assert.ok(
     cdpCs.includes('QueryWindowsProcessCommandLine(proc.Id, false, out accessDenied)'),
     'CdpClient.cs IsExpectedPrismDaemonProcess must inspect PEB command line for node/watcher processes'
@@ -964,7 +965,7 @@ test('PID reuse & ancestor-chain hardening contracts across Windows C# and macOS
     'CdpClient.cs must require exact obsidian-prism-watcher name before bypassing PEB command line check'
   );
 
-  const setupCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'), 'utf8');
+  const setupCs = readSetupCs();
   assert.ok(
     setupCs.includes('AssertNoReparsePointChain(installDir, ResolveInstallChainStopRoot(installDir))'),
     'setup Program.cs must validate installDir ancestor chain up to ResolveInstallChainStopRoot'
@@ -1092,9 +1093,7 @@ test(
           '/r:System.dll',
           '/r:System.Core.dll',
           '/r:System.Net.Http.dll',
-          path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
+          ...listCommonCsFiles({ root: ROOT_DIR }),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -1155,4 +1154,339 @@ test(
     }
   }
 );
+
+test(
+  'P0-3 regression (Windows C#): IsUnsafeDirectoryChain walks non-.gemini ancestors, PurgeUserPluginData/RunUninstall/Backup block ancestor junctions & backup writes atomically',
+  { skip: process.platform !== 'win32' ? 'Windows-only NTFS ancestor-chain probe' : false },
+  () => {
+    const csc = findCsc();
+    assert.ok(csc, 'Expected .NET Framework csc.exe on Windows');
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-prism-p0-3-chain-'));
+    const cleanupJunctions = [];
+    try {
+      const victimDir = path.join(tmpDir, 'victim');
+      const victimTelemetry = path.join(victimDir, 'obsidian-prism', 'telemetry');
+      const victimPlugin = path.join(victimDir, 'nested', 'obsidian-prism-plugin');
+      const victimInstall = path.join(victimDir, 'nested', 'obsidian-prism-install');
+      const victimHostCfg = path.join(victimDir, 'host-cfg');
+      for (const d of [victimTelemetry, victimPlugin, victimInstall, victimHostCfg]) {
+        fs.mkdirSync(d, { recursive: true });
+      }
+      const victimTelFile = path.join(victimTelemetry, 'keep-tel.json');
+      const victimPlugFile = path.join(victimPlugin, 'keep-plug.txt');
+      const victimInstFile = path.join(victimInstall, 'keep-inst.txt');
+      fs.writeFileSync(victimTelFile, 'KEEP_TEL', 'utf8');
+      fs.writeFileSync(victimPlugFile, 'KEEP_PLUG', 'utf8');
+      fs.writeFileSync(victimInstFile, 'KEEP_INST', 'utf8');
+
+      const evilAncestor = path.join(tmpDir, 'evil-ancestor');
+      execFileSync('cmd.exe', ['/c', 'mklink', '/J', evilAncestor, victimDir], { stdio: 'ignore' });
+      cleanupJunctions.push(evilAncestor);
+
+      const safeRoot = path.join(tmpDir, 'safe-root');
+      const safeGeminiCfg = path.join(safeRoot, '.gemini', 'config');
+      const safePluginDir = path.join(safeGeminiCfg, 'plugins', 'obsidian-prism');
+      const safeInstallDir = path.join(safeRoot, 'install-dir');
+      for (const d of [safePluginDir, safeInstallDir]) fs.mkdirSync(d, { recursive: true });
+      fs.writeFileSync(path.join(safeInstallDir, 'config.json'), '{"palette":"warm"}', 'utf8');
+
+      const probeCs = path.join(tmpDir, 'P03ChainProbe.cs');
+      const probeExe = path.join(tmpDir, 'P03ChainProbe.exe');
+      fs.writeFileSync(
+        probeCs,
+        [
+          'using System;',
+          'using System.Collections.Generic;',
+          'using System.IO;',
+          'using System.Reflection;',
+          'using AgyClaudeStyle;',
+          'using AgyClaudeStyle.Installer;',
+          'class P03ChainProbe {',
+          '  static void Main(string[] args) {',
+          '    string evilNonGeminiSub = args[0];',
+          '    string safeSub = args[1];',
+          '    string evilTelDir = args[2];',
+          '    string evilPlugDir = args[3];',
+          '    string evilInstDir = args[4];',
+          '    string evilHostCfgDir = args[5];',
+          '    string safeInstallDir = args[6];',
+          '    string safePluginDir = args[7];',
+          '    string safeHostCfgDir = args[8];',
+          '',
+          '    bool nonGeminiChainUnsafe = CdpHelper.IsUnsafeDirectoryChain(evilNonGeminiSub);',
+          '    bool safeChainUnsafe = CdpHelper.IsUnsafeDirectoryChain(safeSub);',
+          '',
+          '    // Test PurgeUserPluginData rejects AG_PRISM_TELEMETRY_DIR traversing evil ancestor junction under TEMP',
+          '    Environment.SetEnvironmentVariable("AG_PRISM_GEMINI_CONFIG_DIR", safeHostCfgDir);',
+          '    Environment.SetEnvironmentVariable("AG_PRISM_TELEMETRY_DIR", evilTelDir);',
+          '    var purgeMi = typeof(InstallerCore).GetMethod("PurgeUserPluginData", BindingFlags.Static | BindingFlags.NonPublic);',
+          '    purgeMi.Invoke(null, new object[] { safePluginDir });',
+          '',
+          '    // Test BackupUserConfigBeforeUninstall refuses evil ancestor hostCfgDir, and succeeds atomically on safe hostCfgDir',
+          '    var backupMi = typeof(InstallerCore).GetMethod("BackupUserConfigBeforeUninstall", BindingFlags.Static | BindingFlags.NonPublic);',
+          '    Environment.SetEnvironmentVariable("AG_PRISM_GEMINI_CONFIG_DIR", evilHostCfgDir);',
+          '    backupMi.Invoke(null, new object[] { safeInstallDir, safePluginDir });',
+          '    bool wroteToEvilHostCfg = File.Exists(Path.Combine(evilHostCfgDir, "obsidian-prism-config.backup.json"));',
+          '',
+          '    Environment.SetEnvironmentVariable("AG_PRISM_GEMINI_CONFIG_DIR", safeHostCfgDir);',
+          '    backupMi.Invoke(null, new object[] { safeInstallDir, safePluginDir });',
+          '    bool wroteToSafeHostCfg = File.Exists(Path.Combine(safeHostCfgDir, "obsidian-prism-config.backup.json"));',
+          '    int tmpLeftovers = Directory.GetFiles(safeHostCfgDir, "obsidian-prism-config.backup.json.tmp.*").Length;',
+          '',
+          '    // Test RunUninstall refuses deleting pluginDir and installDir traversing evil ancestor junction',
+          '    Environment.SetEnvironmentVariable("AG_PRISM_TELEMETRY_DIR", null);',
+          '    var opts = new InstallerOptions();',
+          '    opts.InstallDir = evilInstDir;',
+          '    opts.PluginDir = evilPlugDir;',
+          '    opts.NoKillLegacy = true;',
+          '    opts.NoAutostart = true;',
+          '    opts.NoNativeDaemon = true;',
+          '    opts.NoRelaunchPrompt = true;',
+          '    opts.PurgeData = false;',
+          '    InstallerCore.RunUninstall(opts, null);',
+          '',
+          '    var res = new Dictionary<string, object>(StringComparer.Ordinal) {',
+          '      { "nonGeminiChainUnsafe", nonGeminiChainUnsafe },',
+          '      { "safeChainUnsafe", safeChainUnsafe },',
+          '      { "wroteToEvilHostCfg", wroteToEvilHostCfg },',
+          '      { "wroteToSafeHostCfg", wroteToSafeHostCfg },',
+          '      { "tmpLeftovers", tmpLeftovers }',
+          '    };',
+          '    Console.Write(MiniJson.Stringify(res, false));',
+          '  }',
+          '}',
+        ].join('\n'),
+        'utf8'
+      );
+
+      execFileSync(
+        csc,
+        [
+          '/nologo',
+          '/utf8output',
+          '/codepage:65001',
+          '/warnaserror',
+          '/target:exe',
+          '/main:P03ChainProbe',
+          `/out:${probeExe}`,
+          '/r:System.dll',
+          '/r:System.Core.dll',
+          '/r:System.Drawing.dll',
+          '/r:System.IO.Compression.dll',
+          '/r:System.IO.Compression.FileSystem.dll',
+          '/r:System.Net.Http.dll',
+          '/r:System.Windows.Forms.dll',
+          ...listCommonCsFiles({ root: ROOT_DIR, includeInstallManifest: true }),
+          ...listSetupCsFiles({ root: ROOT_DIR }),
+          probeCs,
+        ],
+        { stdio: 'pipe' }
+      );
+
+      const probeEnv = {
+        ...process.env,
+        APPDATA: path.join(tmpDir, 'appdata'),
+        AG_PRISM_SHORTCUT_DIRS: path.join(tmpDir, 'shortcuts'),
+        PRISM_NO_RELAUNCH_PROMPT: '1',
+      };
+      delete probeEnv.AG_CDP_PORT;
+      const out = JSON.parse(
+        execFileSync(
+          probeExe,
+          [
+            path.join(evilAncestor, 'nested', 'obsidian-prism-plugin'),
+            safeInstallDir,
+            path.join(evilAncestor, 'obsidian-prism', 'telemetry'),
+            path.join(evilAncestor, 'nested', 'obsidian-prism-plugin'),
+            path.join(evilAncestor, 'nested', 'obsidian-prism-install'),
+            path.join(evilAncestor, 'host-cfg'),
+            safeInstallDir,
+            safePluginDir,
+            safeGeminiCfg,
+          ],
+          { encoding: 'utf8', env: probeEnv }
+        )
+      );
+
+      assert.equal(out.nonGeminiChainUnsafe, true, 'IsUnsafeDirectoryChain must walk ancestors even on non-.gemini paths');
+      assert.equal(out.safeChainUnsafe, false, 'Normal non-.gemini directory under TEMP must be accepted');
+      assert.equal(out.wroteToEvilHostCfg, false, 'BackupUserConfigBeforeUninstall must refuse ancestor junction hostCfgDir');
+      assert.equal(out.wroteToSafeHostCfg, true, 'BackupUserConfigBeforeUninstall must atomically write backup on safe dir');
+      assert.equal(out.tmpLeftovers, 0, 'Atomic backup must leave zero .tmp.* leftovers');
+      assert.equal(fs.readFileSync(victimTelFile, 'utf8'), 'KEEP_TEL', 'PurgeUserPluginData must NOT delete AG_PRISM_TELEMETRY_DIR behind ancestor junction');
+      assert.equal(fs.readFileSync(victimPlugFile, 'utf8'), 'KEEP_PLUG', 'RunUninstall must NOT delete pluginDir behind ancestor junction');
+      assert.equal(fs.readFileSync(victimInstFile, 'utf8'), 'KEEP_INST', 'RunUninstall must NOT delete installDir behind ancestor junction');
+    } finally {
+      for (const j of cleanupJunctions) {
+        try { execFileSync('cmd.exe', ['/c', 'rmdir', j], { stdio: 'ignore' }); } catch {}
+      }
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
+);
+
+test(
+  'R2-P1-3 & R2-P2-9 regression (Windows C#): PRISM_USAGE_CACHE_PATH blocks ancestor junction, AssertNoReparsePointChain fails closed on non-ancestor stopRoot, geminiRoot validates .gemini, and ReadOnly config.json backs up twice cleanly',
+  { skip: process.platform !== 'win32' ? 'Windows-only NTFS R2 hardening probe' : false },
+  () => {
+    const csc = findCsc();
+    assert.ok(csc, 'Expected .NET Framework csc.exe on Windows');
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-prism-r2-p1-3-'));
+    const cleanupJunctions = [];
+    try {
+      const victimDir = path.join(tmpDir, 'victim');
+      const victimGeminiCfg = path.join(victimDir, '.gemini', 'config');
+      fs.mkdirSync(victimGeminiCfg, { recursive: true });
+      const victimUsage = path.join(victimGeminiCfg, 'obsidian-prism-usage-rollup-cache.json');
+      const victimWal = `${victimUsage}.wal.jsonl`;
+      fs.writeFileSync(victimUsage, '{"keep":true}', 'utf8');
+      fs.writeFileSync(victimWal, '{"op":"keep"}\n', 'utf8');
+
+      const evilAncestor = path.join(tmpDir, 'evil-ancestor');
+      execFileSync('cmd.exe', ['/c', 'mklink', '/J', evilAncestor, victimDir], { stdio: 'ignore' });
+      cleanupJunctions.push(evilAncestor);
+
+      const safeRoRoot = path.join(tmpDir, 'ro-backup');
+      const safeRoInstall = path.join(safeRoRoot, 'install');
+      const safeRoPlugin = path.join(safeRoRoot, '.gemini', 'config', 'plugins', 'obsidian-prism');
+      const safeRoCfgDir = path.join(safeRoRoot, '.gemini', 'config');
+      for (const d of [safeRoInstall, safeRoPlugin]) fs.mkdirSync(d, { recursive: true });
+      const roCfgFile = path.join(safeRoInstall, 'config.json');
+      fs.writeFileSync(roCfgFile, '{"palette":"warm","round":1}', 'utf8');
+
+      const probeCs = path.join(tmpDir, 'R2SecChainProbe.cs');
+      const probeExe = path.join(tmpDir, 'R2SecChainProbe.exe');
+      fs.writeFileSync(
+        probeCs,
+        [
+          'using System;',
+          'using System.Collections.Generic;',
+          'using System.IO;',
+          'using System.Reflection;',
+          'using AgyClaudeStyle;',
+          'using AgyClaudeStyle.Installer;',
+          'class R2SecChainProbe {',
+          '  static void Main(string[] args) {',
+          '    string evilCfgDir = args[0];',
+          '    string evilUsageFile = args[1];',
+          '    string safeRoInstall = args[2];',
+          '    string safeRoPlugin = args[3];',
+          '    string safeRoCfgDir = args[4];',
+          '    string roCfgFile = args[5];',
+          '    string tmpRoot = args[6];',
+          '',
+          '    // 1) R2-P1-3: PRISM_USAGE_CACHE_PATH behind ancestor junction must NOT delete victim .json or .wal.jsonl',
+          '    Environment.SetEnvironmentVariable("AG_PRISM_GEMINI_CONFIG_DIR", evilCfgDir);',
+          '    Environment.SetEnvironmentVariable("PRISM_USAGE_CACHE_PATH", evilUsageFile);',
+          '    var purgeMi = typeof(InstallerCore).GetMethod("PurgeUserPluginData", BindingFlags.Static | BindingFlags.NonPublic);',
+          '    purgeMi.Invoke(null, new object[] { Path.Combine(evilCfgDir, "plugins", "obsidian-prism") });',
+          '',
+          '    // 2) R2-P2-9(1a): AssertNoReparsePointChain throws Fail-Closed when stopAtRoot is NOT an ancestor',
+          '    bool nonAncestorThrew = false;',
+          '    try {',
+          '      CdpHelper.AssertNoReparsePointChain(safeRoInstall, Path.Combine(tmpRoot, "unrelated-root"));',
+          '    } catch (InvalidOperationException) {',
+          '      nonAncestorThrew = true;',
+          '    }',
+          '',
+          '    // 3) R2-P2-9(1b): geminiRoot="C:\\\\" must NOT whitelist C:\\\\telemetry or C:\\\\addons',
+          '    var telMi = typeof(InstallerCore).GetMethod("IsAllowedTelemetryOverrideDir", BindingFlags.Static | BindingFlags.NonPublic);',
+          '    var addMi = typeof(InstallerCore).GetMethod("IsAllowedAddonsOverrideDir", BindingFlags.Static | BindingFlags.NonPublic);',
+          '    object[] telArgs = new object[] { @"C:\\obsidian-prism\\telemetry", @"C:\\", null };',
+          '    object[] addArgs = new object[] { @"C:\\obsidian-prism\\addons", @"C:\\", null };',
+          '    bool telAllowedUnderDriveRoot = (bool)telMi.Invoke(null, telArgs);',
+          '    bool addAllowedUnderDriveRoot = (bool)addMi.Invoke(null, addArgs);',
+          '',
+          '    // 4) R2-P2-9(2): ReadOnly config.json backs up twice consecutively via AtomicReplaceFile with 0 leftovers',
+          '    Environment.SetEnvironmentVariable("AG_PRISM_GEMINI_CONFIG_DIR", safeRoCfgDir);',
+          '    Environment.SetEnvironmentVariable("PRISM_USAGE_CACHE_PATH", null);',
+          '    File.SetAttributes(roCfgFile, FileAttributes.ReadOnly);',
+          '    var backupMi = typeof(InstallerCore).GetMethod("BackupUserConfigBeforeUninstall", BindingFlags.Static | BindingFlags.NonPublic);',
+          '    backupMi.Invoke(null, new object[] { safeRoInstall, safeRoPlugin });',
+          '    string backupFile = Path.Combine(safeRoCfgDir, "obsidian-prism-config.backup.json");',
+          '    bool firstExists = File.Exists(backupFile);',
+          '    // Force existing backup ReadOnly too, then run a second backup with updated content',
+          '    if (firstExists) File.SetAttributes(backupFile, FileAttributes.ReadOnly);',
+          '    File.SetAttributes(roCfgFile, FileAttributes.Normal);',
+          '    File.WriteAllText(roCfgFile, "{\\"palette\\":\\"nord\\",\\"round\\":2}");',
+          '    File.SetAttributes(roCfgFile, FileAttributes.ReadOnly);',
+          '    backupMi.Invoke(null, new object[] { safeRoInstall, safeRoPlugin });',
+          '    string secondBody = File.Exists(backupFile) ? File.ReadAllText(backupFile) : "";',
+          '    int tmpLeftovers = Directory.GetFiles(safeRoCfgDir, "obsidian-prism-config.backup.json.tmp.*").Length;',
+          '    File.SetAttributes(roCfgFile, FileAttributes.Normal);',
+          '    if (File.Exists(backupFile)) File.SetAttributes(backupFile, FileAttributes.Normal);',
+          '',
+          '    var res = new Dictionary<string, object>(StringComparer.Ordinal) {',
+          '      { "nonAncestorThrew", nonAncestorThrew },',
+          '      { "telAllowedUnderDriveRoot", telAllowedUnderDriveRoot },',
+          '      { "addAllowedUnderDriveRoot", addAllowedUnderDriveRoot },',
+          '      { "firstExists", firstExists },',
+          '      { "secondHasRound2", secondBody.Contains("\\"round\\":2") },',
+          '      { "tmpLeftovers", tmpLeftovers }',
+          '    };',
+          '    Console.Write(MiniJson.Stringify(res, false));',
+          '  }',
+          '}',
+        ].join('\n'),
+        'utf8'
+      );
+
+      execFileSync(
+        csc,
+        [
+          '/nologo',
+          '/utf8output',
+          '/codepage:65001',
+          '/warnaserror',
+          '/target:exe',
+          '/main:R2SecChainProbe',
+          `/out:${probeExe}`,
+          '/r:System.dll',
+          '/r:System.Core.dll',
+          '/r:System.Drawing.dll',
+          '/r:System.IO.Compression.dll',
+          '/r:System.IO.Compression.FileSystem.dll',
+          '/r:System.Net.Http.dll',
+          '/r:System.Windows.Forms.dll',
+          ...listCommonCsFiles({ root: ROOT_DIR, includeInstallManifest: true }),
+          ...listSetupCsFiles({ root: ROOT_DIR }),
+          probeCs,
+        ],
+        { stdio: 'pipe' }
+      );
+
+      const out = JSON.parse(
+        execFileSync(
+          probeExe,
+          [
+            path.join(evilAncestor, '.gemini', 'config'),
+            path.join(evilAncestor, '.gemini', 'config', 'obsidian-prism-usage-rollup-cache.json'),
+            safeRoInstall,
+            safeRoPlugin,
+            safeRoCfgDir,
+            roCfgFile,
+            tmpDir,
+          ],
+          { encoding: 'utf8' }
+        )
+      );
+
+      assert.equal(fs.readFileSync(victimUsage, 'utf8'), '{"keep":true}', 'R2-P1-3: PRISM_USAGE_CACHE_PATH behind ancestor junction must NOT delete victim .json');
+      assert.equal(fs.readFileSync(victimWal, 'utf8'), '{"op":"keep"}\n', 'R2-P1-3: PRISM_USAGE_CACHE_PATH behind ancestor junction must NOT delete victim .wal.jsonl');
+      assert.equal(out.nonAncestorThrew, true, 'R2-P2-9: AssertNoReparsePointChain must fail closed when stopAtRoot is not an ancestor');
+      assert.equal(out.telAllowedUnderDriveRoot, false, 'R2-P2-9: geminiRoot=C:\\ must not whitelist C:\\obsidian-prism\\telemetry');
+      assert.equal(out.addAllowedUnderDriveRoot, false, 'R2-P2-9: geminiRoot=C:\\ must not whitelist C:\\obsidian-prism\\addons');
+      assert.equal(out.firstExists, true, 'R2-P2-9: first backup of ReadOnly config.json must succeed');
+      assert.equal(out.secondHasRound2, true, 'R2-P2-9: second backup overwriting ReadOnly backup must succeed');
+      assert.equal(out.tmpLeftovers, 0, 'R2-P2-9: ReadOnly backup replacement must leave zero .tmp.* leftovers');
+    } finally {
+      for (const j of cleanupJunctions) {
+        try { execFileSync('cmd.exe', ['/c', 'rmdir', j], { stdio: 'ignore' }); } catch {}
+      }
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
+);
+
+
 

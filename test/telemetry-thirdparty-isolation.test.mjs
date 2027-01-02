@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readSidebarClientSource } from './helpers/read-bundle-sources.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -510,7 +511,7 @@ test('Issue #368: telemetryModule="off" guard Rule 2 unblocks [data-layout="bloc
 });
 
 test('sidebar-studio isolates third-party CTX bars in chat mode when telemetryModule="off"', async () => {
-  const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'sidebar-studio', 'sidebar-client.js'), 'utf8');
+  const clientSrc = readSidebarClientSource(ROOT);
   assert.equal(
     clientSrc.includes('html[data-ag-cs-style][data-ag-prism-mode="chat"] #antigravity\\.agentSidePanelInputBox .agy-composer-footer>:is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar],#ag-pulse-status-bar)'),
     false,

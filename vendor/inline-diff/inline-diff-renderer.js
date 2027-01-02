@@ -346,7 +346,13 @@
       }
       if (!Array.isArray(lines) || !lines.length) {
         if (stateKind === 'loading') { bodyEl.appendChild(mk('div', P + 'loading', tr('loading'))); return { focusAnchor: null }; }
-        bodyEl.appendChild(mk('div', P + 'empty', tr(stateKind === 'binary' ? 'binary' : stateKind === 'sensitive' ? 'sensitive' : 'noPreview')));
+        const msgKey = stateKind === 'binary' || stateKind === 'sensitive' || stateKind === 'notFound' || stateKind === 'symlink' || stateKind === 'loadFailed' ? stateKind : 'noPreview';
+        const msgEl = mk('div', P + 'empty', tr(msgKey));
+        if (!isFn(opts?.onOpenSb)) { bodyEl.appendChild(msgEl); return { focusAnchor: null }; }
+        const sbBtn = mk('button', P + 'empty-act', tr('openSidebar'));
+        sbBtn.type = 'button'; sa(sbBtn, 'data-ag-diff-act', 'open-sidebar');
+        sbBtn.addEventListener('click', (ev) => { stopEv(ev); opts.onOpenSb(); });
+        bodyEl.appendChild(mk('div', P + 'empty-row', null, msgEl, sbBtn));
         return { focusAnchor: null };
       }
       let notice = '';

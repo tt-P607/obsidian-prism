@@ -388,3 +388,201 @@ test('3. Ch12 bundle builds with home-studio-models-chart.js within budget, keep
   vm.runInNewContext(teardown, ctx);
   assert.equal(ctx.__agPrismHomeModelsChart, undefined, 'HOME_STUDIO_REMOVE_EXPRESSION must clean __agPrismHomeModelsChart');
 });
+
+test('Groups preserve metric totals, combine aliases and keep unknown, missing and prototype-shaped names distinct', () => {
+  const models = [
+    { id: 'Neon (Extra High)', tokens: 7, input: 1, output: 2, cacheRead: 4, sessions: 1 },
+    { id: 'Neon (XHigh)', tokens: 3, cacheWrite: 3, sessions: 2 },
+    { id: 'Neon (extra)', tokens: 2, output: 2, subagentTokens: 2 },
+    { id: 'Neon', tokens: 1, output: 1 },
+    { id: 'Neon (Ultra)', tokens: 3, output: 3 },
+    { id: 'Orchestrator (Neon)', tokens: 2 },
+    { id: 'Orchestrator (Carbon)', tokens: 3 },
+    { id: '__proto__', tokens: 4 },
+  ];
+  const days = [{ date: '2026-12-10', models: Object.fromEntries(models.map(m => [m.id, m.tokens])) }];
+  const before = structuredClone({ models, days });
+  const { groups: [neon, planner, plain], cols: [day] } = modelsChart.groupHomeModels(models, days, 'all');
+  assert.deepEqual([neon.id, neon.tokens, neon.inp, neon.output, neon.cacheHitRate], ['Neon', 16, 8, 8, .5]);
+  assert.deepEqual(neon.subs.map(s => [s.tier, s.step, s.tokens]), [['Ultra', 1, 3], ['XHigh', .5, 12], ['', 0, 1]]);
+  const extra = neon.subs[1];
+  assert.deepEqual([extra.input, extra.cacheWrite, extra.cacheRead, extra.subagentTokens, extra.sessions], [1, 3, 4, 2, 3]);
+  assert.deepEqual(planner.subs.map(s => s.tier), ['Carbon', 'Neon']);
+  assert.deepEqual([plain.id, plain.multi, plain.subs[0].step], ['__proto__', false, 1]);
+  assert.deepEqual([day.total, day.by.get(neon.id), day.by.get(extra.id), day.by.get(plain.id)], [25, 16, 12, 4]);
+  assert.equal(Object.hasOwn(modelsChart.resolveHomeModelColours([plain.id]), plain.id), true);
+  assert.deepEqual({ models, days }, before);
+});
+
+test('Tier labels and focus controls cover 12 languages without Han leakage', () => {
+  const tiers = ['Thinking', 'Max', 'Ultra', 'XHigh', 'High', 'Medium', 'Low', 'Minimal', ''];
+  const { groups: [group] } = modelsChart.groupHomeModels(tiers.toReversed().map(tier => ({
+    id: tier ? 'Test (' + tier + ')' : 'Test', tokens: 1,
+  })), []);
+  assert.deepEqual(group.subs.map(s => s.tier), tiers);
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']) {
+    const { focusLabel, resetAll, labels } = modelsChart.MODELS_CHART_I18N[lang];
+    assert.equal(new Set(labels).size, 9, lang);
+    for (const text of [focusLabel, resetAll, ...labels]) {
+      assert.ok(text.trim(), lang);
+      if (!['zh-CN', 'zh-TW', 'ja'].includes(lang)) assert.doesNotMatch(text, /\p{Script=Han}/u, lang);
+    }
+  }
+});
+
+test('Stored usage drives grouped favorite, stable stacks, tier focus, Show more and billable redraw', (t) => {
+  const { doc, storage, home } = createStudioDom();
+  for (const [key, value] of Object.entries({ document: doc, window: { localStorage: storage }, localStorage: storage })) {
+    const old = globalThis[key];
+    globalThis[key] = value;
+    t.after(() => { if (old === undefined) delete globalThis[key]; else globalThis[key] = old; });
+  }
+  const day = (high, low, other) => ({
+    total: high + low + other, calls: 3, input: low + other, cacheRead: high - 100, output: 100,
+    models: {
+      'Gemini Neon (High)': { total: high, cacheRead: high - 100, output: 100 },
+      'Gemini Neon (Low)': { total: low, input: low },
+      'Claude Opus 4.6 (Thinking)': { total: other, input: other },
+    },
+  });
+  storage.setItem('usage', JSON.stringify({ a: {
+    cascadeId: 'a', stepCount: 6, gmCount: 6, lastModifiedSec: Math.floor(Date.now() / 1000),
+    days: {
+      [usageCore.homeDayKey(new Date(Date.now() - 86400000))]: day(500, 200, 900),
+      [usageCore.homeDayKey(new Date())]: day(400, 400, 100),
+    },
+  } }));
+  const ctl = homeStudioPanel.createHomeStudioPanelController({
+    usageCore: { ...usageCore, HOME_MODEL_ROWS: 1 }, storageUsageCacheKey: 'usage',
+    isDestroyed: () => false, getHomeLayout: () => 'studio', getLang: () => 'en',
+    uiText: () => ({}), getDisplayName: () => '', ensureHooks: () => null, canMountRealCanvas: () => false,
+    setAttrIfChanged: (el, k, v) => el.setAttribute(k, v), runGuardedMut: fn => fn(),
+  });
+  t.after(() => ctl.dispose());
+  ctl.renderHomePanel(true);
+  const favorite = home.querySelector('[data-stat="model"]');
+  assert.equal(favorite.querySelector('.ag-cs-home-stat-value').textContent, 'Gemini Neon');
+  assert.equal(favorite.querySelector('.ag-cs-home-stat-sub').textContent, 'High 60%');
+  home.querySelector('[data-tab="models"]').click();
+  const get = suffix => home.querySelector('.ag-cs-home-' + suffix);
+  const columns = home.querySelectorAll('.ag-cs-home-chart-col');
+  for (const col of columns) {
+    assert.deepEqual(col.children.map(c => c.getAttribute('data-model-id')), ['Claude Opus 4.6', 'Gemini Neon', 'Gemini Neon']);
+  }
+  const [other, high, low] = columns[0].children;
+  const parent = get('model'), box = get('models').querySelector('[role="group"]');
+  const [highRow, lowRow] = box.children;
+  assert.equal(parent.getAttribute('aria-expanded'), 'false');
+  assert.equal(box.hidden, true);
+  parent.dispatchEvent('mouseenter');
+  assert.equal(other.getAttribute('data-focus'), 'dim');
+  assert.equal(high.hasAttribute('data-ag-ramp'), false);
+  parent.dispatchEvent('mouseleave');
+  high.click();
+  assert.equal(box.hidden, false);
+  assert.equal(parent.getAttribute('aria-expanded'), 'true');
+  assert.equal(other.hasAttribute('data-ag-ramp'), false);
+  assert.deepEqual([high, low].map(el => el.style.getPropertyValue('--ag-mc-s')), ['1', '0']);
+  assert.equal(high.getAttribute('data-ag-ramp'), '1');
+  assert.match(highRow.textContent, /High.*36\.0%/);
+  assert.equal(highRow.querySelector('[data-ag-ramp="1"]').style.width, '60%');
+  const line = get('chart-line').getAttribute('d');
+  low.click();
+  assert.equal(lowRow.getAttribute('aria-pressed'), 'true');
+  assert.equal(high.getAttribute('data-focus'), 'dim');
+  assert.notEqual(get('chart-line').getAttribute('d'), line);
+  lowRow.click();
+  assert.equal(get('chart-line').getAttribute('d'), line);
+  highRow.click();
+  parent.click();
+  assert.equal(box.hidden, true);
+  assert.equal(high.hasAttribute('data-ag-ramp'), false);
+  parent.click();
+  highRow.click();
+  doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal(highRow.getAttribute('aria-pressed'), 'false');
+  assert.equal(box.hidden, false);
+  doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  assert.equal(box.hidden, true);
+  assert.equal(doc.listenerCount('keydown'), 0);
+  other.click();
+  assert.match(get('models').textContent, /Claude Opus 4.6 · Thinking/);
+  assert.equal(get('models-more').textContent, 'Show less');
+  high.click();
+  home.querySelector('[data-metric-mode="billable"]').click();
+  const neon = home.querySelector('.ag-cs-home-model[data-model-id="Gemini Neon"]');
+  assert.equal(neon.getAttribute('aria-expanded'), 'true');
+  assert.match(neon.textContent, /600 in · 200 out · 54% Cache/);
+  assert.match(get('focus-bar').textContent, /800 · 44\.4%/);
+  neon.nextSibling.children[0].click();
+  ctl.renderHomePanel(true);
+  assert.match(get('focus-bar').textContent, /Gemini Neon · High/);
+  const restoredNeon = home.querySelector('.ag-cs-home-model[data-model-id="Gemini Neon"]');
+  get('models-wrap').click();
+  assert.equal(doc.listenerCount('keydown'), 0);
+  get('models-more').click();
+  assert.equal(restoredNeon.hidden, true);
+  const hiddenSegment = home.querySelector('.ag-cs-home-chart-seg[data-model-id="Gemini Neon"]');
+  hiddenSegment.click();
+  assert.equal(restoredNeon.hidden, false);
+  assert.equal(restoredNeon.getAttribute('aria-expanded'), 'true');
+  assert.equal(hiddenSegment.getAttribute('data-ag-ramp'), '1');
+  get('focus-reset').click();
+  assert.equal(restoredNeon.getAttribute('aria-expanded'), 'false');
+  assert.equal(doc.listenerCount('keydown'), 0);
+});
+
+test('A literal model ID cannot collide with a tier, even when it looks like a compound key', () => {
+  const models = [{ id: 'Test (High)', tokens: 5 }, { id: 'Test|High', tokens: 3 }];
+  const { groups, cols: [day] } = modelsChart.groupHomeModels(models, [
+    { models: { 'Test (High)': 5, 'Test|High': 3 } },
+  ]);
+  assert.equal(day.by.get(groups[0].subs[0].id), 5);
+  assert.equal(day.by.get('Test|High'), 3);
+});
+
+test('A bridge refresh redistributes tiers without changing session, model or token totals', async (t) => {
+  const { doc, home, storage } = createStudioDom();
+  let revision = 1, high = 60;
+  const day = usageCore.homeDayKey(new Date());
+  const bridge = {
+    isOnline: () => true,
+    listSummaries: async () => ({
+      ok: true, summaries: [{ id: 'a', stepCount: revision }],
+      records: [{ id: 'a', record: {
+        cascadeId: 'a', stepCount: revision, calls: 2, lastModifiedSec: Math.floor(Date.now() / 1000),
+        days: { [day]: { calls: 2, total: 100, input: 100, models: {
+          'Gemini Neon (High)': { input: high, total: high },
+          'Gemini Neon (Low)': { input: 100 - high, total: 100 - high },
+        } } },
+      } }],
+    }),
+  };
+  const win = { localStorage: storage, __agPrismUsageBridge: bridge };
+  for (const [key, value] of Object.entries({ document: doc, window: win, localStorage: storage })) {
+    const old = globalThis[key];
+    globalThis[key] = value;
+    t.after(() => { if (old === undefined) delete globalThis[key]; else globalThis[key] = old; });
+  }
+  const ctl = homeStudioPanel.createHomeStudioPanelController({
+    usageCore, getHomeLayout: () => 'studio', getLang: () => 'en', uiText: () => ({}),
+    getDisplayName: () => '', ensureHooks: () => ({}), canMountRealCanvas: () => false,
+    setAttrIfChanged: (el, k, v) => el.setAttribute(k, v), runGuardedMut: fn => fn(),
+  });
+  t.after(() => ctl.dispose());
+  const subtitle = () => home.querySelector('[data-stat="model"]').querySelector('.ag-cs-home-stat-sub').textContent;
+  await ctl.refreshUsageRollup(true);
+  assert.equal(subtitle(), 'High 60%');
+  revision++;
+  high = 30;
+  await ctl.refreshUsageRollup(true);
+  assert.equal(subtitle(), 'Low 70%');
+  home.querySelector('[data-tab="models"]').click();
+  home.querySelector('.ag-cs-home-model').click();
+  assert.equal(home.querySelector('.ag-cs-home-chart-seg').style.height, '30%');
+  revision++;
+  high = 25;
+  await ctl.refreshUsageRollup(true);
+  assert.equal(home.querySelector('.ag-cs-home-chart-seg').style.height, '25%');
+  assert.equal(home.querySelector('.ag-cs-home-model').getAttribute('aria-expanded'), 'true');
+});

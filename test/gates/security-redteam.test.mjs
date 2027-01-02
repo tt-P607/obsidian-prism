@@ -148,7 +148,6 @@ test('Law 7c: Repo-wide AV redline gate (including vendor/, src/, installer/ and
   // Blocks passing destructive/self-delete or ad-hoc inline JS code to spawn/execFile regardless of variable naming.
   const ALLOWED_READONLY_DASH_E_PROBES = new Set([
     'src/platform/host-relaunch.cjs',
-    'tools/patch-asar.cjs',
   ]);
   const DESTRUCTIVE_INLINE_CODE_RE =
     /\b(?:rmSync|unlinkSync|rmdirSync|writeFileSync|renameSync|chmodSync|child_process)\b|\bfs\.(?:rm|unlink|rmdir)\b/;
@@ -198,13 +197,13 @@ test('Law 7c: Repo-wide AV redline gate (including vendor/, src/, installer/ and
       }
     }
 
-    // OpenProcess: only permitted in installer/common/CdpClient.cs with PROCESS_QUERY_LIMITED_INFORMATION
+    // OpenProcess: only permitted in installer/common/ProcessAndDaemonHost.cs with PROCESS_QUERY_LIMITED_INFORMATION
     const openProcMatches = [...text.matchAll(/\bOpenProcess\s*\([^)]*\)/g)];
     let nonReadOnlyOpenProc = 0;
     for (const m of openProcMatches) {
       const expr = m[0];
       const isCdpReadOnly =
-        rel === 'installer/common/CdpClient.cs' &&
+        rel === 'installer/common/ProcessAndDaemonHost.cs' &&
         (expr.includes('PROCESS_QUERY_LIMITED_INFORMATION') || expr.includes('uint dwDesiredAccess'));
       if (!isCdpReadOnly) nonReadOnlyOpenProc += 1;
     }

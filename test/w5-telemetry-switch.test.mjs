@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { readPeriodicSource } from './helpers/read-periodic-sources.mjs';
 
 const require = createRequire(import.meta.url);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -619,7 +620,7 @@ test('W5-3 (domBus attribute switch + LRU 32 cap): detects data-cascade-id mutat
 });
 
 test('W5-4 (Issue #110 i18n): periodic-picker 8-locale tierNonPlanner & unrelNonPlanner clearly guide unlocking #0 Orch with 0 CJK leaks in non-CJK locales', () => {
-  const pickerSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'periodic-picker', 'periodic-picker.js'), 'utf8');
+  const pickerSrc = readPeriodicSource('periodic-picker.js');
   const startIdx = pickerSrc.indexOf('var PP_I18N = ');
   assert.ok(startIdx >= 0, 'PP_I18N dictionary must exist in periodic-picker.js');
   const endIdx = pickerSrc.indexOf('function getPpI18nPack', startIdx);
@@ -647,10 +648,9 @@ test('W5-4 (Issue #110 i18n): periodic-picker 8-locale tierNonPlanner & unrelNon
   }
 });
 
-test('W6-Footer-UX: decoupled footerTier/barTier 6-tier layout, compact vs both quota mode, 180ms hover preview + click pin coexistence, 9-locale settings & 0 leaks', async () => {
+test('W6-Footer-UX: decoupled footerTier/barTier 6-tier layout, compact vs both quota mode, 180ms hover preview + click pin coexistence, 12-locale Dock i18n & 0 leaks', async () => {
   const cdp = require(path.join(ROOT, 'cdp.js'));
-  const i18nExt = require(path.join(ROOT, 'src', 'runtime', 'i18n-ext-beta4.js'));
-  const settingsExt = require(path.join(ROOT, 'src', 'runtime', 'settings-ext-beta4.js'));
+  const { CANONICAL_12_LOCALES, NON_CJK_12_LOCALES, loadDockI18nPacks } = await import('./helpers/load-dock-i18n.mjs');
   const inlineSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'pulse-dashboard', 'inline-fallback.js'), 'utf8');
 
   // 1) Hygiene & schema/i18n contracts
@@ -661,14 +661,14 @@ test('W6-Footer-UX: decoupled footerTier/barTier 6-tier layout, compact vs both 
   assert.equal(cdp.validateConfigEntry('telemetryQuotaMode', 'both'), true);
   assert.equal(cdp.validateConfigEntry('telemetryQuotaMode', 'invalid'), false);
 
-  const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-  const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr']);
+  const dockPacks = loadDockI18nPacks(ROOT);
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-  for (const loc of CANONICAL_9) {
-    const d = i18nExt.getStrings(loc);
-    for (const k of ['setTelemetryQuotaModeTitle', 'setTelemetryQuotaModeDesc', 'optQuotaCompact', 'optQuotaBoth']) {
-      assert.ok(typeof d[k] === 'string' && d[k].trim().length > 0, `i18n-ext-beta4[${loc}].${k} must be non-empty`);
-      if (NON_CJK.has(loc)) assert.equal(CJK_RE.test(d[k]), false, `i18n-ext-beta4[${loc}].${k} leaked CJK: ${d[k]}`);
+  for (const loc of CANONICAL_12_LOCALES) {
+    const d = dockPacks[loc];
+    assert.ok(d, `Missing Dock i18n pack for ${loc}`);
+    for (const k of ['wsTelQuota', 'wsCompact', 'wsBoth']) {
+      assert.ok(typeof d[k] === 'string' && d[k].trim().length > 0, `Dock[${loc}].${k} must be non-empty`);
+      if (NON_CJK_12_LOCALES.has(loc)) assert.equal(CJK_RE.test(d[k]), false, `Dock[${loc}].${k} leaked CJK: ${d[k]}`);
     }
   }
 
@@ -791,34 +791,10 @@ test('W6-Footer-UX: decoupled footerTier/barTier 6-tier layout, compact vs both 
     cChip.dispatchEvent({ type: 'click' });
     assert.equal(xCard.hidden, true, 'second click on pinned chip closes card');
 
-    // 4) Settings panel telemetryQuotaMode switch updates html attr, persists & live-syncs bar to both mode
-    const sec = env.doc.createElement('div');
-    sec.setAttribute('data-body-built', '1');
-    const modGroup = env.doc.createElement('div');
-    const telRow = env.doc.createElement('div');
-    telRow.setAttribute('data-ag-cs-row', 'telemetryModule');
-    modGroup.appendChild(telRow);
-    sec.appendChild(modGroup);
-    env.body.appendChild(sec);
-    env.win.__agPrismTelemetry = ctrl;
-    const saved = [];
-    const cfgState = { telemetryModule: 'on', telemetryQuotaMode: 'compact' };
-    settingsExt.sync(sec, {
-      doc: env.doc,
-      win: env.win,
-      lang: 'zh-CN',
-      ui: {},
-      effVal: (k) => cfgState[k],
-      saveSetting: (k, v) => { cfgState[k] = v; saved.push([k, v]); },
-      runGuardedMut: (fn) => fn(),
-    });
-    const qmRow = sec.querySelector('[data-ag-cs-row="telemetryQuotaMode"]');
-    assert.ok(qmRow, 'settings-ext-beta4 must mount telemetryQuotaMode row under telemetryModule');
-    const bothBtn = qmRow.querySelector('button[data-ag-cs-ext-qmode="both"]');
-    assert.ok(bothBtn);
-    bothBtn.dispatchEvent({ type: 'click' });
-    assert.deepEqual(saved, [['telemetryQuotaMode', 'both']]);
-    assert.equal(env.html.getAttribute('data-ag-cs-telemetry-quota'), 'both');
+    // 4) Live telemetryQuotaMode switch to both reveals both 5h and weekly chips & Dock workspace wires the control
+    const wsSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-tab-workspace.js'), 'utf8');
+    assert.ok(wsSrc.includes("segR(c,'telemetryQuotaMode','wsTelQuota',[['compact','wsCompact'],['both','wsBoth']]"), 'Dock workspace must expose compact/both telemetryQuotaMode segment');
+    ctrl.sync({ telemetryModule: 'on', telemetryQuotaMode: 'both', language: 'zh-CN' });
     assert.equal(ctrl.getState().quotaMode, 'both');
     assert.equal(fChip.hidden, false, 'live switch to both must immediately reveal 5h chip');
     assert.equal(wChip.hidden, false, 'live switch to both must immediately keep weekly chip visible');

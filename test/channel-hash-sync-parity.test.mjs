@@ -246,7 +246,7 @@ test('1. All 32 CHANNEL_REGISTRY channels (+ periodicStub & mascotBondCore) extr
   const extractedById = new Map();
   const exprById = new Map();
   for (const ch of cdp.CHANNEL_REGISTRY) {
-    const chCfg = ch.id === 'mascot' || ch.id === 'mascotBond' || ch.id === 'homeStudio' || ch.id === 'holidaySnow' ? { ...ALL_ENABLED_CFG, themeId: 'classic' } : ALL_ENABLED_CFG;
+    const chCfg = ch.id === 'mascot' || ch.id === 'mascotBond' || ch.id === 'homeStudio' || ch.id === 'holidaySnow' || ch.id === 'visualAccents' ? { ...ALL_ENABLED_CFG, themeId: 'classic' } : ALL_ENABLED_CFG;
     assert.equal(ch.shouldEnable(chCfg), true, `Channel ${ch.id} should be enabled under ALL_ENABLED_CFG`);
     let expr = String(ch._buildForReport(chCfg, { noDiskCache: true }) || '');
     if (ch.id === 'themePack' && !expr) {

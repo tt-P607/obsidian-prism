@@ -26,7 +26,7 @@
   const G = typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : {});
   const _urlPathMod = G.__agPrismOmniUrlPath || (typeof module === 'object' && typeof require === 'function' ? require('./omni-url-path.js') : null);
   const _auxOverlayMod = G.__agPrismOmniAuxOverlay || (typeof module === 'object' && typeof require === 'function' ? require('./omni-aux-overlay.js') : null);
-  const VERSION = '1.1.7-beta.2';
+  const VERSION = '1.1.7-beta.6';
   const STYLE_EL_ID = 'ag-prism-omni-css';
   const HL_URL_NAME = 'ag-omni-url';
   const HL_PATH_NAME = 'ag-omni-path';
@@ -106,6 +106,20 @@
       'Tệp đám mây hoặc từ xa không nằm trên ổ đĩa cục bộ',
       'Arquivo na nuvem ou remoto não está armazenado no disco local',
       'Облачный или удалённый файл отсутствует на локальном диске',
+    ],
+    omniRevealBlocked: [
+      '该路径受安全策略保护，无法直接访问',
+      '該路徑受安全策略保護，無法直接存取',
+      'Access to this path is blocked by security policy',
+      'セキュリティポリシーによりこのパスへのアクセスはブロックされています',
+      '보안 정책에 따라 이 경로에 대한 접근이 차단되었습니다',
+      'El acceso a esta ruta está bloqueado por la política de seguridad',
+      'L’accès à ce chemin est bloqué par la politique de sécurité',
+      'Der Zugriff auf diesen Pfad ist durch die Sicherheitsrichtlinie gesperrt',
+      'Bu yola erişim güvenlik politikası tarafından engellendi',
+      'Quyền truy cập vào đường dẫn này bị chặn bởi chính sách bảo mật',
+      'O acesso a este caminho foi bloqueado pela política de segurança',
+      'Доступ к этому пути заблокирован политикой безопасности',
     ],
     omniRevealNotFound: [
       '找不到该本机文件或文件夹，可能已被移动或删除',
@@ -285,7 +299,7 @@
     let enabled = true;
     let linkTarget = 'builtin';
     let serverMeta = null;
-    let cachedWorkspaceRoot = '';
+    let cachedWorkspaceRoot = '', workspaceRoute = '';
     let mounted = false;
     let destroyed = false;
 
@@ -742,7 +756,10 @@
     }
 
     function discoverWorkspaceRoot() {
-      if (cachedWorkspaceRoot || !D) return cachedWorkspaceRoot;
+      const route = W?.location?.pathname || '';
+      if (route !== workspaceRoute) { workspaceRoute = route; cachedWorkspaceRoot = ''; }
+      if (!D) return cachedWorkspaceRoot;
+      let found = '';
       try {
         const composer = D.querySelector('[data-testid="agent-input-box"]');
         if (composer) {
@@ -752,16 +769,21 @@
             if (typeof wsScripts === 'string' && wsScripts.startsWith('file://')) {
               const decoded = parseFileUriToPath(wsScripts).filePath;
               const trimmed = decoded.replace(/[\\/]\.(?:agents|gemini)(?:[\\/]agents)?$/i, '');
-              if (trimmed && trimmed !== decoded) return (cachedWorkspaceRoot = trimmed);
+              if (trimmed && trimmed !== decoded) { found = trimmed; break; }
             }
           }
         }
-        const st = discoverHostBridge().reduxStore?.getState?.();
-        const firstUri = st?.vcsWorkspaceState?.byWorkspaceUri && Object.keys(st.vcsWorkspaceState.byWorkspaceUri)[0];
-        if (firstUri && (cachedWorkspaceRoot = parseFileUriToPath(firstUri).filePath)) return cachedWorkspaceRoot;
-        const selUri = st?.settingsScreen?.selectedWorkspaceUri;
-        if (typeof selUri === 'string' && selUri && (cachedWorkspaceRoot = parseFileUriToPath(selUri).filePath)) return cachedWorkspaceRoot;
+        if (!found) {
+          const st = discoverHostBridge().reduxStore?.getState?.();
+          const roots = Object.keys(st?.vcsWorkspaceState?.byWorkspaceUri || {});
+          const selected = st?.settingsScreen?.selectedWorkspaceUri;
+          const active = typeof selected === 'string' && selected && (!roots.length || roots.includes(selected))
+            ? selected : roots.length === 1 ? roots[0] : '';
+          if (!active && roots.length > 1) return (cachedWorkspaceRoot = '');
+          if (active) found = parseFileUriToPath(active).filePath || '';
+        }
       } catch (_) {}
+      if (found) cachedWorkspaceRoot = found;
       return cachedWorkspaceRoot;
     }
 
@@ -870,7 +892,12 @@
       }
       const s = getStrings();
       const isRemoteErr = res?.code === 'REMOTE_PATH' || (!res?.code && isLikelyRemoteRevealTarget(normPath, cleanRawUri));
-      showOmniToast(isRemoteErr ? s.omniRevealRemoteUnsupported : s.omniRevealNotFound);
+      const isBlockedErr =
+        res?.blocked === true ||
+        res?.code === 'BLOCKED_SENSITIVE' ||
+        res?.code === 'BLOCKED_UNC' ||
+        res?.code === 'SYMLINK_BLOCKED';
+      showOmniToast(isRemoteErr ? s.omniRevealRemoteUnsupported : isBlockedErr ? s.omniRevealBlocked : s.omniRevealNotFound);
       return false;
     }
 
@@ -1052,6 +1079,7 @@
       const isInlineMermaid = opts.kind === 'mermaid' && !finalPath;
       if (finalPath && !isInlineMermaid && !/^[A-Za-z]:[\\/]/.test(finalPath) && !finalPath.startsWith('/')) {
         const wsHint = discoverWorkspaceRoot();
+        if (!wsHint) return false;
         const res = await callOmniRpc('resolvePath', { rawPath: finalPath, workspaceHint: wsHint });
         if (res?.ok && res.absPath) finalPath = res.absPath;
         else if (wsHint) finalPath = normalizeSlashes(wsHint).replace(/\/$/, '') + '/' + finalPath.replace(/^\.\//, '');
@@ -2332,7 +2360,7 @@ broadcastThemeAndLocaleSync();
         linkTarget,
         hasServerMeta: Boolean(serverMeta?.baseUrl && serverMeta?.token),
         serverMeta: serverMeta ? { ...serverMeta } : null,
-        workspaceRoot: cachedWorkspaceRoot || discoverWorkspaceRoot() || '',
+        workspaceRoot: discoverWorkspaceRoot() || '',
         dockOpen: false,
         lastOpenedTab: lastOpenedTab ? { ...lastOpenedTab } : null,
         openedTabsCount: openedNativeTabs.length,

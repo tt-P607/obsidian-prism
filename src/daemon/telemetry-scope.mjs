@@ -11,6 +11,7 @@ import {
   normalizeRendererSummaries,
   normalizeRendererTrajectory,
 } from '../../vendor/pulse-dashboard/sidecars/panel/renderer-rpc-adapter.mjs';
+import { cacheableTrajectory, reuseTrajectory } from '../../vendor/pulse-dashboard/sidecars/panel/renderer-rpc-normalizers.mjs';
 import { quotaAccountHash, QUOTA_ACCOUNT_ROUTE_STORAGE } from './quota-guard.mjs';
 import { FORBIDDEN_SCOPE_SEGMENTS, RPC_ROUTE_STORAGE } from './constants.mjs';
 import serviceLocale from '../utils/service-locale.cjs';
@@ -485,11 +486,11 @@ export function createScopedRendererClient(tel, entry, scopeKey, extraOpts = nul
             cachedHit.at = Date.now();
             cachedHit.peekAt = cachedHit.at;
             if (sumStamp) cachedHit.sumStamp = sumStamp;
-            return cachedHit.data;
+            return reuseTrajectory(cachedHit.data, data);
           }
           if (tel._scopedTrajInFlight.get(cacheKey) === req && data && data.unchanged !== true) {
             tel._scopedTrajCache.delete(cacheKey);
-            tel._scopedTrajCache.set(cacheKey, { at: Date.now(), peekAt: Date.now(), data, sumStamp });
+            tel._scopedTrajCache.set(cacheKey, { at: Date.now(), peekAt: Date.now(), data: cacheableTrajectory(data), sumStamp });
             while (tel._scopedTrajCache.size > 32) {
               tel._scopedTrajCache.delete(tel._scopedTrajCache.keys().next().value);
             }
@@ -523,6 +524,13 @@ export async function evalRendererRpcOnEntry(entry, method, body = {}, timeoutMs
         { expression, awaitPromise: true, returnByValue: true },
         timeoutMs
       );
+      if (evalRes?.exceptionDetails) {
+        const desc =
+          evalRes.exceptionDetails.exception?.description ||
+          evalRes.exceptionDetails.text ||
+          'Runtime.evaluate exception';
+        throw new Error(desc);
+      }
       return evalRes?.result?.value;
     }
     return entry.session.evaluate(expression, true, timeoutMs);
@@ -631,6 +639,7 @@ export async function invokeRendererLsRpc(tel, method, body = {}, opts = null) {
       if (method === 'GetUserStatus') {
         const normalized = normalizeRendererUserStatus(raw);
         entry.quotaAccountHash = quotaAccountHash(normalized.userStatus.email);
+        entry.quotaEpoch = normalized.quotaEpoch;
         const labels = extractModelLabelMap(normalized);
         if (labels.size > 0) {
           if (!tel._rendererModelLabels) tel._rendererModelLabels = new Map();
@@ -681,7 +690,12 @@ export async function invokeRendererLsRpc(tel, method, body = {}, opts = null) {
         return normalized;
       }
       if (method === 'GetCascadeTrajectory') {
-        return normalizeRendererTrajectory(raw, body?.cascadeId, tel._rendererModelLabels || null);
+        const normalized = normalizeRendererTrajectory(raw, body?.cascadeId, tel._rendererModelLabels || null);
+        if (normalized._rxQuota) {
+          if (!entry.quotaAccountHash || normalized._rxQuota.epoch !== entry.quotaEpoch) delete normalized._rxQuota;
+          else normalized._rxQuota.accountHash = entry.quotaAccountHash;
+        }
+        return normalized;
       }
       return raw;
     } catch (err) {

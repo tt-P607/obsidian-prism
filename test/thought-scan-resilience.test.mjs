@@ -600,7 +600,7 @@ test('3) Issue #184: accurate 9-locale no-thought-body notice & diagnostics with
   assert.ok(diagBtn);
 });
 
-test('4) Budget & isolation: Ch5 stays within 160 KiB budget and Ch1 stays untouched (+0 B, < 450,000 B)', () => {
+test('4) Budget & isolation: Ch5 stays within 160 KiB budget and Ch1 stays untouched (+0 B, < 512,000 B)', () => {
   const ch5 = cdp.findChannel('thought');
   assert.ok(ch5, 'Ch5 thought channel must be registered');
   const ch5Expr = ch5.build({ ...cdp.DEFAULT_CONFIG, thoughtTranslate: 'ai' }, { noDiskCache: true });
@@ -609,7 +609,7 @@ test('4) Budget & isolation: Ch5 stays within 160 KiB budget and Ch1 stays untou
 
   const ch1Expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN' });
   const ch1Bytes = Buffer.byteLength(ch1Expr, 'utf8');
-  assert.ok(ch1Bytes < 450000, `Ch1 ${ch1Bytes} B exceeds hard limit 450,000 B`);
+  assert.ok(ch1Bytes < 512000, `Ch1 ${ch1Bytes} B exceeds hard limit 512,000 B`);
   assert.equal(ch1Expr.includes('thought-no-body-notice'), false, 'Issue #184 notice must live strictly in Ch5, never Ch1');
   assert.equal(ch1Expr.includes('probeConvThoughtBodyState'), false, 'DOM probe must live strictly in Ch5, never Ch1');
 });

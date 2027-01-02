@@ -233,10 +233,14 @@ test('Daemon RPC fast-path: >4 KiB payloads wrap with JSON.parse, <=4 KiB stay l
     });
     assert.deepEqual(JSON.parse(JSON.stringify(gotMetrics)), bigMetrics);
 
-    // inject.js parity check
+    // inject.js parity check (thin CLI entry + extracted CLI watch bindings)
     const injectSrc = fs.readFileSync(path.join(ROOT, 'inject.js'), 'utf8');
+    const cliWatchBindingsSrc = fs.readFileSync(path.join(ROOT, 'src', 'daemon', 'cli-watch-bindings.mjs'), 'utf8');
     assert.ok(injectSrc.includes('formatJsonArgForEval'), 'inject.js must define formatJsonArgForEval');
-    assert.ok(injectSrc.includes('window.__agPrismInlineDiffResolve?.(${reqId}, ${formatJsonArgForEval(resp)})'));
+    assert.ok(
+      cliWatchBindingsSrc.includes('window.__agPrismInlineDiffResolve?.(${reqId}, ${formatJsonArgForEval(resp)})'),
+      'cli-watch-bindings.mjs must preserve formatJsonArgForEval fast-path for inline diff resolve'
+    );
   } finally {
     await daemon.stop(false, { skipAutoArchive: true });
   }

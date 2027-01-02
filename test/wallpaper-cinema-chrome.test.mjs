@@ -506,3 +506,77 @@ test('8. Wave U3: Sidebar Pinned Conversations zero black-bar cure (specificity 
   );
   assert.equal(Buffer.byteLength(WALLPAPER_CSS, 'utf8') <= 94000, true, 'WALLPAPER_CSS must stay <= 94,000 B');
 });
+
+test('8. Issue #283: Wallpaper decouples .surface-composer-card backdrop-filter onto ::after z:-1 without stacking-context lock or ::before collision', () => {
+  const { WALLPAPER_CSS, WALLPAPER_CSS_DARK } = opticsCss;
+  const { STAGE_CSS_RULES } = opticsStages;
+  const styleCss = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+  const sidebarCssSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'sidebar-studio', 'modules', '01-assets-and-css.js'), 'utf8');
+
+  // 1) No rule targeting .surface-composer-card itself (not ::after/::before) may set a non-none backdrop-filter or isolation:isolate
+  for (const sheet of [WALLPAPER_CSS, WALLPAPER_CSS_DARK]) {
+    for (const line of sheet.split('\n')) {
+      if (!line.includes('.surface-composer-card')) continue;
+      for (const m of line.matchAll(/(?:^|[&,\s])(?::is\([^)]*\.surface-composer-card[^)]*\)|\.surface-composer-card(?:\[[^\]]+\])?)\{([^}]*)\}/g)) {
+        const body = m[1];
+        assert.equal(
+          /backdrop-filter\s*:\s*(?!none\b)/i.test(body),
+          false,
+          `.surface-composer-card body must NOT set live backdrop-filter (traps #context-card/mascot under holiday-snow-overlay): ${m[0]}`
+        );
+        assert.equal(
+          /isolation\s*:\s*isolate/i.test(body),
+          false,
+          `.surface-composer-card body must NOT set isolation:isolate: ${m[0]}`
+        );
+      }
+    }
+  }
+
+  // 2) Base composer rule enforces position:relative, z-index:auto, backdrop-filter:none on card body
+  const baseCardRule = WALLPAPER_CSS.split('\n').find(
+    (r) => r.includes('& .surface-composer-card{') && r.includes('--ag-wp-glass-input-a')
+  );
+  assert.ok(baseCardRule, 'Base wallpaper .surface-composer-card rule must exist');
+  const cardBodyMatch = baseCardRule.match(/& \.surface-composer-card\{([^}]*)\}/);
+  assert.ok(cardBodyMatch, 'Base .surface-composer-card nested body must exist');
+  assert.ok(cardBodyMatch[1].includes('position:relative!important;'), 'Card must establish containing block for ::after');
+  assert.ok(cardBodyMatch[1].includes('z-index:auto!important;'), 'Card must keep z-index:auto to avoid creating a stacking context');
+  assert.ok(cardBodyMatch[1].includes('backdrop-filter:none!important'), 'Card body must clear backdrop-filter');
+
+  // 3) Frosted glass lives on ::after z:-1, leaving ::before free for style.css prism rim fallback
+  const glassAfterMatch = baseCardRule.match(/&:not\(\[data-ag-prism-wp-peek="1"\]\) \.surface-composer-card::after\{([^}]*)\}/);
+  assert.ok(glassAfterMatch, 'Frosted glass backdrop-filter must live on .surface-composer-card::after with peek exclusion');
+  assert.ok(glassAfterMatch[1].includes('content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none;'));
+  assert.ok(glassAfterMatch[1].includes('backdrop-filter:var(--ag-wp-glass-flt,blur('));
+  assert.equal(WALLPAPER_CSS.includes('.surface-composer-card::before'), false, 'Wallpaper CSS must never clobber style.css .surface-composer-card::before prism rim');
+  assert.ok(styleCss.includes('.surface-composer-card):not([data-ag-cs-prism-cv="1"])::before'), 'style.css prism rim ::before contract intact');
+  assert.equal(/\.surface-composer-card[^}]*::after/.test(styleCss), false, 'style.css must have 0 .surface-composer-card::after collision');
+
+  // 4) Mica, Eco/Reduced-Motion, Peek, and Sidebar Studio Chat mode all suppress .surface-composer-card::after cleanly
+  assert.ok(
+    STAGE_CSS_RULES.some((r) => r.includes('[data-ag-wp-mica="1"]') && r.includes('.surface-composer-card::after{backdrop-filter:none !important;')),
+    'Mica mode must suppress .surface-composer-card::after live backdrop-filter'
+  );
+  assert.ok(
+    STAGE_CSS_RULES.some((r) => r.includes('data-ag-cs-perf-mode="performance"') && r.includes('.surface-composer-card::after') && r.includes('backdrop-filter:none !important;')),
+    'Eco / reduced-motion mode must suppress .surface-composer-card::after live backdrop-filter'
+  );
+  assert.ok(
+    STAGE_CSS_RULES.some((r) => r.includes('[data-ag-prism-wp-peek="1"]') && r.includes('.surface-composer-card::after')),
+    'Hold-to-Peek must hide .surface-composer-card::after'
+  );
+  assert.ok(
+    sidebarCssSrc.includes('&::before,&::after{display:none!important;content:none!important}'),
+    'Sidebar Studio Chat mode must suppress both ::before and ::after on static .surface-composer-card'
+  );
+
+  // 5) Subagent composer still retains its own glass rule & WALLPAPER_CSS stays ASCII + 0 :has() + balanced
+  assert.ok(
+    WALLPAPER_CSS.includes('[data-testid="subagent-tab-composer"]>div.rounded-xl{') &&
+    WALLPAPER_CSS.includes('backdrop-filter:var(--ag-wp-glass-flt,blur('),
+    'Subagent composer frosted glass must remain intact'
+  );
+  assert.equal(WALLPAPER_CSS.includes(':has('), false);
+  assert.equal(/[^\x00-\x7F]/.test(WALLPAPER_CSS), false);
+});

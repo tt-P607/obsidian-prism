@@ -424,3 +424,32 @@ test('win-lnk 安全与卫生契约: 0 AV 敏感脚本模式、UTF-8 无 BOM + L
     assert.equal(re.test(src), false, `src/platform/win-lnk.cjs must not match forbidden pattern ${re}`);
   }
 });
+
+test('#614 win-lnk 默认快捷方式目录与 C# ShortcutOptIn.cs 对齐: 覆盖 User Pinned TaskBar/StartMenu/ImplicitAppShortcuts', async () => {
+  const mockEnv = {
+    USERPROFILE: 'C:\\Users\\Alice',
+    APPDATA: 'C:\\Users\\Alice\\AppData\\Roaming',
+    PUBLIC: 'C:\\Users\\Public',
+    ProgramData: 'C:\\ProgramData',
+  };
+  const syncDirs = winLnk.getDefaultWindowsShortcutDirs(mockEnv, { platform: 'win32', useCache: false });
+  const asyncDirs = await winLnk.getDefaultWindowsShortcutDirsAsync(mockEnv, { platform: 'win32', useCache: false });
+  assert.deepEqual(asyncDirs, syncDirs);
+  const normLower = new Set(syncDirs.map((d) => d.replace(/\//g, '\\').toLowerCase()));
+  for (const leaf of ['TaskBar', 'StartMenu', 'ImplicitAppShortcuts']) {
+    const expected = `c:\\users\\alice\\appdata\\roaming\\microsoft\\internet explorer\\quick launch\\user pinned\\${leaf.toLowerCase()}`;
+    assert.equal(
+      normLower.has(expected),
+      true,
+      `getDefaultWindowsShortcutDirs must include User Pinned\\${leaf}; got=${JSON.stringify(syncDirs)}`
+    );
+  }
+  const csharpSrc = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'ShortcutOptIn.cs'), 'utf8');
+  for (const leaf of ['TaskBar', 'StartMenu', 'ImplicitAppShortcuts']) {
+    assert.equal(
+      csharpSrc.includes(`User Pinned\\${leaf}`),
+      true,
+      `ShortcutOptIn.cs parity anchor missing User Pinned\\${leaf}`
+    );
+  }
+});

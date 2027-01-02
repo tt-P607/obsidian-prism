@@ -125,8 +125,12 @@ export function parseHtmlToReadonlyDoc(html) {
     if (!m[4] && !VOID_TAGS.has(tag)) stack.push(node);
   }
   const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(String(html || ''));
+  const documentElement = allElements.find((n) => n.tag === 'html') || null;
+  const body = allElements.find((n) => n.tag === 'body') || null;
   return {
     title: titleMatch ? decodeHtmlAttr(titleMatch[1].trim()) : '',
+    documentElement,
+    body,
     allElements,
     querySelectorAll: (sel) => matchSelectorGroup(allElements, sel),
     querySelector: (sel) => matchSelectorGroup(allElements, sel)[0] || null,
@@ -313,6 +317,225 @@ export function buildLiveV237SurfacesExpression(specs = V237_UI_SURFACE_SPECS) {
   })()`;
 }
 
+export const V243_CONTRACT_SPECS = Object.freeze({
+  themeModeProviderFallbackSel: '[data-testid="conversation-view"],[data-testid="agent-input-box"],[data-testid="home-greeting"]',
+  nativeI18nButterBarSel: '[data-testid="auto-locale-butter-bar"]',
+  nativeI18nSwitcherSel:
+    '[data-testid="language-selector"],[data-testid="locale-selector"],[data-testid="settings-language-select"],select[aria-label*="language" i],button[role="combobox"][aria-label*="language" i]',
+  singleTildeNativeReSrc: '\\bAntigravity\\/(?:2\\.(?:4[3-9]|[5-9]\\d|\\d{3,})|(?:[3-9]|\\d{2,})\\.\\d+)\\b',
+  modeFromRaw: Object.freeze({ 1: 'auto', 2: 'light', 3: 'dark' }),
+});
+
+function readDocThemeHint(doc) {
+  const html = doc?.documentElement;
+  const body = doc?.body;
+  const csTheme = html?.getAttribute?.('data-ag-cs-theme');
+  if (csTheme === 'dark' || csTheme === 'light') return csTheme;
+  const cls = String(body?.getAttribute?.('class') || body?.className || '');
+  if (/\b(?:theme-light|light-theme)\b/.test(cls)) return 'light';
+  if (/\b(?:theme-dark|dark-theme)\b/.test(cls)) return 'dark';
+  return null;
+}
+
+export function evaluateV243ContractsInDoc(doc, opts = {}) {
+  const qsa = (sel) => {
+    try {
+      return doc?.querySelectorAll ? Array.from(doc.querySelectorAll(sel)) : [];
+    } catch {
+      return [];
+    }
+  };
+  const html = doc?.documentElement || null;
+  const nativeAttr = String(html?.getAttribute?.('data-ag-native-i18n') || '').trim();
+  const prismOwnedLang = Boolean(html?.hasAttribute?.('data-ag-prism-lang-owned'));
+  const htmlLang = String(html?.getAttribute?.('lang') || html?.lang || '').trim();
+  const butterBars = qsa(V243_CONTRACT_SPECS.nativeI18nButterBarSel);
+  const switcherNodes = qsa(V243_CONTRACT_SPECS.nativeI18nSwitcherSel);
+  const detectedVia = [];
+  if (nativeAttr) detectedVia.push(`attr:${nativeAttr}`);
+  if (butterBars.length > 0) detectedVia.push('dom:auto-locale-butter-bar');
+  if (switcherNodes.length > 0) detectedVia.push('dom:language-switcher');
+  if (!prismOwnedLang && htmlLang && !/^en(?:$|[-_])/i.test(htmlLang)) {
+    detectedVia.push(`html-lang:${htmlLang}`);
+  }
+  const locale = nativeAttr || (!prismOwnedLang ? htmlLang : '') || '';
+  const themeHint = readDocThemeHint(doc);
+  const singleRe = new RegExp(V243_CONTRACT_SPECS.singleTildeNativeReSrc, 'i');
+  const ua = String(opts.userAgent || '');
+  const appVer = String(opts.appVersion || '');
+  const singleTildeNative = Boolean(singleRe.test(ua) || (appVer && singleRe.test(`Antigravity/${appVer}`)));
+
+  const entries = [
+    {
+      id: 'themeModeProvider',
+      found: false,
+      snapshotStatic: true,
+      rawMode: null,
+      mode: null,
+      modeHint: themeHint,
+      source: 'snapshot-static',
+    },
+    {
+      id: 'nativeI18nSwitcher',
+      found: detectedVia.length > 0,
+      detectedVia,
+      locale,
+      supportedLocaleCount: 0,
+      hasButterBar: butterBars.length > 0,
+      hasSwitcherControl: switcherNodes.length > 0,
+    },
+    {
+      id: 'singleTildeNative',
+      found: singleTildeNative,
+      hostVersionDetected: Boolean(ua || appVer),
+      retireGuardAfterHostVersion: '2.45.0',
+    },
+  ];
+  const detectedCount = entries.filter((e) => e.found).length;
+  return {
+    advisory: true,
+    nonGating: true,
+    status: detectedCount > 0 ? 'DETECTED' : 'IDLE',
+    entries,
+  };
+}
+
+export function buildLiveV243ContractsExpression() {
+  const cfg = JSON.stringify({
+    themeFallbackSel: V243_CONTRACT_SPECS.themeModeProviderFallbackSel,
+    butterBarSel: V243_CONTRACT_SPECS.nativeI18nButterBarSel,
+    switcherSel: V243_CONTRACT_SPECS.nativeI18nSwitcherSel,
+    singleTildeRe: V243_CONTRACT_SPECS.singleTildeNativeReSrc,
+  });
+  return `(() => {
+    const cfg = ${cfg};
+    const safe = (fn) => { try { return fn(); } catch { return undefined; } };
+    const qsa = (sel) => safe(() => Array.from(document.querySelectorAll(sel))) || [];
+    const getFiber = (el) => {
+      if (!el || typeof el !== 'object') return null;
+      const ks = safe(() => Object.keys(el)) || [];
+      for (let i = 0; i < ks.length; i++) {
+        if (/^__react(?:Container|Fiber|InternalInstance)\\$/.test(ks[i]) && el[ks[i]]) return el[ks[i]];
+      }
+      return null;
+    };
+    const isThemeProv = (c) => {
+      if (!c || typeof c !== 'object') return false;
+      if (typeof c.getState !== 'function' || typeof c.onDidChange !== 'function' || typeof c.pushUpdate !== 'function') return false;
+      const v = safe(() => c.getState());
+      return v === 1 || v === 2 || v === 3;
+    };
+    const pickThemeProv = (o) => {
+      if (!o || typeof o !== 'object') return null;
+      if (isThemeProv(o.themeModeProvider)) return o.themeModeProvider;
+      return isThemeProv(o) ? o : null;
+    };
+    const extractThemeProv = (f) => {
+      if (!f || typeof f !== 'object') return null;
+      const p = f.memoizedProps || f.pendingProps;
+      const direct = pickThemeProv(p && p.value) || pickThemeProv(p);
+      if (direct) return direct;
+      for (let d = f.dependencies && f.dependencies.firstContext; d; d = d.next) {
+        const hit = pickThemeProv(d.memoizedValue);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const rootEl = safe(() => document.getElementById('root')) || (document.body && document.body.firstElementChild) || null;
+    const rawRootFiber = getFiber(rootEl);
+    const startFiber = (rawRootFiber && (rawRootFiber.current || (rawRootFiber.stateNode && rawRootFiber.stateNode.current) || rawRootFiber)) || null;
+    let themeProv = null;
+    let themeSource = 'none';
+    let i18nFiber = null;
+    if (startFiber) {
+      const seen = new Set();
+      const q = [startFiber];
+      for (let i = 0; i < q.length && i < 4000; i++) {
+        const f = q[i];
+        if (!f || typeof f !== 'object' || seen.has(f)) continue;
+        seen.add(f);
+        if (!themeProv) {
+          const tp = extractThemeProv(f);
+          if (tp) { themeProv = tp; themeSource = 'fiber'; }
+        }
+        if (!i18nFiber && i < 160) {
+          const v = f.memoizedProps && f.memoizedProps.value;
+          if (v && typeof v === 'object' && v.enabled === true && Array.isArray(v.supportedLocales) && typeof v.locale === 'string') {
+            i18nFiber = { locale: v.locale.trim(), supportedLocaleCount: v.supportedLocales.length };
+          }
+        }
+        if (themeProv && (i18nFiber || i >= 160)) break;
+        if (f.child) q.push(f.child);
+        if (f.sibling) q.push(f.sibling);
+      }
+    }
+    if (!themeProv) {
+      const cands = qsa(cfg.themeFallbackSel);
+      for (let i = 0; i < cands.length && !themeProv; i++) {
+        for (let f = getFiber(cands[i]), hop = 0; f && hop < 48; hop++, f = f.return) {
+          const tp = extractThemeProv(f);
+          if (tp) { themeProv = tp; themeSource = 'fiber-fallback'; break; }
+        }
+      }
+    }
+    const modeMap = { 1: 'auto', 2: 'light', 3: 'dark' };
+    const rawMode = themeProv ? safe(() => themeProv.getState()) : null;
+    const validRaw = rawMode === 1 || rawMode === 2 || rawMode === 3 ? rawMode : null;
+    const bridgeDbg = safe(() => window.__agPrismHostThemeBridge && window.__agPrismHostThemeBridge.getDebugState && window.__agPrismHostThemeBridge.getDebugState()) || null;
+    const html = document.documentElement || null;
+    const nativeAttr = html && html.getAttribute ? String(html.getAttribute('data-ag-native-i18n') || '').trim() : '';
+    const prismOwnedLang = Boolean(html && html.hasAttribute && html.hasAttribute('data-ag-prism-lang-owned'));
+    const htmlLang = html ? String((html.getAttribute && html.getAttribute('lang')) || html.lang || '').trim() : '';
+    const chromeLang = safe(() => typeof chrome !== 'undefined' && chrome && chrome.i18n && typeof chrome.i18n.getUILanguage === 'function' ? String(chrome.i18n.getUILanguage() || '').trim() : '') || '';
+    const butterBars = qsa(cfg.butterBarSel);
+    const switchers = qsa(cfg.switcherSel);
+    const nonEnChromeLang = chromeLang && !/^en(?:$|[-_])/i.test(chromeLang) ? chromeLang : '';
+    const nonEnHtmlLang = !prismOwnedLang && htmlLang && !/^en(?:$|[-_])/i.test(htmlLang) ? htmlLang : '';
+    const detectedVia = [];
+    if (i18nFiber) detectedVia.push('fiber:' + i18nFiber.locale);
+    if (nativeAttr) detectedVia.push('attr:' + nativeAttr);
+    if (nonEnChromeLang) detectedVia.push('chrome-i18n:' + nonEnChromeLang);
+    if (butterBars.length) detectedVia.push('dom:auto-locale-butter-bar');
+    if (switchers.length) detectedVia.push('dom:language-switcher');
+    if (nonEnHtmlLang) detectedVia.push('html-lang:' + nonEnHtmlLang);
+    const ua = typeof navigator !== 'undefined' ? String(navigator.userAgent || '') : '';
+    const appVer = safe(() => window.__APP_CONFIG__ && window.__APP_CONFIG__.appVersion ? String(window.__APP_CONFIG__.appVersion) : '') || '';
+    const stRe = new RegExp(cfg.singleTildeRe, 'i');
+    const singleTildeNative = Boolean(stRe.test(ua) || (appVer && stRe.test('Antigravity/' + appVer)));
+    const entries = [
+      {
+        id: 'themeModeProvider',
+        found: Boolean(validRaw),
+        rawMode: validRaw,
+        mode: validRaw ? modeMap[validRaw] : null,
+        source: themeSource,
+        bridgeAttached: Boolean(bridgeDbg && bridgeDbg.attached),
+      },
+      {
+        id: 'nativeI18nSwitcher',
+        found: detectedVia.length > 0,
+        detectedVia,
+        locale: (i18nFiber && i18nFiber.locale) || nativeAttr || nonEnChromeLang || nonEnHtmlLang || chromeLang || (!prismOwnedLang ? htmlLang : '') || '',
+        supportedLocaleCount: i18nFiber ? i18nFiber.supportedLocaleCount : 0,
+        hasButterBar: butterBars.length > 0,
+        hasSwitcherControl: switchers.length > 0,
+      },
+      {
+        id: 'singleTildeNative',
+        found: singleTildeNative,
+        hostVersionDetected: Boolean(ua || appVer),
+        retireGuardAfterHostVersion: '2.45.0',
+      },
+    ];
+    return {
+      advisory: true,
+      nonGating: true,
+      status: entries.some((e) => e.found) ? 'DETECTED' : 'IDLE',
+      entries,
+    };
+  })()`;
+}
+
 export function runSnapshotProbe(htmlPath, opts = {}) {
   const absPath = path.resolve(htmlPath);
   const doc = parseHtmlToReadonlyDoc(fs.readFileSync(absPath, 'utf8'));
@@ -325,6 +548,7 @@ export function runSnapshotProbe(htmlPath, opts = {}) {
     ...evaluateSelectorsInDoc(doc, { contracts: opts.contracts || HOST_SELECTOR_CONTRACTS, snapshotShellOnly }),
     settingsBridge: evaluateSettingsBridgeInDoc(doc, HOST_SETTINGS_BRIDGE_SPEC),
     v237UiSurfaces: evaluateV237UiSurfacesInDoc(doc),
+    v243Contracts: evaluateV243ContractsInDoc(doc, { userAgent: opts.userAgent, appVersion: opts.appVersion }),
   };
 }
 
@@ -366,6 +590,12 @@ export async function runLiveProbe(opts = {}) {
     } catch {
       v237UiSurfaces = { advisory: true, nonGating: true, status: 'UNAVAILABLE', entries: [] };
     }
+    let v243Contracts = null;
+    try {
+      v243Contracts = await session.evaluate(buildLiveV243ContractsExpression(), false, 2500);
+    } catch {
+      v243Contracts = { advisory: true, nonGating: true, status: 'UNAVAILABLE', entries: [] };
+    }
     return {
       source: 'live', port, targetTitle: target.title || '',
       browser: versionInfo?.Browser || '',
@@ -373,6 +603,7 @@ export async function runLiveProbe(opts = {}) {
       ...probeRes,
       settingsBridge,
       v237UiSurfaces,
+      v243Contracts,
     };
   } finally {
     session.close();
@@ -410,6 +641,20 @@ export function formatCompatReport(report) {
       lines.push(`${b.padEnd(11)} ${String(s.id || '').padEnd(24)} n=${Number(s.count || 0)}`);
     }
   }
+  if (report.v243Contracts && Array.isArray(report.v243Contracts.entries)) {
+    lines.push('-'.repeat(86));
+    lines.push(`v2.43 Host Contracts (Advisory / Non-gating) : status=${report.v243Contracts.status || 'IDLE'}`);
+    for (const c of report.v243Contracts.entries) {
+      const b = c.found ? '[READY]' : c.snapshotStatic ? '[STATIC]' : '[IDLE]';
+      const detail =
+        c.id === 'themeModeProvider'
+          ? `mode=${c.mode || c.modeHint || 'none'} source=${c.source || 'none'}`
+          : c.id === 'nativeI18nSwitcher'
+            ? `locale=${c.locale || 'none'} locales=${Number(c.supportedLocaleCount || 0)} via=${Array.isArray(c.detectedVia) && c.detectedVia.length ? c.detectedVia.join(',') : 'none'}`
+            : `native=${Boolean(c.found)} retireGuard>=${c.retireGuardAfterHostVersion || '2.45.0'}`;
+      lines.push(`${b.padEnd(11)} ${String(c.id || '').padEnd(24)} ${detail}`);
+    }
+  }
   return lines.join('\n');
 }
 
@@ -444,8 +689,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename
       ? await runLiveProbe({ port: args.port, shellOnly: args.shellOnly })
       : runSnapshotProbe(args.snapshot, { strictAll: args.strictAll, shellOnly: args.shellOnly });
     console.log(args.json ? JSON.stringify(report, null, 2) : formatCompatReport(report));
-    if (report.overallStatus === PROBE_STATUSES.BROKEN_CRITICAL) process.exit(2);
-    if (args.failOnFallback && report.overallStatus === PROBE_STATUSES.FALLBACK_ONLY) process.exit(1);
+    if (report.overallStatus === PROBE_STATUSES.BROKEN_CRITICAL) process.exitCode = 2;
+    else if (args.failOnFallback && report.overallStatus === PROBE_STATUSES.FALLBACK_ONLY) process.exitCode = 1;
   })().catch((err) => {
     console.error(`[compat:probe] ${err.message}`);
     process.exit(1);

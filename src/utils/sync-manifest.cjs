@@ -14,11 +14,6 @@ const EXCLUDED_SYNC_NAMES = new Set(['.ds_store', '__pycache__', '.daemon.pid', 
 const SYNC_SRC_ALLOWED_EXTS = Object.freeze(['.cjs', '.mjs', '.js', '.json', '.css']);
 const NON_RUNTIME_SRC_NAME_RE = /\.(?:test|spec)\.(?:cjs|mjs|js)$/i;
 
-function normalizeComparePath(p) {
-  const resolved = path.resolve(String(p || ''));
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
-}
-
 function isPathInsideRoot(rootDir, candidatePath, allowEqual = false) {
   const rel = path.relative(rootDir, candidatePath);
   if (!rel) return allowEqual;
@@ -187,7 +182,6 @@ module.exports = {
   EXCLUDED_SYNC_PREFIXES,
   EXCLUDED_SYNC_NAMES,
   SYNC_SRC_ALLOWED_EXTS,
-  normalizeComparePath,
   isPathInsideRoot,
   isSafeManagedRelPath,
   shouldExcludeSyncRelPath,

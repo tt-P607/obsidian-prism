@@ -164,8 +164,8 @@ function loadDockVm(files, extra = {}) {
 
 test('1. Permanent schema parity gate: 100% of non-meta/non-alias schema.cjs keys bind in Prism Dock and Ch9 stays lightweight bridge', () => {
   const ALIAS_KEYS = new Set(['lang', 'homeMode', 'ripple', 'composer', 'promptStyle', 'sidebar']);
-  // effortMemoryMap & themePrefs are internal persisted maps (mutated by pickers / external theme DLCs), not Dock tab controls.
-  const SHELL_META_KEYS = new Set(['configVersion', 'prismDockPinned', 'hiddenDockTabs', 'showDownloadableContent', 'codexFlow', 'sideStage', 'sideStageMiniPod', 'nativeSkin', 'convReorder', 'effortMemoryMap', 'themePrefs']);
+  // effortMemoryMap & themePrefs are internal persisted maps; sideStageMiniPod is retired; codexFlow/sideStage/nativeSkin are composite codexSuite keys.
+  const SHELL_META_KEYS = new Set(['configVersion', 'prismDockPinned', 'hiddenDockTabs', 'showDownloadableContent', 'codexFlow', 'sideStage', 'sideStageMiniPod', 'nativeSkin', 'effortMemoryMap', 'themePrefs']);
 
   const dockTabFiles = fs.readdirSync(DOCK_DIR).filter((f) => /^(?:dock-tab-|dock-theme-).*\.js$/.test(f));
   const renderBodies = dockTabFiles.map((f) => {
@@ -327,6 +327,7 @@ test('4. End-to-end Dock UI roundtrip: AI translation/cache/diagnose/suggester, 
 
   const files = [
     'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-i18n-v3-cjk.js', 'dock-i18n-v3-latin.js',
     'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
     'dock-tab-appearance.js', 'dock-tab-themes.js', 'dock-tab-workspace.js', 'dock-tab-mascot.js',
     'dock-tab-ai-profiles.js', 'dock-tab-ai.js',
@@ -553,6 +554,19 @@ test('4. End-to-end Dock UI roundtrip: AI translation/cache/diagnose/suggester, 
     strictFocusSw.click();
     assert.equal(dock.getState().config.strictInputFocus, 'on', 'Clicking strictInputFocus switch again must patch strictInputFocus=on');
 
+    // C3) Workspace -> Sidebar: convReorder switch toggles 'on' <-> 'off'
+    dock.switchTab('workspace', 'sidebar');
+    await new Promise((r) => setTimeout(r, 20));
+    const convReorderRow = mainEl.querySelector('[data-prism-key="convReorder"]');
+    assert.ok(convReorderRow, 'Workspace sidebar subtab must render convReorder switch row');
+    const convReorderSw = convReorderRow.querySelector('[role="switch"]');
+    assert.ok(convReorderSw, 'convReorder row must contain a switch control');
+    assert.equal(convReorderSw.getAttribute('aria-checked'), 'true', 'convReorder must default to on');
+    convReorderSw.click();
+    assert.equal(dock.getState().config.convReorder, 'off', 'Clicking convReorder switch must patch convReorder=off');
+    convReorderSw.click();
+    assert.equal(dock.getState().config.convReorder, 'on', 'Clicking convReorder switch again must patch convReorder=on');
+
     // D) Topbar search direct routing for all 7 new search keywords + inlineDiff + strictInputFocus
     const searchInp = shadow.querySelector('.dock-search-input');
     const searchTargets = [
@@ -567,6 +581,7 @@ test('4. End-to-end Dock UI roundtrip: AI translation/cache/diagnose/suggester, 
       ['主题套件', 'themes', ''],
       ['行内差异预览', 'workspace', 'models'],
       ['输入框防自动抢焦点', 'workspace', 'models'],
+      ['对话拖拽排序', 'workspace', 'sidebar'],
     ];
     for (const [qStr, expTab, expSub] of searchTargets) {
       searchInp.value = qStr;

@@ -7,6 +7,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { readSetupCs } from './helpers/read-cs-sources.mjs';
 
 import { PrismDaemon, sanitizeSecretText } from '../sidecars/daemon/main.mjs';
 import { createManifest } from '../scripts/build-common.mjs';
@@ -485,7 +486,7 @@ test('swarm-board-i18n 2: Ch1 zero byte delta, zh-CN.json intact, dictionary & r
   // Manifest + installer/uninstaller static contract
   const manifest = createManifest();
   assert.equal(manifest.swarmI18nRemoveExpression, cdp.SWARM_I18N_REMOVE_EXPRESSION);
-  const progCs = fs.readFileSync(path.join(ROOT, 'installer', 'setup', 'Program.cs'), 'utf8');
+  const progCs = readSetupCs();
   assert.ok(progCs.includes('swarmI18nRemoveExpression'));
   assert.ok(progCs.includes('ListSwarmTargetsAsync'));
   assert.ok(progCs.includes('RedactSensitiveUrl'));
@@ -810,7 +811,7 @@ test('swarm-board-i18n 3: sandbox DOM translation, exemptions, <option>.value sa
   const vmBtn = vmEnv.makeEl('button', { id: 'tabbtn-feed', text: 'Board' });
   vmTabs.append(vmBtn);
   vmEnv.doc.body.append(vmTabs);
-  const expr = cdp.buildSwarmI18nExpression({ hostLocalization: 'on' });
+  const expr = cdp.buildSwarmI18nExpression({ language: 'zh-CN', hostLocalization: 'on' });
   const ctx = vm.createContext({
     window: vmEnv.win,
     document: vmEnv.doc,

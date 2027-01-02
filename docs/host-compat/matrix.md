@@ -31,14 +31,14 @@
 
 ### 1.2 `v2.33`–`v2.40` 旧补丁 N-2 回收评估清单（已推进至 `v2.43.1` 窗口）
 
-按第 4 节 N-2 规约，当前窗口已推进至 **`v2.43.1`**（活跃相邻次版本窗口为 **`v2.42`–`v2.43`**，越过原 `v2.37.0` / `v2.38.0` 评估节点），逐项复核如下：
+按第 4 节 N-2 规约，当前窗口已推进至 **`v2.43.1`**（活跃相邻次版本窗口为 **`v2.42`–`v2.43`**，越过原 `v2.37.0` / `v2.38.0` 评估节点），已在 [host-selectors.cjs](../../src/compat/host-selectors.cjs) 显式标注 `retireAfterHostVersion` 元数据与 `HOST_LEGACY_COMPAT_LEDGER` 透明退役台账（不盲删仍在用的兼容选择），逐项复核如下：
 
-- **确认保留（活跃 `primary` 基线）**：`sidebarSplit`、`chatBackdropChain`（`.agy-shell`）、`mainContentBody`、`composerEditor`、`conversationView`、`modelSelectorTrigger`、`modelSelectorPanel`、`hoverCardPortal`、`autoscrollViewport`、`overviewPanelHost` 在 `v2.42.0` 下仍为稳定 `primary` 锚点，继续作为基线保留。
-- **已随 `#500` 降级至 `fallback`（保留老宿主向下兼容）**：
-  - `composerFooter` 原 `primary` 中的 `[data-testid="composer-footer"]`、`[data-testid="agent-input-footer"]` 已移入 `fallback`（`primary` 仅留 `.agy-composer-footer`）；
-  - `stepPlan` 原 `primary` 中的 `[data-testid="step-plan"]`、`[data-testid="agent-plan-card"]` 已移入 `fallback`（`primary` 聚焦 `v2.37.0+` `step-plan-chip` / `thinking-collapsible-trigger` / `tool-group-collapsible` / `worked-for-collapsible`）；
-  - `sideQuestionButton` 原 `primary` 中的 `[data-testid="side-question-button"]`、`[data-testid="btw-button"]` 已移入 `fallback`（`primary` 仅留 `side-question-toolbar-button`），并已同步更新 `test/host-compat-probe.test.mjs` 主锚点夹具；
-  - `v2.33` 时代 `body.monaco-workbench` / `.agy-shell > div` 等过宽结构兜底在 Standalone `v2.42.0` 已无触发需求，留待后续清理窗口复核移除。
+- **确认保留（活跃 `primary` 基线）**：`sidebarSplit`、`chatBackdropChain`（`.agy-shell`）、`mainContentBody`、`composerEditor`、`conversationView`、`modelSelectorTrigger`、`modelSelectorPanel`、`hoverCardPortal`、`autoscrollViewport`、`overviewPanelHost` 在 `v2.43.1` 下仍为稳定 `primary` 锚点，继续作为基线保留。
+- **已标注 `retireAfterHostVersion: "2.45.0"`（超出 N-2 的 `v2.33`–`v2.36` 兜底与历史兼容层）**：
+  - `composerFooter` 原 `primary` 中的 `[data-testid="composer-footer"]`、`[data-testid="agent-input-footer"]` 已移入 `fallback`（`primary` 仅留 `.agy-composer-footer`），标注 `retireAfterHostVersion: "2.45.0"`；
+  - `stepPlan` 原 `primary` 中的 `[data-testid="step-plan"]`、`[data-testid="agent-plan-card"]` 已移入 `fallback`（`primary` 聚焦 `v2.37.0+` `step-plan-chip` / `thinking-collapsible-trigger` / `tool-group-collapsible` / `worked-for-collapsible`），标注 `retireAfterHostVersion: "2.45.0"`；
+  - `sideQuestionButton` 原 `primary` 中的 `[data-testid="side-question-button"]`、`[data-testid="btw-button"]` 已移入 `fallback`（`primary` 仅留 `side-question-toolbar-button`），标注 `retireAfterHostVersion: "2.45.0"`，并已同步更新 `test/host-compat-probe.test.mjs` 主锚点夹具；
+  - `v2.33` 时代 `body.monaco-workbench`、`.agy-shell > div` 等过宽兜底与 `legacyWindowControlsReserve` 在 Standalone `v2.43.x` 已无主路径触发需求，现已统一标注 `retireAfterHostVersion: "2.45.0"` 并由 `getSelectorRetirementEntries()` 统一追踪；活跃语义降级层（`sidebarSplit` / `overviewPanelHost` / `mainContentBody` 的 `fallback`）标注 `retireAfterHostVersion: "2.46.0"`。
 
 ### 1.3 Antigravity 2.38.0 视觉兼容与锚点收敛台账
 
@@ -54,6 +54,13 @@
 3. **侧栏虚拟列表包装层与浅色滑块胶囊可读性（#491，已收敛）**：[stream-choreography.js](../../stream-choreography.js) 新增 `S_SBL = [data-testid="conversation-list-sidebar"]` 改由 `closestOf(row, S_SBL) || parentElement` 解析列表容器以适配 `2.42.0` 虚拟列表包装节点；[style.css](../../style.css) 为浅色模式与 `alabaster` 预设补齐 `.ag-cs-sidebar-glide-pill` 半透明底色与内描边。
 4. **`2.42.0` 壁纸、宿主交互与模型命名别名（已收敛）**：[style.css](../../style.css)、[wallpaper-client.js](../../vendor/wallpaper/wallpaper-client.js) 与 [optics-css.js](../../vendor/wallpaper/optics-css.js) 兼容 `[data-plugin-theme-wallpaper]` 并去重 `right-full` 选择器；[host-selectors.cjs](../../src/compat/host-selectors.cjs) 的 `HOST_INTERACTION_SELECTORS` 增补 `permissions-use-global-settings`、`[data-testid="pane-titlebar-toolbar"] > div[aria-hidden="true"].right-full` 与 `[data-testid="side-question-tab-conversation"]`；[usage-core.js](../../usage-core.js)、[context.mjs](../../vendor/pulse-dashboard/sidecars/panel/context.mjs) 与 [sidebar-client.js](../../vendor/sidebar-studio/sidebar-client.js) 兼容去编号模型命名（`Gemini Carbon` / `Gemini Neon` / `Gemini Hydrogen` / `Gemini Helium` 及 `m427` / `m535` 别名）。
 5. **`2.41.3+` 手动 60s 配额强刷（已收敛）**：`theme-borealis` 官方 DLC（[`RMvdesi/prism-borealis-console`](https://github.com/RMvdesi/prism-borealis-console) 内 `borealis-prism-compat.js` / `borealis-home-popovers.js`）新增 `forceRefreshQuotas` 与 `mountQuotaRefreshBtn`，严格遵守 `60s` 成功后冷却、`5s` 手动防连击与 `telemetryPassiveQuotaOnly` 被动模式守卫。
+
+### 1.5 Antigravity 2.43.1 原生能力覆盖、礼让边界与探针升级台账
+
+1. **单波浪线守卫计划退役窗口（`>= 2.45.0`）**：`v2.43.0+` 三条原生 Markdown 管线已全部内置 `singleTilde: false`，[markdown-single-tilde-guard.js](../../src/runtime/markdown-single-tilde-guard.js) 默认按 `Antigravity/2.43+` 版本阈值自动静默退场（保留 `opts.force === true` 兼容旧宿主）。按 N-2 规约已写入 `HOST_LEGACY_COMPAT_LEDGER`，计划在 **`>= 2.45.0`** 窗口完成旧宿主覆盖度复核后正式退役。
+2. **原生多语言礼让边界（`auto` 自动退场 / `on` 显式接管）**：`v2.43.x` 原生多语言通过 React Fiber i18n Provider（`enabled: true` / `supportedLocales` / `locale`）、`html[lang]`、`data-ag-native-i18n` 与 `[data-testid="auto-locale-butter-bar"]` 暴露状态。[host-i18n-detect.js](../../vendor/host-i18n/host-i18n-detect.js) 与 [host-i18n-runtime.js](../../vendor/host-i18n/host-i18n-runtime.js) 在 `auto` 模式下优先探测原生多语言并主动让路（含晚到信号回滚与断开观察器），仅在用户显式设置 `hostLocalization: "on"` 时强制接管。
+3. **主题单一真源 `themeModeProvider` 与标准外置主题过渡协议**：`v2.43.1+` 以 React Context `themeModeProvider`（`1=auto` / `2=light` / `3=dark`）为宿主明暗主题唯一事实源；[host-theme-bridge.js](../../src/runtime/host-theme-bridge.js) 负责双向同步、零回环推送与历史 `themeOverride`/`html.theme-*` 自愈；[theme-toggle.js](../../src/runtime/theme-toggle.js) 在 ViewTransition 中向全部外置主题派发标准事件 `ag-theme:vt-pause` / `ag-theme:vt-resume` 与属性 `data-ag-theme-vt-freeze`（同步维护旧别名 `ag-br:vt-pause` / `ag-br:vt-resume` / `data-ag-br-vt-freeze`，确保老版本外置主题零退化）。
+4. **`v2.43.x` 只读兼容探针扩展**：[probe-host-compat.mjs](../../scripts/probe-host-compat.mjs) 新增非阻断只读观测段 `v243Contracts`（`evaluateV243ContractsInDoc` / `buildLiveV243ContractsExpression`），覆盖 `themeModeProvider`、`nativeI18nSwitcher` 与 `singleTildeNative` 能力位探测，严格保持 `--live` 零点击、零写入、零 `pushUpdate` 调用契约。
 
 ---
 
@@ -116,9 +123,9 @@
 
 为防止宿主兼容补丁无限膨胀、避免 `style.css` 与运行期模块变成历史兼容补丁堆场，全仓统一执行 **N-2 回收纪律**：
 
-- **版本标注**：任何针对特定宿主版本新增的选择器降级分支或 CSS/JS 兜底，必须在 `src/compat/host-selectors.cjs`（`sinceHostVersion`）和本文档第 1 节台账中显式标注起始次版本（如 `v2.34`）。
-- **回收触发条件**：当 Antigravity 稳定版推进至 **`v2.(X + 2).0`**（例如当前到达 `v2.42.0` 时须评估回收 `v2.40` 之前的临时旧补丁，保留 `v2.41` 与 `v2.42` 两个相邻次版本兼容窗口）时，必须在对应版本的维护窗口中：
-  1. 将旧版本专属且无活跃用户的 `fallback` / `structural` 补丁标记删除；
+- **版本与退役窗口标注**：任何针对特定宿主版本新增的选择器降级分支或 CSS/JS 兜底，必须在 `src/compat/host-selectors.cjs`（`sinceHostVersion` 与超 N-2 兜底的 `retireAfterHostVersion`、`HOST_LEGACY_COMPAT_LEDGER`）和本文档第 1 节台账中显式标注起始与计划退役次版本（如 `v2.34` -> `retireAfterHostVersion: "2.45.0"`）。
+- **回收触发条件**：当 Antigravity 稳定版推进至 **`v2.(X + 2).0`**（例如当前处于 `v2.43.x` 窗口，保留 `v2.42` 与 `v2.43` 两个相邻次版本活跃兼容窗口；超窗口的 `v2.33`–`v2.36` 兜底及 `markdown-single-tilde-guard.js` 计划在 **`v2.45.0`** 窗口统一评估回收）时，必须在对应版本的维护窗口中：
+  1. 先按 `getSelectorRetirementEntries()` 与 `HOST_LEGACY_COMPAT_LEDGER` 核对在线探针命中率，确认无活跃老宿主依赖后再删除过期 `fallback` / `structural` 选择器与已由原生能力接替的运行时守卫；
   2. 同步清理对应在 `style.css` / 通道代码中的过期分支；
   3. 更新本文档台账并重跑 `npm run compat:probe` 与 `npm run test:gates` 确认预算回落。
-- **例外审批**：仅当官方 LTS/企业渠道明确滞后超过 2 个次版本时，方可在本台账注明延期理由与下一次复核版本。
+- **例外审批**：仅当官方 LTS/企业渠道明确滞后超过 2 个次版本，或探针仍观测到既有老宿主稳定命中时，方可延期并在 `retireAfterHostVersion` 与本台账注明延期理由与下一次复核版本。

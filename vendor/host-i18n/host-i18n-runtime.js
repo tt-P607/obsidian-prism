@@ -603,7 +603,7 @@ return false;
 function normMode(m) { return m === 'on' || m === 'off' ? m : 'auto'; }
 function setRootAttr(doc, val) { try { var el = doc && doc.documentElement; if (el) { if (val === null) { if (isFn(el.removeAttribute)) el.removeAttribute('data-ag-prism-host-i18n'); } else if (isFn(el.setAttribute)) el.setAttribute('data-ag-prism-host-i18n', val); } } catch (e) {} }
 function probeFastYield(win, doc, m, locale, owned) {
-var n = detectLayer1External(win, doc, owned);
+var n = detectLayer1External(win, doc, owned, m === 'on');
 if (n && n.hit && n.provider === 'native-host-i18n') return ['external-ui-zh', 'native-host-i18n', n];
 var x = m === 'auto' && detectExternalLocalization(win, doc, { locale: locale, ownedLang: owned });
 return x && x.detected ? [x.reason || 'external-ui-zh', x.provider || 'generic-external', n] : [null, null, n];
@@ -936,7 +936,7 @@ function yieldAndRollback(reason, providerName) {
 if (state.yielded || state.status === 'yielded') return;
 var rp = providerName || null;
 if (!rp && (reason === 'external-ui-zh' || reason === 'conflict-breaker')) {
-var l1 = detectLayer1External(win, doc, ownedLang);
+var l1 = detectLayer1External(win, doc, ownedLang, state.mode === 'on');
 rp = l1.hit ? l1.provider : reason === 'external-ui-zh' ? 'generic-zh-dom' : 'conflict-breaker';
 }
 teardownRuntime('yielded', reason, true, rp, false);
@@ -2327,7 +2327,7 @@ rootUnsubs.push(function () { mo.disconnect(); });
 }
 }
 watchRootAttrs('host-i18n-lang', ['lang', 'data-ag-prism-lang-owned', 'data-ag-native-i18n'], function () {
-var langCheck = detectLayer1External(win, doc, ownedLang);
+var langCheck = detectLayer1External(win, doc, ownedLang, state.mode === 'on');
 if (langCheck.provider === 'native-host-i18n') yieldAndRollback('external-ui-zh', langCheck.provider);
 });
 watchRootAttrs('host-i18n-blur', ['data-ag-cs-win-blur', 'data-ag-pp-open'], function () {

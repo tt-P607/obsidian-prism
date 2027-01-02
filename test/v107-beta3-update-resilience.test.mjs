@@ -6,6 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import { listCommonCsFiles, readCommonCs, readSetupCs, readWatcherCs } from './helpers/read-cs-sources.mjs';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -253,9 +254,7 @@ test('盲区 1 & 4 (Windows C#): 死端口探活、非默认目录快捷方式�
         '/r:System.dll',
         '/r:System.Core.dll',
         '/r:System.Net.Http.dll',
-        path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
-        path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
-        path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
+        ...listCommonCsFiles({ root: ROOT_DIR }),
         probeCs,
       ],
       { stdio: 'pipe' }
@@ -854,7 +853,7 @@ test('任务 2 & 3: 四端 --purge-data 补齐 obsidian-prism-wallpaper.json（�
   }
 
   // 2) Windows & macOS Setup 源码白名单核验
-  const winSetup = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'), 'utf8');
+  const winSetup = readSetupCs();
   const macSetup = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Setup', 'main.swift'), 'utf8');
   assert.ok(winSetup.includes('"obsidian-prism-wallpaper.json"'), 'Windows Setup --purge-data must include obsidian-prism-wallpaper.json');
   assert.ok(macSetup.includes('"obsidian-prism-wallpaper.json"'), 'macOS Setup --purge-data must include obsidian-prism-wallpaper.json');
@@ -1003,9 +1002,7 @@ test('#229 [P1-6] (Windows C#): 内存级 hostKey 去重兜底、ACCESS_DENIED/�
         '/r:System.dll',
         '/r:System.Core.dll',
         '/r:System.Net.Http.dll',
-        path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
-        path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
-        path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
+        ...listCommonCsFiles({ root: ROOT_DIR }),
         probeCs,
       ],
       { stdio: 'pipe' }
@@ -1059,8 +1056,8 @@ test('#229 [P1-6] (Windows C#): 内存级 hostKey 去重兜底、ACCESS_DENIED/�
     assert.equal(res.timeoutNoActiveIsStale, true, 'Timeout without active attached session must mark IsStalePort=true');
 
     // 4) 源码防误判与 Watcher 循环联动契约
-    const cdpClientSrc = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'), 'utf8');
-    const watcherProgSrc = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'), 'utf8');
+    const cdpClientSrc = readCommonCs();
+    const watcherProgSrc = readWatcherCs();
     assert.ok(
       cdpClientSrc.includes('if (!accessDenied && windowFallbackCandidate == null && hasMainWindow)'),
       'FindBareAntigravityMainProcess must never activate windowFallbackCandidate on ACCESS_DENIED'

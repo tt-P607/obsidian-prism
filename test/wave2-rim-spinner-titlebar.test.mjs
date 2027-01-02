@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -241,7 +242,7 @@ test('Issue #543 + #552 style.css rules, ui-runtime.js attrs/row-camp/Ch32 hook,
   assert.ok(css.includes('html[data-ag-cs-style][data-ag-cs-theme="light"][data-ag-cs-tb-icon-blend="on"]'));
 
   // ui-runtime.js contracts
-  const rt = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const rt = readUiRuntimeSource();
   assert.ok(rt.includes('W.__agPrismSyncSnowEnh = syncSnowEnh;'), 'ui-runtime.js must expose W.__agPrismSyncSnowEnh for Ch32');
   assert.ok(rt.includes('PrismSyncSnowEnh'), 'ui-runtime.js destroy() must delete __agPrismSyncSnowEnh');
   assert.ok(rt.includes('prism-rim|spinner-tone|tb-icon-blend'), 'CS_BASE_S must sync prism-rim, spinner-tone, tb-icon-blend');

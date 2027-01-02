@@ -24,6 +24,10 @@
   const TC = 'theme-dark|theme-light|dark|light|dark-theme|light-theme'.split('|');
   const NT = 'ag-th-sw';
   const CS = 'color-scheme';
+  const VT_FREEZE_ATTR = 'data-ag-theme-vt-freeze';
+  const LEGACY_VT_FREEZE_ATTR = 'data-ag-br-vt-freeze';
+  const VT_PAUSE_EVENTS = Object.freeze(['ag-theme:vt-pause', 'ag-br:vt-pause']);
+  const VT_RESUME_EVENTS = Object.freeze(['ag-theme:vt-resume', 'ag-br:vt-resume']);
 
   function createThemeToggleController(ctx) {
     const { W, D, gC, sO, gL, isD, mR, aR, eO, oT, gM, sA } = ctx;
@@ -32,11 +36,13 @@
     const de = () => D.documentElement;
     const qs = (s, r = D) => r?.querySelector?.(s) || null;
     const clHas = (e, c) => Boolean(e?.classList?.contains?.(c));
-    const isExt = (e) => { const t = e?.getAttribute?.('data-ag-theme-id'); return Boolean((t && t !== 'classic') || e?.getAttribute?.('data-ag-prism-theme-pack')); };
+    const getThemeId = (e) => String(e?.getAttribute?.('data-ag-theme-id') || '').trim().toLowerCase();
+    const isExt = (e) => { const t = getThemeId(e); return Boolean((t && t !== 'classic') || e?.getAttribute?.('data-ag-prism-theme-pack')); };
+    const hasVtFreeze = (e) => Boolean(e?.getAttribute?.(VT_FREEZE_ATTR) === '1' || e?.getAttribute?.(LEGACY_VT_FREEZE_ATTR) === '1');
     const sp = (e, k, v) => e?.style?.setProperty?.(k, v);
     const gp = (e, k) => e?.style?.getPropertyValue?.(k) || '';
 
-    let sn = null, dm = '', gn = 0, pd = null, gT = 0, tT = 0, lp = 0, ld = 0, bt = null, idEl = null, idHad = false, wpSeq = 1, wg = 0, vfEl = null, ownFrz = false;
+    let sn = null, dm = '', gn = 0, pd = null, gT = 0, tT = 0, lp = 0, ld = 0, bt = null, idEl = null, idHad = false, wpSeq = 1, wg = 0, vfEl = null, ownFrz = false, frzCycle = 0, frzTheme = '';
     const VF_ID = 'ag-br-vt-freeze-style';
     const setVfCss = (on) => {
       try {
@@ -51,48 +57,127 @@
         if (vfEl) vfEl.disabled = !on;
       } catch {}
     };
-    const emitVt = (ev) => {
+    const emitVtPair = (kind, detail) => {
       if (typeof W.CustomEvent !== 'function') return;
-      for (const tg of [W, D]) try { tg?.dispatchEvent?.(new W.CustomEvent(ev)); } catch {}
+      const names = kind === 'pause' ? VT_PAUSE_EVENTS : VT_RESUME_EVENTS;
+      const init = detail ? { detail } : undefined;
+      for (const ev of names) {
+        for (const tg of [W, D]) try { tg?.dispatchEvent?.(new W.CustomEvent(ev, init)); } catch {}
+      }
     };
     const vtFrz = (on) => {
       const h = de();
-      if (h) on ? sA(h, 'data-ag-br-vt-freeze', '1') : h.removeAttribute?.('data-ag-br-vt-freeze');
+      const apply = (el) => {
+        if (!el) return;
+        if (on) {
+          sA(el, VT_FREEZE_ATTR, '1');
+          sA(el, LEGACY_VT_FREEZE_ATTR, '1');
+        } else {
+          el.removeAttribute?.(VT_FREEZE_ATTR);
+          el.removeAttribute?.(LEGACY_VT_FREEZE_ATTR);
+        }
+      };
+      apply(h);
       for (const s of ['[data-testid="sidebar-split"]>div:first-child', '[data-testid="pane-titlebar-toolbar"]']) {
-        const el = qs(s);
-        if (el) on ? sA(el, 'data-ag-br-vt-freeze', '1') : el.removeAttribute?.('data-ag-br-vt-freeze');
+        apply(qs(s));
       }
       setVfCss(on);
     };
-    const clrTr = (emitRes) => { CT(gT); gT = 0; pd = null; de()?.classList?.remove?.(NT); if (ownFrz) { ownFrz = false; vtFrz(false); if (emitRes) emitVt('ag-br:vt-resume'); } };
+    const htb = () => W?.__agPrismHostThemeBridge || (typeof globalThis !== 'undefined' ? globalThis.__agPrismHostThemeBridge : null);
+    const hasHost = () => Boolean(htb()?.isAvailable?.(D, W));
+    const clrTr = (emitRes) => {
+      CT(gT); gT = 0; pd = null; de()?.classList?.remove?.(NT);
+      if (ownFrz) {
+        const detail = { cycleId: frzCycle, themeId: frzTheme };
+        ownFrz = false; frzCycle = 0; frzTheme = '';
+        vtFrz(false);
+        if (emitRes) emitVtPair('resume', detail);
+      }
+    };
     const osD = () => (typeof W.matchMedia === 'function' ? W.matchMedia('(prefers-color-scheme: dark)')?.matches : undefined);
-    const ov = () => gC().themeOverride || 'auto';
+    const ov = () => (hasHost() ? htb().getMode?.(D, W) || 'auto' : gC().themeOverride || 'auto');
     const isWpOn = () => {
       const h = de(), l = h?.getAttribute?.('data-ag-wp-live');
       return Boolean(h && (h.getAttribute?.('data-ag-prism-wallpaper') === 'on' || l === '1' || l === 'dark' || l === 'light'));
     };
     const rdC = (e) => TC.filter((c) => clHas(e, c));
     const hd = (a, b) => !(a.length ? a : b).some((c) => c.includes('l'));
-    const dk = () => (ov() === 'auto' ? hd(rdC(D.body), rdC(de())) : ov() === 'dark');
+    const dk = () => {
+      if (hasHost()) {
+        const resolved = htb().getResolvedDark?.(D, W);
+        if (typeof resolved === 'boolean') return resolved;
+      }
+      const curOv = gC().themeOverride || 'auto';
+      return curOv === 'auto' ? hd(rdC(D.body), rdC(de())) : curOv === 'dark';
+    };
     const tx = () => (TI[gL()] || TI.en).split('|');
+    const findInnerRoot = () => {
+      const darkHit = qs('div.h-full.w-full.dark');
+      if (darkHit && darkHit !== D.body && darkHit !== de()) return darkHit;
+      const rootEl = D.getElementById?.('root') || qs('#root');
+      const fallbackHit = qs('div.h-full.w-full', rootEl || D);
+      return fallbackHit && fallbackHit !== D.body && fallbackHit !== de() ? fallbackHit : null;
+    };
 
     const dom = (o, h) => {
-      const es = [D.body, h || de()], au = o === 'auto';
-      if (au && !sn && !idEl) return;
-      if (!au && sn && dm === o && es[0] && clHas(es[0], 'theme-' + o) && (!es[1] || clHas(es[1], 'theme-' + o)) && (!idEl || clHas(idEl, 'dark') === (o === 'dark'))) return;
-      if (!au) { if (!sn) sn = [rdC(es[0]), rdC(es[1]), gp(es[0], CS), gp(es[1], CS), osD()]; dm = o; }
-      const co = au ? osD() : void 0, osF = au && sn && typeof co === 'boolean' && typeof sn[4] === 'boolean' && co !== sn[4], exC = au && sn && dm && es[0] && !clHas(es[0], 'theme-' + dm);
-      const ap = (e, u, k) => { e?.classList?.remove?.(...TC.filter((c) => k || c.includes('l') === (u === 'dark'))); e?.classList?.add?.('theme-' + u); sp(e, CS, u); };
-      if (sn && (!au || !exC)) {
-        if (osF) es.forEach((e) => ap(e, co ? 'dark' : 'light', 1));
-        else es.forEach((e, i) => {
-          if (!e) return;
-          if (!au) return ap(e, o);
-          e.classList?.remove?.(...TC); e.classList?.add?.(...sn[i]);
-          if (sn[i + 2]) sp(e, CS, sn[i + 2]); else e?.style?.removeProperty?.(CS);
-        });
+      const htmlEl = h || de();
+      if (hasHost()) {
+        htb().cleanHtmlLegacyClasses?.(D);
+        sn = null; dm = ''; idEl = null; idHad = false;
+        return;
       }
-      if (!au && (!idEl || idEl.isConnected === false)) { const e = qs('div.h-full.w-full.dark'); if (e && e !== D.body && e !== de()) { idEl = e; idHad = clHas(e, 'dark'); } }
+      htmlEl?.classList?.remove?.('theme-dark', 'theme-light');
+      const au = o === 'auto';
+      if (au && !sn && !idEl) return;
+      if (
+        !au &&
+        sn &&
+        dm === o &&
+        D.body &&
+        clHas(D.body, 'theme-' + o) &&
+        (o !== 'dark' || (clHas(D.body, 'dark') && clHas(D.body, 'dark-theme'))) &&
+        (!idEl || clHas(idEl, 'dark') === (o === 'dark'))
+      ) {
+        return;
+      }
+      if (!au) { if (!sn) sn = [rdC(D.body), rdC(htmlEl), gp(D.body, CS), gp(htmlEl, CS), osD()]; dm = o; }
+      const co = au ? osD() : void 0, osF = au && sn && typeof co === 'boolean' && typeof sn[4] === 'boolean' && co !== sn[4], exC = au && sn && dm && D.body && !clHas(D.body, 'theme-' + dm);
+      const apBody = (u, k) => {
+        if (!D.body) return;
+        D.body.classList?.remove?.(...TC.filter((c) => k || c.includes('l') === (u === 'dark')));
+        if (u === 'dark') D.body.classList?.add?.('theme-dark', 'dark', 'dark-theme');
+        else D.body.classList?.add?.('theme-light');
+        sp(D.body, CS, u);
+      };
+      const apHtml = (u) => {
+        if (!htmlEl) return;
+        htmlEl.classList?.remove?.('theme-dark', 'theme-light');
+        sp(htmlEl, CS, u);
+      };
+      if (sn && (!au || !exC)) {
+        if (osF) {
+          const t = co ? 'dark' : 'light';
+          apBody(t, 1);
+          apHtml(t);
+        } else if (!au) {
+          apBody(o);
+          apHtml(o);
+        } else {
+          if (D.body) {
+            D.body.classList?.remove?.(...TC);
+            D.body.classList?.add?.(...sn[0]);
+            if (sn[2]) sp(D.body, CS, sn[2]); else D.body.style?.removeProperty?.(CS);
+          }
+          if (htmlEl) {
+            htmlEl.classList?.remove?.('theme-dark', 'theme-light');
+            if (sn[3]) sp(htmlEl, CS, sn[3]); else htmlEl.style?.removeProperty?.(CS);
+          }
+        }
+      }
+      if (!au && (!idEl || idEl.isConnected === false)) {
+        const e = findInnerRoot();
+        if (e) { idEl = e; idHad = clHas(e, 'dark'); }
+      }
       if (idEl) {
         const w = au ? (osF ? co : idHad) : o === 'dark';
         if (!(au && exC) && clHas(idEl, 'dark') !== w) w ? idEl.classList?.add?.('dark') : idEl.classList?.remove?.('dark');
@@ -157,9 +242,15 @@
             e?.stopPropagation?.(); CT(tT); tT = 0; try { t.remove(); } catch {}
             if (isD()) return;
             ++gn; clrTr();
-            if (wpPrevOv && ov() !== wpPrevOv) { dom(wpPrevOv, de()); sO(wpPrevOv); eO(wpPrevOv); }
+            if (hasHost()) {
+              if (wpPrevOv) htb().setMode?.(wpPrevOv, { doc: D, win: W });
+              if ((gC().themeOverride || 'auto') !== 'auto') { sO('auto'); eO('auto'); }
+            } else if (wpPrevOv && ov() !== wpPrevOv) {
+              dom(wpPrevOv, de()); sO(wpPrevOv); eO(wpPrevOv);
+            }
             void wpSave(true, wpPrevOv); aR();
-            try { oT(); W.dispatchEvent?.(new CustomEvent('ag-prism-theme-switch', { detail: { mode: ov(), resolvedTheme: 'dark', themeOverride: ov(), effectiveTheme: 'dark' } })); } catch {}
+            const rt = dk() ? 'dark' : 'light';
+            try { oT(); W.dispatchEvent?.(new CustomEvent('ag-prism-theme-switch', { detail: { mode: ov(), resolvedTheme: rt, themeOverride: hasHost() ? 'auto' : ov(), effectiveTheme: rt, ...(hasHost() ? { hostMode: ov(), unifiedHostTheme: true } : null) } })); } catch {}
           };
           if (typeof rb.addEventListener === 'function') rb.addEventListener('click', onRestore); else rb.onclick = onRestore;
           t.appendChild(msg); t.appendChild(rb); CT(tT); tT = ST(() => { tT = 0; try { t.remove(); } catch {} }, 6000);
@@ -173,35 +264,60 @@
     const tg = (m = 'toggle', ox, oy) => {
       const h = de();
       if (isD() || !h) return { ok: false };
+      const useHost = hasHost();
       const nv = m === 'dark' || m === 'light' || m === 'auto' ? m : (pd ?? dk()) ? 'light' : 'dark';
-      const ed = nv === 'auto' ? (sn ? hd(sn[0], sn[1]) : hd(rdC(D.body), rdC(h))) : nv === 'dark';
+      const ed = useHost
+        ? (nv === 'dark' ? true : nv === 'light' ? false : Boolean(htb().getSystemDark?.(W, D)))
+        : (nv === 'auto' ? (sn ? hd(sn[0], sn[1]) : hd(rdC(D.body), rdC(h))) : nv === 'dark');
       const rt = ed ? 'dark' : 'light';
-      const d = { mode: nv, resolvedTheme: rt, themeOverride: nv, effectiveTheme: rt };
+      const d = useHost
+        ? { mode: nv, resolvedTheme: rt, themeOverride: 'auto', effectiveTheme: rt, hostMode: nv, unifiedHostTheme: true }
+        : { mode: nv, resolvedTheme: rt, themeOverride: nv, effectiveTheme: rt };
       const g = ++gn, r = bt?.isConnected ? bt.getBoundingClientRect?.() : null, iw = W.innerWidth || 1280, ih = W.innerHeight || 800;
       const x = ox > 0 || ox === 0 ? ox : r?.width ? (r.left + r.width / 2) | 0 : iw - 110;
       const y = oy > 0 || oy === 0 ? oy : r?.height ? (r.top + r.height / 2) | 0 : 48;
       const ok = () => !isD() && g === gn;
       const ext = isExt(h);
-      const isBr = h.getAttribute?.('data-ag-theme-id') === 'borealis';
-      const hadFrz = ext && h.getAttribute?.('data-ag-br-vt-freeze') === '1';
+      const themeId = getThemeId(h) || (ext ? 'external' : 'classic');
+      const usesCustomVtCss = themeId === 'borealis' || h.getAttribute?.('data-ag-theme-vt-css') === '1';
+      const hadFrz = ext && hasVtFreeze(h);
       const useVt = typeof D.startViewTransition === 'function' && !mR() && gC().performanceMode !== 'performance';
       pd = ed; CT(gT);
       if (!ext) h.classList?.add?.(NT);
       else if (useVt && !hadFrz) {
-        ownFrz = true; vtFrz(true);
-        if (isBr) {
-          const mr = Math.ceil(Math.hypot(Math.max(x, iw - x), Math.max(y, ih - y)));
-          sp(h, '--vt-x', `${Math.round(x)}px`); sp(h, '--vt-y', `${Math.round(y)}px`); sp(h, '--vt-r', `${mr}px`);
-          emitVt('ag-br:vt-pause');
-        }
+        ownFrz = true; frzCycle = g; frzTheme = themeId; vtFrz(true);
+        const mr = Math.ceil(Math.hypot(Math.max(x, iw - x), Math.max(y, ih - y)));
+        sp(h, '--vt-x', `${Math.round(x)}px`); sp(h, '--vt-y', `${Math.round(y)}px`); sp(h, '--vt-r', `${mr}px`);
+        emitVtPair('pause', { cycleId: g, themeId });
+      } else if (useVt && ownFrz) {
+        frzCycle = g; frzTheme = themeId;
       }
 
       let pDone = 0;
-      const persistNow = () => { if (!pDone && ok()) { pDone = 1; try { eO(nv); } catch {} } };
+      const needUnlockPersist = useHost && (gC().themeOverride || 'auto') !== 'auto';
+      const persistNow = () => {
+        if (!pDone && ok()) {
+          pDone = 1;
+          try {
+            if (useHost) {
+              if (needUnlockPersist) eO('auto');
+            } else {
+              eO(nv);
+            }
+          } catch {}
+        }
+      };
       const cm = () => {
         if (!ok()) return;
-        dom(nv, h);
-        sO(nv); aR();
+        if (useHost) {
+          htb().cleanHtmlLegacyClasses?.(D);
+          htb().setMode?.(nv, { doc: D, win: W });
+          sO('auto');
+        } else {
+          dom(nv, h);
+          sO(nv);
+        }
+        aR();
         persistNow();
         try { W.dispatchEvent?.(new CustomEvent('ag-prism-theme-switch', { detail: { ...d, forceSlotSync: true, deferHeavy: Boolean(ext && (hadFrz || useVt)) } })); } catch {}
       };
@@ -219,7 +335,7 @@
         let vt;
         try { vt = D.startViewTransition(cm); } catch { cm(); }
         if (vt?.ready?.then) {
-          if (!isBr) {
+          if (!usesCustomVtCss) {
             const xp = ((x / iw) * 100).toFixed(2), yp = ((y / ih) * 100).toFixed(2);
             const rp = ((Math.hypot(Math.max(x, iw - x), Math.max(y, ih - y)) / (Math.hypot(iw, ih) / Math.SQRT2)) * 100).toFixed(2);
             const c = (z) => `circle(${z}% at ${xp}% ${yp}%)`;
@@ -263,13 +379,18 @@
       gT = tT = lp = 0;
       pd = null;
       de()?.classList?.remove?.(NT);
-      if (ownFrz) { ownFrz = false; vtFrz(false); emitVt('ag-br:vt-resume'); }
+      if (ownFrz) {
+        const detail = { cycleId: frzCycle, themeId: frzTheme };
+        ownFrz = false; frzCycle = 0; frzTheme = '';
+        vtFrz(false);
+        emitVtPair('resume', detail);
+      }
       if (full) {
         try { vfEl?.remove?.(); } catch {}
         vfEl = null;
         try { bt?.remove?.(); qs('.ag-prism-theme-toast')?.remove?.(); } catch {}
         bt = null;
-        dom('auto');
+        if (!hasHost()) dom('auto');
         try { if (W.__agPrismToggleTheme === tg) delete W.__agPrismToggleTheme; } catch {}
       }
     };

@@ -104,6 +104,8 @@ function decodeSimpleJsString(lit) {
     i++;
     if (i >= lit.length - 1) return null;
     const e = lit[i];
+    if (e === '\n') continue;
+    if (e === '\r' && lit[i + 1] === '\n') { i++; continue; }
     if (e === 'n') out += '\n';
     else if (e === 'r') out += '\r';
     else if (e === 't') out += '\t';
@@ -449,6 +451,14 @@ function minifyEmbeddedCssTemplate(src) {
     const n = body.length;
     while (i < n) {
       if (body[i] === '\\' && i + 1 < n) {
+        if (body[i + 1] === '\n') {
+          i += 2;
+          continue;
+        }
+        if (body[i + 1] === '\r' && body[i + 2] === '\n') {
+          i += 3;
+          continue;
+        }
         safeBody += body.slice(i, i + 2);
         i += 2;
         continue;

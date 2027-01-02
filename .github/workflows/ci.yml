@@ -21,10 +21,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -33,6 +35,24 @@ jobs:
 
       - name: Verify single version SSOT sync
         run: npm run version:check
+
+      - name: Install dev-only lint & build toolchain (Biome + esbuild, --ignore-scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Biome error regression gate (full repository, 0 exclusions)
+        shell: bash
+        run: |
+          # Enforce strict 0 Biome errors across 100% of the repository with zero exclusions.
+          npx --no-install biome lint --diagnostic-level=error --reporter=concise .
+
+      - name: Verify real release esbuild+deflateB91 & native-fallback dual-track channel build
+        run: |
+          node scripts/build-channels.mjs --no-write --compare
+          node scripts/build-channels.mjs --no-esbuild --no-write --compare
+          node --test test/build-channels-esbuild.test.mjs test/health-and-release-check.test.mjs
+
+      - name: Run engineering health report (0 Tier-A blockers)
+        run: npm run health -- --no-write
 
   test:
     name: Node ${{ matrix.node }} (${{ matrix.os }})
@@ -47,10 +67,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js ${{ matrix.node }}
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
 
@@ -62,5 +84,18 @@ jobs:
             exit 1
           fi
 
+      - name: Run full test suite (with native LCOV coverage on Linux)
+        if: matrix.os == 'ubuntu-24.04'
+        run: node scripts/run-tests.mjs --no-gates --coverage
+
+      - name: Upload LCOV coverage artifact
+        if: matrix.os == 'ubuntu-24.04' && hashFiles('coverage/lcov.info') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lcov-coverage-node-${{ matrix.node }}
+          path: coverage/lcov.info
+          retention-days: 14
+
       - name: Run full test suite
+        if: matrix.os != 'ubuntu-24.04'
         run: node scripts/run-tests.mjs --no-gates

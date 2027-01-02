@@ -17,11 +17,16 @@ const MAX_UNDO_ENTRIES = 24;
 const MAX_MODELS_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_PROBE_RESPONSE_BYTES = 8192;
 const OPENCODE_SESSION_ID = `ses_${crypto.randomBytes(13).toString('hex')}`;
+export const DEFAULT_LLM_USER_AGENT = 'Obsidian-Prism';
 export const PAUSED_NEEDS_PROFILE = 'PAUSED_NEEDS_PROFILE';
 
-// OpenCode Go (/zen/go/v1) rejects requests lacking a per-session x-opencode-session header with HTTP 400 MissingSessionID.
+// Attach a default User-Agent so Cloudflare/WAF endpoints (e.g. Nous Research) do not reject Node https.request with 403 HTML;
+// OpenCode Go (/zen/go/v1) also rejects requests lacking a per-session x-opencode-session header with HTTP 400 MissingSessionID.
 export function applyProviderCompatHeaders(headers, rawUrl) {
   if (!headers || typeof headers !== 'object') return headers;
+  if (!Object.keys(headers).some((k) => k.toLowerCase() === 'user-agent')) {
+    headers['User-Agent'] = DEFAULT_LLM_USER_AGENT;
+  }
   const s = String(rawUrl || '').trim();
   if (!s) return headers;
   try {
@@ -31,6 +36,12 @@ export function applyProviderCompatHeaders(headers, rawUrl) {
     }
   } catch {}
   return headers;
+}
+
+export function isHtmlFirewallBlock(status, body = '', contentType = '') {
+  if (Number(status) !== 403) return false;
+  if (/\btext\/html\b/i.test(String(contentType || ''))) return true;
+  return /^(?:HTTP\s+403\s*:\s*)?(?:<!doctype\s+html\b|<html\b)/i.test(String(body || '').trim());
 }
 
 export function cleanProfileInput(value) {
@@ -84,7 +95,8 @@ export function reconcileProfileModelOverrides(bindings, candidate, forceClear =
 export function profileFailure(result, opts = {}) {
   let code = result.code;
   if (!code) {
-    if (result.status === 401 || result.status === 403) code = 'auth_invalid';
+    if (isHtmlFirewallBlock(result.status, result.error, result.contentType)) code = 'waf_blocked';
+    else if (result.status === 401 || result.status === 403) code = 'auth_invalid';
     else if (result.status === 429) code = 'rate_limited';
     else if (Number(result.status) >= 400) code = `http_${Number(result.status)}`;
     else if (result.blocked) code = 'ssrf_blocked';
@@ -209,9 +221,15 @@ export function pinnedProbeRequest(probeUrl, headers, pinnedIp, family, { timeou
       req = reqFn(reqOptions, (res) => {
         const status = Number(res?.statusCode || 0);
         const ok = status >= 200 && status < 300;
+        const resHeaders = {
+          get(name) {
+            const val = res?.headers?.[String(name || '').toLowerCase()];
+            return Array.isArray(val) ? val.join(', ') : (val ?? null);
+          },
+        };
         if ((ok && !maxResponseBytes) || (status >= 300 && status < 400)) {
           try { res.resume?.(); res.destroy?.(); } catch {}
-          finishResolve({ ok, status, text: async () => '' });
+          finishResolve({ ok, status, headers: resHeaders, text: async () => '' });
           return;
         }
         const chunks = [];
@@ -219,7 +237,7 @@ export function pinnedProbeRequest(probeUrl, headers, pinnedIp, family, { timeou
         const bodyLimit = ok ? maxResponseBytes : MAX_PROBE_RESPONSE_BYTES;
         const doneBody = () => {
           const textStr = Buffer.concat(chunks, total).toString('utf8');
-          finishResolve({ ok, status, text: async () => textStr });
+          finishResolve({ ok, status, headers: resHeaders, text: async () => textStr });
         };
         res.on('data', (chunk) => {
           if (settled) return;

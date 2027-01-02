@@ -618,3 +618,189 @@ test('Orchestrator L2 submenu guard: keeps native hover unblocked, stays open in
   agObs.stop();
   assert.equal((doc._docListeners.get('pointermove|1') || []).length, 0, 'Teardown leaves 0 doc listeners');
 });
+
+test('Agent selector submenu (主智能体): 150ms hover guard blocks drive-by highlight/open, click opens immediately, and entering slider / clicking track / hovering model row closes submenu and clears stale focus & parent activeIndex', async () => {
+  const { doc, win, body, makeNode } = createDomEnv();
+  doc.activeElement = null;
+  const neonHigh = { label: 'Gemini 4 Neon (High)', modelId: 'gemini-4-neon-high', value: 1532 };
+  const neonMed = { label: 'Gemini 4 Neon (Medium)', modelId: 'gemini-4-neon-medium', value: 1533 };
+  let outerClosed = 0;
+  const selectorCtx = {
+    effortIndex: new Map([['gemini-4-neon', new Map([['medium', neonMed], ['high', neonHigh]])]]),
+    modelOptions: [neonMed, neonHigh],
+    selectedModel: neonHigh,
+    setIsOpen() { outerClosed += 1; },
+  };
+
+  const triggerBtn = makeNode('button', { attrs: { 'data-testid': 'model-selector-trigger' }, text: 'Gemini 4 Neon High' });
+  body.appendChild(triggerBtn);
+
+  const shell = makeNode('div', { attrs: { role: 'menu', tabindex: '-1' }, className: 'agy-overlay' });
+  const panel = makeNode('div', {
+    attrs: { 'data-testid': 'model-selector-panel', role: 'menu' },
+    className: 'agy-overlay',
+    rect: { left: 700, top: 680, right: 1050, bottom: 1040, width: 350, height: 360 },
+  });
+  const modelList = makeNode('div');
+  const modelRow = makeNode('div', {
+    attrs: { role: 'menuitem', 'data-testid': 'model-selector-effort-group-row' },
+    className: 'agy-overlay-item',
+    rect: { left: 710, top: 700, right: 1040, bottom: 736, width: 330, height: 36 },
+  });
+  modelRow.appendChild(makeNode('span', { attrs: { 'data-testid': 'model-selector-effort-group', 'data-model-base': 'Gemini 4 Neon' }, text: 'Gemini 4 Neon' }));
+  modelList.appendChild(modelRow);
+  panel.appendChild(modelList);
+
+  const viewUsageRow = makeNode('div', {
+    attrs: { role: 'menuitem', 'data-testid': 'model-selector-view-usage', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+    className: 'agy-overlay-item',
+    text: '查看用量',
+    rect: { left: 710, top: 960, right: 1040, bottom: 990, width: 330, height: 30 },
+  });
+  panel.appendChild(viewUsageRow);
+
+  const agentRow = makeNode('div', {
+    attrs: { id: 'base-ui-agent-1', role: 'menuitem', 'data-testid': 'agent-selector-submenu', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+    className: 'agy-overlay-item',
+    rect: { left: 710, top: 1000, right: 1040, bottom: 1030, width: 330, height: 30 },
+  });
+  const agentLabel = makeNode('span', { attrs: { 'data-testid': 'agent-selector-label' }, text: '主智能体' });
+  agentRow.appendChild(agentLabel);
+  panel.appendChild(agentRow);
+
+  shell.appendChild(panel);
+  body.appendChild(shell);
+
+  panel.__reactFiber$test = {
+    memoizedProps: { value: selectorCtx },
+    return: { memoizedProps: { value: { setModelConfigByLabelForConversation() {} } }, return: null },
+  };
+
+  const agentPop = makeNode('div', {
+    attrs: { id: 'agent-pop-1', role: 'menu', 'aria-labelledby': 'base-ui-agent-1', 'data-nested': '', 'data-side': 'right' },
+    className: 'agy-overlay',
+    rect: { left: 1054, top: 940, right: 1270, bottom: 1036, width: 216, height: 96 },
+  });
+  agentPop.appendChild(makeNode('span', { attrs: { 'data-testid': 'agent-selector-option' }, text: '主智能体' }));
+
+  const parentMenuStore = {
+    state: { activeIndex: null, floatingParentNodeId: null },
+    set(key, val) {
+      this.state[key] = val;
+      if (key === 'activeIndex' && val === null) agentRow.removeAttribute('data-highlighted');
+    },
+  };
+  let agentOpen = false;
+  const subStoreCalls = [];
+  const agentSubStore = {
+    state: { open: false, floatingParentNodeId: ':root-menu:' },
+    setOpen(open, details) {
+      subStoreCalls.push({ open, reason: details?.reason });
+      this.state.open = !!open;
+      if (!open) {
+        agentOpen = false;
+        agentRow.setAttribute('aria-expanded', 'false');
+        agentRow.removeAttribute('aria-controls');
+        agentRow.removeAttribute('data-popup-open');
+        if (agentPop.parentNode) agentPop.remove();
+      }
+    },
+  };
+  const agentFiber = {
+    memoizedProps: { value: { store: agentSubStore, parentMenu: parentMenuStore } },
+    return: { memoizedProps: { modelOptions: selectorCtx.modelOptions, setIsOpen: selectorCtx.setIsOpen }, return: null },
+  };
+  agentRow.__reactFiber$agent = agentFiber;
+  agentPop.__reactFiber$agentPop = agentFiber;
+
+  const nativeEvents = [];
+  const openAgentPopup = () => {
+    agentOpen = true;
+    agentSubStore.state.open = true;
+    agentRow.setAttribute('aria-expanded', 'true');
+    agentRow.setAttribute('aria-controls', 'agent-pop-1');
+    agentRow.setAttribute('data-popup-open', '');
+    agentRow.setAttribute('data-highlighted', '');
+    parentMenuStore.state.activeIndex = 4;
+    doc.activeElement = agentRow;
+    if (!agentPop.parentNode) {
+      agentPop.isConnected = true;
+      body.appendChild(agentPop);
+    }
+  };
+  for (const evType of ['pointerenter', 'pointermove', 'mouseenter', 'mousemove']) {
+    agentRow.addEventListener(evType, () => {
+      nativeEvents.push(evType);
+      if (evType === 'pointerenter') openAgentPopup();
+    });
+  }
+
+  const agObs = upstreamLib.installAntigravityObserver({ document: doc, window: win, MutationObserver: win.MutationObserver });
+  const section = panel.querySelector('.ces-ag-section');
+  const sliderRoot = panel.querySelector('.ces-root');
+  const track = panel.querySelector('.ces-track');
+  assert.ok(section && sliderRoot && track, 'Slider section must mount inside model-selector-panel');
+  let sliderRootFocusCalls = 0;
+  sliderRoot.focus = (opts) => {
+    sliderRootFocusCalls += 1;
+    sliderRoot._lastFocusOpts = opts;
+    if (doc.activeElement === agentRow) parentMenuStore.set('activeIndex', null);
+    doc.activeElement = sliderRoot;
+  };
+
+  // 1) Fast upward swipe across 主智能体 -> 查看用量 -> .ces-ag-section (< 150ms): 0 native events reach 主智能体
+  agentLabel.dispatchEvent(new FakePointerEvent('pointerenter', { clientX: 800, clientY: 1015, pointerId: 1, pointerType: 'mouse' }));
+  agentLabel.dispatchEvent(new FakePointerEvent('pointermove', { bubbles: true, clientX: 800, clientY: 1010, pointerId: 1, pointerType: 'mouse' }));
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(nativeEvents.length, 0, 'Fast pass-through on 主智能体 must block native hover events before 150ms');
+  assert.equal(agentOpen, false, 'Fast pass-through must not open 主智能体 submenu');
+  viewUsageRow.dispatchEvent(new FakePointerEvent('pointerenter', { clientX: 800, clientY: 975, pointerId: 1, pointerType: 'mouse' }));
+  section.dispatchEvent(new FakePointerEvent('pointerenter', { clientX: 800, clientY: 850, pointerId: 1, pointerType: 'mouse' }));
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(nativeEvents.length, 0, 'Timer must stay canceled after crossing into slider section');
+  assert.equal(agentOpen, false);
+
+  // 2) Dwelling >= 150ms on 主智能体 opens submenu normally, and hovering inside submenu keeps it open
+  agentRow.dispatchEvent(new FakePointerEvent('pointerenter', { clientX: 800, clientY: 1015, pointerId: 1, pointerType: 'mouse' }));
+  await new Promise((r) => setTimeout(r, 185));
+  assert.equal(agentOpen, true, 'Dwelling >= 150ms on 主智能体 must open submenu');
+  assert.equal(doc.activeElement, agentRow);
+  doc.dispatchEvent(new FakePointerEvent('pointermove', { clientX: 1120, clientY: 980, target: agentPop }));
+  assert.equal(agentOpen, true, 'Hovering inside 主智能体 submenu must keep it open');
+
+  // 3) Entering .ces-ag-section closes 主智能体 submenu, moves focus onto .ces-root, and clears parent activeIndex
+  section.dispatchEvent(new FakePointerEvent('pointerenter', { clientX: 800, clientY: 850, pointerId: 1, pointerType: 'mouse' }));
+  assert.equal(agentOpen, false, 'Entering .ces-ag-section must dismiss 主智能体 submenu');
+  assert.equal(outerClosed, 0, 'Dismissing 主智能体 submenu must never close parent model panel');
+  assert.equal(doc.activeElement, sliderRoot, 'Stale focus on 主智能体 must shift onto .ces-root inside panel');
+  assert.deepEqual(sliderRoot._lastFocusOpts, { preventScroll: true });
+  assert.equal(parentMenuStore.state.activeIndex, null, 'Base UI parent menu activeIndex must clear');
+  assert.equal(agentRow.hasAttribute('data-highlighted'), false, '主智能体 must not stay data-highlighted');
+
+  // 4) Direct click on 主智能体 opens immediately; pressing .ces-track immediately closes & clears focus + highlight
+  agentRow.dispatchEvent(new FakePointerEvent('pointerdown', { clientX: 800, clientY: 1015, pointerId: 1, pointerType: 'mouse' }));
+  assert.equal(agentOpen, true, 'Direct click on 主智能体 must open immediately');
+  // Simulate stale data-highlighted even without focus
+  agentRow.setAttribute('data-highlighted', '');
+  parentMenuStore.state.activeIndex = 4;
+  doc.activeElement = agentRow;
+  const beforeTrackFocus = sliderRootFocusCalls;
+  track.dispatchEvent(new FakePointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 780, clientY: 860, pointerId: 1, pointerType: 'mouse' }));
+  assert.equal(agentOpen, false, 'Pressing .ces-track must immediately close 主智能体 submenu');
+  assert.equal(doc.activeElement, sliderRoot, 'Pressing .ces-track must shift lingering focus off 主智能体');
+  assert.ok(sliderRootFocusCalls > beforeTrackFocus);
+  assert.equal(parentMenuStore.state.activeIndex, null);
+  assert.equal(agentRow.hasAttribute('data-highlighted'), false);
+
+  // 5) Moving from focused 主智能体 directly onto effort-group model row also clears stale focus & highlight
+  openAgentPopup();
+  agObs.rescan();
+  modelRow.dispatchEvent(new FakePointerEvent('pointerenter', { clientX: 800, clientY: 718, pointerId: 1, pointerType: 'mouse' }));
+  assert.equal(agentOpen, false, 'Hovering effort-group model row must close 主智能体 submenu');
+  assert.equal(doc.activeElement, sliderRoot, 'Hovering effort-group model row must clear stale focus from 主智能体');
+  assert.equal(parentMenuStore.state.activeIndex, null);
+  assert.equal(agentRow.hasAttribute('data-highlighted'), false);
+
+  agObs.stop();
+  assert.equal((doc._docListeners.get('pointermove|1') || []).length, 0, 'Teardown leaves 0 doc listeners');
+});

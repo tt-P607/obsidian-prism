@@ -256,20 +256,51 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
     }
   }
 
+  const REQUIRED_SIDEBAR_MODULES = Object.freeze([
+    '01-assets-and-css.js',
+    '02-helpers.js',
+    '03-ui-i18n-and-models.js',
+    '04-chat-isolation.js',
+    '05-host-rpc-ops.js',
+    '06-slots-and-chat-chrome.js',
+    '07-policy-and-attachments.js',
+    '08-pane-dock.js',
+    '09-modals-and-menus.js',
+    '10-list-renderer.js',
+    '11-home-renderer.js',
+  ]);
+
   function readCompiledSidebarClient(opts = null, targetLang = 'en') {
-    const sidebarPath = path.join(rootDir, 'vendor', 'sidebar-studio', 'sidebar-client.js');
+    const sidebarDir = path.join(rootDir, 'vendor', 'sidebar-studio');
+    const sidebarPath = path.join(sidebarDir, 'sidebar-client.js');
     if (!fs.existsSync(sidebarPath)) {
       return { minCode: '', codeHash: '' };
     }
-    const i18nPath = path.join(rootDir, 'vendor', 'sidebar-studio', 'sidebar-i18n.json');
+    const modDir = path.join(sidebarDir, 'modules');
+    const missingParts = REQUIRED_SIDEBAR_MODULES.filter((name) => {
+      try {
+        return !fs.statSync(path.join(modDir, name)).isFile();
+      } catch {
+        return true;
+      }
+    });
+    if (missingParts.length > 0) {
+      return { minCode: '', codeHash: '', missingParts };
+    }
+    const moduleEntries = REQUIRED_SIDEBAR_MODULES.map((name) => ({
+      rel: `vendor/sidebar-studio/modules/${name}`,
+      fullPath: path.join(modDir, name),
+    }));
+    const i18nPath = path.join(sidebarDir, 'sidebar-i18n.json');
     const hasI18n = fs.existsSync(i18nPath);
-    const sig = `${getFileSig(sidebarPath)}|${hasI18n ? getFileSig(i18nPath) : ''}|${targetLang}`;
+    const sigParts = [...moduleEntries.map((e) => getFileSig(e.fullPath)), getFileSig(sidebarPath), hasI18n ? getFileSig(i18nPath) : '', targetLang];
+    const sig = sigParts.join('|');
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('sidebar');
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
       return curMem;
     }
-    const fileEntries = [{ rel: 'vendor/sidebar-studio/sidebar-client.js', fullPath: sidebarPath }];
+    const fileEntries = [...moduleEntries, { rel: 'vendor/sidebar-studio/sidebar-client.js', fullPath: sidebarPath }];
     if (hasI18n) {
       fileEntries.push({ rel: 'vendor/sidebar-studio/sidebar-i18n.json', fullPath: i18nPath });
     }
@@ -280,7 +311,9 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
       extraTag: `v2safe-${targetLang}`,
       opts,
       compileFn: () => {
-        const rawText = fs.readFileSync(sidebarPath, 'utf8');
+        const rawParts = moduleEntries.map((e) => fs.readFileSync(e.fullPath, 'utf8'));
+        rawParts.push(fs.readFileSync(sidebarPath, 'utf8'));
+        const rawText = rawParts.join('\n');
         if (!isSafeV2SidebarClientSource(rawText)) {
           return { minCode: '', codeHash: '' };
         }
@@ -323,6 +356,10 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
       codeHash = minCode ? computeHash(minCode) : '';
     } else {
       const compiled = readCompiledSidebarClient(resolvedOpts, targetLang);
+      if (compiled.missingParts && compiled.missingParts.length > 0) {
+        const errJson = serializeJsonForEval(`missing_sidebar_modules: ${compiled.missingParts.join(', ')}`);
+        return `(() => ({ ok: false, status: 'error', channel: 'sidebar', error: ${errJson} }))()`;
+      }
       minCode = compiled.minCode;
       codeHash = compiled.codeHash;
     }
@@ -404,9 +441,11 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
     const cleanupSidebarDom = (preserveRuntimeState = false) => {
       try { window.__agPrismSidebar?.destroy?.({ preserveRuntimeState: Boolean(preserveRuntimeState) }); } catch {}
       try { delete window.__agPrismSidebar; } catch {}
+      try { delete window.__agPrismSidebarParts; delete globalThis.__agPrismSidebarParts; } catch {}
       if (!preserveRuntimeState) { try { delete window.__agPrismSidebarI18n; } catch {} }
       try {
         document.getElementById('ag-prism-sidebar-studio-css')?.remove();
+        document.getElementById('ag-prism-chat-row-filter-css')?.remove();
         document.querySelectorAll('[data-ag-prism-sidebar-owned="1"], .ag-prism-sidebar-studio, .ag-prism-sidebar-rail, .ag-prism-sidebar-popover, .ag-prism-sidebar-modal').forEach((n) => n.remove());
         if (!preserveRuntimeState && document.documentElement) {
           ['data-ag-prism-mode', 'data-ag-prism-chat-kind', 'data-ag-prism-chat-telemetry', 'data-ag-cs-space', 'data-ag-cs-space-palette', 'data-ag-cs-space-accent'].forEach((a) => document.documentElement.removeAttribute(a));
@@ -627,7 +666,6 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
 }
 
 module.exports = {
-  normalizeCanonicalLocale: normalizeSidebarLocale9,
   isSafeV2SidebarClientSource,
   createCoreChannelBuilders,
 };

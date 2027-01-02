@@ -1,9 +1,11 @@
 import test from 'node:test';
+import { readSidebarClientSource } from './helpers/read-bundle-sources.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -663,7 +665,7 @@ test('5. Ch17 projectPartitions renderSig/UI badges, Ch3 sidebarStudio question/
   assert.equal(hostChangeCalls, callsBeforeDispose, 'Ch17 dispose() must unsubscribe ag-prism:conv-state-change');
 
   // (d) Ch3 sidebar-client live VM mount: sync-catalog + actual Chat sidebar DOM rendering for question / error / unread / CANCELING
-  const sbSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'sidebar-studio', 'sidebar-client.js'), 'utf8');
+  const sbSrc = readSidebarClientSource(ROOT);
   const sbEnv = createBridgeDom();
   const nav = sbEnv.makeEl('div');
   nav.setAttribute('role', 'navigation');
@@ -777,7 +779,7 @@ test('5. Ch17 projectPartitions renderSig/UI badges, Ch3 sidebarStudio question/
   }
 
   // (e) Ch1 ui-runtime.js getLightweightActiveInfo fixes status===3 bug & honors bridge waiting/error
-  const uiRuntimeSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiRuntimeSrc = readUiRuntimeSource();
   assert.equal(uiRuntimeSrc.includes('sum?.status === 3'), false, 'ui-runtime.js must NOT treat CascadeRunStatus=3 CANCELING as error');
   assert.ok(uiRuntimeSrc.includes('latestExecutorTerminationReason'), 'ui-runtime.js must check latestExecutorTerminationReason');
   assert.ok(uiRuntimeSrc.includes('__agPrismConvStateBridge'), 'ui-runtime.js must consult __agPrismConvStateBridge');

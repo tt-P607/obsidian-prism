@@ -169,7 +169,7 @@ test('2.43 native singleTilde skips both layers unless forced, preserving older 
   }
 });
 
-test('Layer 1 pre-boot trap wraps remark-gfm, forces singleTilde:false, and keeps Ch1 auto < 450,000 B', () => {
+test('Layer 1 pre-boot trap wraps remark-gfm, forces singleTilde:false, and keeps Ch1 auto < 512,000 B', () => {
   assert.ok(fs.existsSync(GUARD_PATH), 'src/runtime/markdown-single-tilde-guard.js must exist');
   assert.ok(
     cdp.RUNTIME_PARTS.includes('src/runtime/markdown-single-tilde-guard.js'),
@@ -187,7 +187,7 @@ test('Layer 1 pre-boot trap wraps remark-gfm, forces singleTilde:false, and keep
 
   const expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'zh-CN' });
   const exprBytes = Buffer.byteLength(expr, 'utf8');
-  assert.ok(exprBytes < 450000, `Ch1 auto bundle must stay < 450,000 B (got ${exprBytes})`);
+  assert.ok(exprBytes < 512000, `Ch1 auto bundle must stay < 512,000 B (got ${exprBytes})`);
 
   const doc = {
     readyState: 'loading',

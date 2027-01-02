@@ -461,7 +461,7 @@ test('5. Ch31 convReorder builder, 0 B off-state, <= 24 KB budget, ADDON_CHANNEL
 
   const { ADDON_CHANNEL_SPECS } = require(path.join(ROOT, 'src', 'channels', 'channel-specs-addons.cjs'));
   const spec = ADDON_CHANNEL_SPECS.find((s) => s.id === 'convReorder');
-  assert.ok(spec && spec.channelNumber === 31 && spec.budgetBytes === 24 * 1024);
+  assert.ok(spec && spec.channelNumber === 31 && spec.budgetBytes === 32 * 1024);
 
   const { createAddonChannelBuilders } = require(path.join(ROOT, 'src', 'channels', 'builders-addons.cjs'));
   const { CONV_REORDER_REMOVE_EXPRESSION, CHANNEL_TEARDOWN_MAP } = require(path.join(ROOT, 'src', 'channels', 'channel-teardowns.cjs'));

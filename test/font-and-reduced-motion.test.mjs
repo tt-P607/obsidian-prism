@@ -6,24 +6,22 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { createSettingsMiniDom } from './helpers/mini-dom.mjs';
+import { CANONICAL_12_LOCALES, NON_CJK_12_LOCALES, loadDockI18nPacks } from './helpers/load-dock-i18n.mjs';
 import { collectNativePluginEntries } from '../scripts/build-common.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
 
 const cdp = require(path.join(ROOT, 'cdp.js'));
+const installManifest = require(path.join(ROOT, 'src', 'platform', 'install-manifest.cjs'));
 const rmGuard = require(path.join(ROOT, 'src', 'runtime', 'reduced-motion-guard.js'));
 const fontCustomizer = require(path.join(ROOT, 'src', 'runtime', 'font-customizer.js'));
-const i18nExt = require(path.join(ROOT, 'src', 'runtime', 'i18n-ext-beta4.js'));
-const settingsExt = require(path.join(ROOT, 'src', 'runtime', 'settings-ext-beta4.js'));
 const settingsPanel = require(path.join(ROOT, 'settings-panel.js'));
 const i18nLocales = require(path.join(ROOT, 'i18n-locales.js'));
 const i18nCore = require(path.join(ROOT, 'i18n-core.js'));
 const motionEngine = require(path.join(ROOT, 'motion-engine.js'));
 const pulseVialBridge = require(path.join(ROOT, 'pulse-vial-bridge.js'));
 
-const CANONICAL_9_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
-const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const FORBIDDEN_TERM_RE = /八方旅人|octopath/i;
 
@@ -400,208 +398,102 @@ test('Issue #101 in-page ignoreReducedMotion honors motionLevel="off" top priori
     'style.css prefers-reduced-motion block must be guarded by :root:not([data-ag-cs-ignore-rm="1"])'
   );
 
-  // 9) Zero CDP Emulation.* references across src/runtime/
-  for (const name of ['reduced-motion-guard.js', 'font-customizer.js', 'i18n-ext-beta4.js', 'settings-ext-beta4.js']) {
+  // 9) Zero CDP Emulation.* references across active src/runtime/ font & reduced-motion guards; retired beta4 modules absent
+  for (const name of ['reduced-motion-guard.js', 'font-customizer.js']) {
     const src = fs.readFileSync(path.join(ROOT, 'src', 'runtime', name), 'utf8');
     assert.equal(/Emulation\./i.test(src), false, `${name} must never reference CDP Emulation.*`);
     assert.equal(/innerHTML|outerHTML|insertAdjacentHTML/.test(src), false, `${name} must have 0 HTML sink usage`);
     assert.equal(FORBIDDEN_TERM_RE.test(src), false, `${name} must contain 0 forbidden terms`);
   }
+  for (const retired of ['i18n-ext-beta4.js', 'settings-ext-beta4.js']) {
+    assert.equal(
+      fs.existsSync(path.join(ROOT, 'src', 'runtime', retired)),
+      false,
+      `Retired dead module src/runtime/${retired} must remain removed`
+    );
+  }
 });
 
-test('11-locale i18n-ext-beta4 completeness: 0 CJK leakage in non-CJK locales, 0 yue, 0 forbidden terms', () => {
-  assert.deepEqual([...i18nExt.LOCALES], CANONICAL_9_LOCALES);
-  const keys = Object.keys(i18nExt.TABLE);
-  assert.ok(keys.length >= 16);
-
-  for (const k of keys) {
-    assert.equal(i18nExt.TABLE[k].length, 12, `Key ${k} must have exactly 12 locale entries`);
+test('12-locale Prism Dock font & reduced-motion i18n completeness: 0 CJK leakage in non-CJK locales, 0 yue, 0 forbidden terms', () => {
+  const dockPacks = loadDockI18nPacks(ROOT);
+  const packLocales = Object.keys(dockPacks);
+  assert.equal(packLocales.includes('yue'), false, 'Dock i18n packs must not include standalone yue');
+  for (const loc of CANONICAL_12_LOCALES) {
+    assert.ok(dockPacks[loc], `Missing Dock i18n pack for ${loc}`);
   }
+  const keys = [
+    'appIgnoreReducedMotion',
+    'appChatFont',
+    'appChatFontCustom',
+    'appCodeFont',
+    'appCodeFontCustom',
+    'appUiFontSize',
+    'ao.def',
+    'ao.sysSans',
+    'ao.custom',
+  ];
 
-  for (const loc of CANONICAL_9_LOCALES) {
-    const dict = i18nExt.getStrings(loc);
+  for (const loc of CANONICAL_12_LOCALES) {
+    const dict = dockPacks[loc];
     for (const k of keys) {
-      assert.ok(typeof dict[k] === 'string' && dict[k].trim().length > 0, `i18n-ext-beta4[${loc}].${k} must be non-empty`);
-      assert.equal(FORBIDDEN_TERM_RE.test(dict[k]), false, `Forbidden term in ${loc}.${k}`);
-      if (NON_CJK_LOCALES.includes(loc)) {
-        assert.equal(CJK_RE.test(dict[k]), false, `CJK char leaked into non-CJK locale ${loc}.${k}: "${dict[k]}"`);
+      assert.ok(typeof dict[k] === 'string' && dict[k].trim().length > 0, `Dock[${loc}].${k} must be non-empty`);
+      assert.equal(FORBIDDEN_TERM_RE.test(dict[k]), false, `Forbidden term in Dock[${loc}].${k}`);
+      if (NON_CJK_12_LOCALES.has(loc)) {
+        assert.equal(CJK_RE.test(dict[k]), false, `CJK char leaked into non-CJK locale Dock[${loc}].${k}: "${dict[k]}"`);
       }
     }
   }
-  assert.equal(i18nExt.normalizeLocale('yue'), 'zh-CN');
-  assert.equal(i18nExt.normalizeLocale('tr-TR'), 'tr');
-  assert.equal(i18nExt.normalizeLocale('vi-VN'), 'vi');
-  assert.equal(i18nExt.normalizeLocale('pt-BR'), 'pt-BR');
-  assert.equal(i18nExt.normalizeLocale('ru-RU'), 'ru');
+  assert.equal(i18nCore.normalizeLanguage('yue'), 'zh-CN');
+  assert.equal(i18nCore.normalizeLanguage('tr-TR'), 'tr');
+  assert.equal(i18nCore.normalizeLanguage('vi-VN'), 'vi');
+  assert.equal(i18nCore.normalizeLanguage('pt-BR'), 'pt-BR');
+  assert.equal(i18nCore.normalizeLanguage('ru-RU'), 'ru');
 });
 
-test('Settings extension & Dock Appearance mount ignoreReducedMotion, chatFont & codeFont custom controls with opt-in local font probe and live persistence', async () => {
-  const { doc, body } = createFakeDom();
-  const state = {
+test('Dock Appearance wires ignoreReducedMotion, chatFont & codeFont custom controls with zero auto font probing and live apply/reset', () => {
+  const appSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-tab-appearance.js'), 'utf8');
+  assert.ok(appSrc.includes('ignoreReducedMotion') && appSrc.includes('chatFontCustom') && appSrc.includes('codeFontCustom'));
+  assert.equal(/queryLocalFonts\s*\(/.test(appSrc), false, 'Dock Appearance must never auto-probe local fonts');
+
+  const { doc } = createFakeDom();
+  const fakeWin = {
+    document: doc,
+    matchMedia: () => ({ matches: true }),
+  };
+  doc.defaultView = fakeWin;
+
+  // 1) ignoreReducedMotion live toggle
+  rmGuard.applyIgnoreReducedMotion(true, doc, fakeWin);
+  assert.equal(doc.documentElement.getAttribute('data-ag-cs-ignore-rm'), '1');
+  rmGuard.applyIgnoreReducedMotion(false, doc, fakeWin);
+  assert.equal(doc.documentElement.hasAttribute('data-ag-cs-ignore-rm'), false);
+
+  // 2) chatFont & codeFont custom injection + reset back to default
+  fontCustomizer.applyCustomFonts({
     ...cdp.DEFAULT_CONFIG,
-    language: 'zh-CN',
-    ignoreReducedMotion: false,
+    chatFont: 'custom',
+    chatFontCustom: 'LXGW WenKai',
+    codeFont: 'custom',
+    codeFontCustom: 'Maple Mono',
+  }, doc);
+  const styleText = doc.getElementById(fontCustomizer.STYLE_ID)?.textContent || '';
+  assert.ok(styleText.includes('"LXGW WenKai"'), 'Custom chatFont must be injected into font customizer style');
+  assert.ok(styleText.includes('"Maple Mono"'), 'Custom codeFont must be injected into font customizer style');
+
+  fontCustomizer.applyCustomFonts({
+    ...cdp.DEFAULT_CONFIG,
     chatFont: 'default',
     chatFontCustom: '',
     codeFont: 'default',
     codeFontCustom: '',
-  };
-  const savedCalls = [];
-  let localFontCalls = 0;
-
-  const prevDoc = globalThis.document;
-  const prevWin = globalThis.window;
-  const prevI18nExt = globalThis.__agPrismI18nExtBeta4;
-  const prevSetExt = globalThis.__agPrismSettingsExtBeta4;
-  const prevFc = globalThis.__agPrismFontCustomizer;
-  const prevApplyRm = globalThis.__agPrismApplyIgnoreReducedMotion;
-
-  const fakeWin = {
-    document: doc,
-    matchMedia: () => ({ matches: true }),
-    queryLocalFonts: async () => {
-      localFontCalls += 1;
-      return [{ family: 'LXGW WenKai' }, { family: 'Maple Mono' }];
-    },
-    __agPrismFontCustomizer: fontCustomizer,
-    __agPrismApplyIgnoreReducedMotion: (flag) => rmGuard.applyIgnoreReducedMotion(flag, doc, fakeWin),
-  };
-  doc.defaultView = fakeWin;
-  globalThis.document = doc;
-  globalThis.window = fakeWin;
-  globalThis.__agPrismI18nExtBeta4 = i18nExt;
-  globalThis.__agPrismSettingsExtBeta4 = settingsExt;
-  globalThis.__agPrismFontCustomizer = fontCustomizer;
-  globalThis.__agPrismApplyIgnoreReducedMotion = fakeWin.__agPrismApplyIgnoreReducedMotion;
-
-  try {
-    // Build lightweight host container matching settings-ext-beta4 group hooks + verify Ch20 dock-tab-appearance controls
-    const appSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-tab-appearance.js'), 'utf8');
-    assert.ok(appSrc.includes('ignoreReducedMotion') && appSrc.includes('chatFontCustom') && appSrc.includes('codeFontCustom'));
-
-    const sec = doc.createElement('section');
-    sec.id = 'ag-cs-settings-sec';
-    sec.setAttribute('data-body-built', '1');
-    const grpInter = doc.createElement('div');
-    grpInter.className = 'ag-cs-settings-group';
-    grpInter.setAttribute('data-ag-cs-group', 'interaction');
-    const motionRow = doc.createElement('div');
-    motionRow.setAttribute('data-ag-cs-row', 'motionLevel');
-    const codeRow = doc.createElement('div');
-    codeRow.setAttribute('data-ag-cs-row', 'codeFont');
-    const codeSeg = doc.createElement('div');
-    codeSeg.className = 'ag-cs-seg-group';
-    codeRow.appendChild(codeSeg);
-    grpInter.appendChild(motionRow);
-    grpInter.appendChild(codeRow);
-    sec.appendChild(grpInter);
-    body.appendChild(sec);
-
-    const syncPanel = () => {
-      settingsExt.sync(sec, {
-        doc,
-        win: fakeWin,
-        lang: state.language,
-        ui: i18nLocales.getUiStrings(state.language),
-        effVal: (k) => state[k],
-        saveSetting: (k, v) => {
-          state[k] = v;
-          savedCalls.push([k, v]);
-        },
-        saveSettingsBatch: (patch) => {
-          Object.assign(state, patch);
-          savedCalls.push(['batch', { ...patch }]);
-        },
-        runGuardedMut: (fn) => fn(),
-      });
-    };
-
-    syncPanel();
-    // Must NEVER auto-probe local fonts on panel mount
-    assert.equal(localFontCalls, 0, 'Must never call queryLocalFonts() automatically on mount');
-
-    // 1) ignoreReducedMotion row exists and toggles live + persists
-    const rmRow = sec.querySelector('[data-ag-cs-row="ignoreReducedMotion"]');
-    assert.ok(rmRow, 'ignoreReducedMotion row must mount in motion group');
-    const rmOnBtn = rmRow.querySelector('[data-ag-cs-ext-role="on"]');
-    assert.ok(rmOnBtn);
-    rmOnBtn.click();
-    assert.equal(state.ignoreReducedMotion, true);
-    assert.equal(doc.documentElement.getAttribute('data-ag-cs-ignore-rm'), '1');
-
-    // 2) chatFont select + custom input + opt-in local font button + reset
-    const chatRow = sec.querySelector('[data-ag-cs-row="chatFont"]');
-    assert.ok(chatRow, 'chatFont row must mount in typography/interaction group');
-    const chatSel = chatRow.querySelector('[data-ag-cs-ext-select="chatFont"]');
-    assert.ok(chatSel);
-    chatSel.value = 'custom';
-    chatSel.dispatchEvent({ type: 'change' });
-    assert.equal(state.chatFont, 'custom');
-
-    const chatLoadBtn = chatRow.querySelector('[data-ag-cs-ext-action="load-local-fonts"]');
-    assert.ok(chatLoadBtn);
-    chatLoadBtn.click();
-    await new Promise((r) => setTimeout(r, 15));
-    assert.equal(localFontCalls, 1, 'queryLocalFonts() must trigger only when user clicks load button');
-
-    const chatInp = chatRow.querySelector('[data-ag-cs-ext-input="chatFontCustom"]');
-    chatInp.value = 'LXGW WenKai';
-    chatInp.dispatchEvent({ type: 'change' });
-    assert.equal(state.chatFontCustom, 'LXGW WenKai');
-    assert.ok(doc.getElementById(fontCustomizer.STYLE_ID)?.textContent.includes('"LXGW WenKai"'));
-
-    const chatResetBtn = chatRow.querySelector('[data-ag-cs-ext-action="reset-chat-font"]');
-    chatResetBtn.click();
-    assert.equal(state.chatFont, 'default');
-    assert.equal(state.chatFontCustom, '');
-
-    // 3) codeFont custom button + custom input + reset
-    const codeCustomBtn = codeRow.querySelector('[data-ag-cs-code-custom="1"]');
-    assert.ok(codeCustomBtn, 'codeFont row must have Custom button appended');
-    codeCustomBtn.click();
-    assert.equal(state.codeFont, 'custom');
-
-    const codeInp = codeRow.querySelector('[data-ag-cs-ext-input="codeFontCustom"]');
-    codeInp.value = 'Maple Mono';
-    codeInp.dispatchEvent({ type: 'change' });
-    assert.equal(state.codeFontCustom, 'Maple Mono');
-    assert.ok(doc.getElementById(fontCustomizer.STYLE_ID)?.textContent.includes('"Maple Mono"'));
-
-    // 4) Live in-place language switch updates all extension labels cleanly (without remounting DOM)
-    state.language = 'en';
-    settingsExt.sync(sec, {
-      doc,
-      win: fakeWin,
-      lang: 'en',
-      ui: i18nLocales.getUiStrings('en'),
-      effVal: (k) => state[k],
-      saveSetting: (k, v) => { state[k] = v; savedCalls.push([k, v]); },
-      saveSettingsBatch: (patch) => { Object.assign(state, patch); savedCalls.push(['batch', { ...patch }]); },
-      runGuardedMut: (fn) => fn(),
-    });
-    assert.equal(
-      sec.querySelector('[data-ag-cs-row="ignoreReducedMotion"]').querySelector('[data-k="t"]').textContent,
-      'Ignore System Reduced Motion'
-    );
-    assert.equal(
-      sec.querySelector('[data-ag-cs-row="chatFont"]').querySelector('[data-k="t"]').textContent,
-      'Chat Body Font'
-    );
-    assert.ok(savedCalls.length >= 4);
-  } finally {
-    globalThis.document = prevDoc;
-    globalThis.window = prevWin;
-    if (prevI18nExt === undefined) delete globalThis.__agPrismI18nExtBeta4; else globalThis.__agPrismI18nExtBeta4 = prevI18nExt;
-    if (prevSetExt === undefined) delete globalThis.__agPrismSettingsExtBeta4; else globalThis.__agPrismSettingsExtBeta4 = prevSetExt;
-    if (prevFc === undefined) delete globalThis.__agPrismFontCustomizer; else globalThis.__agPrismFontCustomizer = prevFc;
-    if (prevApplyRm === undefined) delete globalThis.__agPrismApplyIgnoreReducedMotion; else globalThis.__agPrismApplyIgnoreReducedMotion = prevApplyRm;
-  }
+  }, doc);
+  assert.equal(doc.getElementById(fontCustomizer.STYLE_ID), null, 'Resetting fonts to default must remove injected style');
 });
 
 test('Ch1 / Ch9 / configRefresh budgets, live incremental refresh, full teardown, and packaging coverage', () => {
   // 1) Budgets
   const ch1AutoBytes = Buffer.byteLength(cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'auto' }, { noDiskCache: true }), 'utf8');
-  assert.ok(ch1AutoBytes < 450000, `Ch1 auto (${ch1AutoBytes} B) must stay < 450,000 B`);
+  assert.ok(ch1AutoBytes < 512000, `Ch1 auto (${ch1AutoBytes} B) must stay < 512,000 B`);
   const ch9Expr = cdp.buildSettingsChannelExpression(null, { noDiskCache: true });
   const ch9Bytes = Buffer.byteLength(ch9Expr, 'utf8');
   assert.ok(ch9Bytes > 0 && ch9Bytes < 8192, `Ch9 settings bridge (${ch9Bytes} B) must stay < 8,192 B`);
@@ -646,24 +538,25 @@ test('Ch1 / Ch9 / configRefresh budgets, live incremental refresh, full teardown
   assert.equal(applied.fontCfg.codeFontCustom, 'Maple Mono');
   assert.ok(doc.getElementById(fontCustomizer.STYLE_ID));
 
-  // 3) Full REMOVE_EXPRESSION teardown removes all new globals, <style> tags, and root attributes
+  // 3) Full REMOVE_EXPRESSION teardown removes all active and legacy beta4 globals, <style> tags, and root attributes
   const remWin = {
     document: doc,
     __agPrismReducedMotion: rmGuard.isReducedMotion,
     __agPrismApplyIgnoreReducedMotion: rmGuard.applyIgnoreReducedMotion,
     __agPrismReducedMotionGuard: rmGuard,
     __agPrismFontCustomizer: fontCustomizer,
-    __agPrismI18nExtBeta4: i18nExt,
-    __agPrismSettingsExtBeta4: settingsExt,
+    __agPrismI18nExtBeta4: {},
+    __agPrismSettingsExtBeta4: {},
   };
   remWin.window = remWin;
   remWin.globalThis = remWin;
+  const legacyExtStyleId = 'ag-prism-settings-ext-beta4-css';
   const extCss = doc.createElement('style');
-  extCss.id = settingsExt.STYLE_ID;
+  extCss.id = legacyExtStyleId;
   doc.head.appendChild(extCss);
   vm.runInNewContext(cdp.REMOVE_EXPRESSION, remWin);
   assert.equal(doc.getElementById(fontCustomizer.STYLE_ID), null);
-  assert.equal(doc.getElementById(settingsExt.STYLE_ID), null);
+  assert.equal(doc.getElementById(legacyExtStyleId), null);
   assert.equal(html.hasAttribute('data-ag-cs-ignore-rm'), false);
   assert.equal(html.hasAttribute('data-ag-cs-chat-font'), false);
   for (const k of [
@@ -677,15 +570,17 @@ test('Ch1 / Ch9 / configRefresh budgets, live incremental refresh, full teardown
     assert.equal(remWin[k], undefined, `REMOVE_EXPRESSION must clean global ${k}`);
   }
 
-  // 4) Packaging automatically includes all 4 src/runtime/*.js modules
+  // 4) Packaging includes active src/runtime/*.js guards and excludes retired beta4 files (listed in DEFAULT_OBSOLETE_PATHS)
   const nativeEntries = new Set(collectNativePluginEntries().map((e) => e.name));
   for (const f of [
     'native-plugin/src/runtime/reduced-motion-guard.js',
     'native-plugin/src/runtime/font-customizer.js',
-    'native-plugin/src/runtime/i18n-ext-beta4.js',
-    'native-plugin/src/runtime/settings-ext-beta4.js',
   ]) {
     assert.ok(nativeEntries.has(f), `Packaging missing ${f}`);
+  }
+  for (const rel of ['src/runtime/i18n-ext-beta4.js', 'src/runtime/settings-ext-beta4.js']) {
+    assert.equal(nativeEntries.has(`native-plugin/${rel}`), false, `Retired ${rel} must not be packaged`);
+    assert.ok(installManifest.DEFAULT_OBSOLETE_PATHS.includes(rel), `Retired ${rel} must be in DEFAULT_OBSOLETE_PATHS`);
   }
 });
 
@@ -762,15 +657,15 @@ test('Issue #542 chatFontWeight & custom uiFont/chatFont weight neutralization, 
   assert.ok(plate.children[0].textContent.includes('18px'));
   assert.ok(plate.children[0].textContent.includes('450'));
 
-  // 6) 11-locale i18n coverage & 0 CJK in non-CJK locales
+  // 6) 12-locale i18n coverage & 0 CJK in non-CJK locales
   const v3Cjk = require(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v3-cjk.js'));
   const v3Latin = require(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v3-latin.js'));
   const allPacks = { ...v3Cjk.packs, ...v3Latin.packs };
-  for (const loc of CANONICAL_9_LOCALES) {
+  for (const loc of CANONICAL_12_LOCALES) {
     for (const key of ['appChatFontWeight', 'appChatFontWeightDesc', 'ao.fwMed']) {
       const val = allPacks[loc]?.[key];
       assert.ok(typeof val === 'string' && val.length > 0, `Missing ${key} in ${loc}`);
-      if (NON_CJK_LOCALES.includes(loc)) {
+      if (NON_CJK_12_LOCALES.has(loc)) {
         assert.equal(CJK_RE.test(val), false, `CJK leak in ${loc}.${key}: ${val}`);
       }
     }

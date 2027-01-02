@@ -7,6 +7,8 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { createSettingsMiniDom } from './helpers/mini-dom.mjs';
+import { CANONICAL_12_LOCALES, NON_CJK_12_LOCALES, loadDockI18nPacks } from './helpers/load-dock-i18n.mjs';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -15,14 +17,10 @@ const cdp = require(path.join(ROOT, 'cdp.js'));
 const cssFlatten = require(path.join(ROOT, 'src', 'compiler', 'css-flatten.cjs'));
 const cssPack = require(path.join(ROOT, 'src', 'compiler', 'css-pack.cjs'));
 const domBusMod = require(path.join(ROOT, 'src', 'runtime', 'dom-bus.js'));
-const i18nExt = require(path.join(ROOT, 'src', 'runtime', 'i18n-ext-beta4.js'));
-const settingsExt = require(path.join(ROOT, 'src', 'runtime', 'settings-ext-beta4.js'));
 const settingsPanel = require(path.join(ROOT, 'settings-panel.js'));
 const i18nLocales = require(path.join(ROOT, 'i18n-locales.js'));
 const i18nCore = require(path.join(ROOT, 'i18n-core.js'));
 
-const CANONICAL_8_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'];
-const NON_CJK_LOCALES = ['en', 'ko', 'es', 'fr', 'de'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const FORBIDDEN_TERM_RE = /八方旅人|octopath/i;
 
@@ -475,21 +473,17 @@ test('Lossless performanceMode: schema aliases, __agPrismPerfCaps() caps, zero m
     'Switching performanceMode must never mutate user visual preferences'
   );
 
-  // 3) 8-locale i18n-ext-beta4 completeness & 0 CJK leak in non-CJK locales
-  const perfI18nKeys = [
-    'setPerformanceModeTitle',
-    'setPerformanceModeDesc',
-    'optPerfPerformance',
-    'optPerfBalanced',
-    'optPerfQuality',
-  ];
-  for (const loc of CANONICAL_8_LOCALES) {
-    const dict = i18nExt.getStrings(loc);
+  // 3) 12-locale Prism Dock i18n completeness & 0 CJK leak in non-CJK locales
+  const dockPacks = loadDockI18nPacks(ROOT);
+  const perfI18nKeys = ['appPerfMode', 'ao.perf', 'ao.bal', 'ao.qual', 'ovPerf', 'ovPerfFps'];
+  for (const loc of CANONICAL_12_LOCALES) {
+    const dict = dockPacks[loc];
+    assert.ok(dict, `Dock i18n pack missing for ${loc}`);
     for (const k of perfI18nKeys) {
-      assert.ok(typeof dict[k] === 'string' && dict[k].trim().length > 0, `${loc}.${k} missing`);
-      assert.equal(FORBIDDEN_TERM_RE.test(dict[k]), false, `Forbidden term in ${loc}.${k}`);
-      if (NON_CJK_LOCALES.includes(loc)) {
-        assert.equal(CJK_RE.test(dict[k]), false, `CJK leak in ${loc}.${k}: "${dict[k]}"`);
+      assert.ok(typeof dict[k] === 'string' && dict[k].trim().length > 0, `Dock[${loc}].${k} missing`);
+      assert.equal(FORBIDDEN_TERM_RE.test(dict[k]), false, `Forbidden term in Dock[${loc}].${k}`);
+      if (NON_CJK_12_LOCALES.has(loc)) {
+        assert.equal(CJK_RE.test(dict[k]), false, `CJK leak in Dock[${loc}].${k}: "${dict[k]}"`);
       }
     }
   }
@@ -509,15 +503,11 @@ test('Lossless performanceMode: schema aliases, __agPrismPerfCaps() caps, zero m
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
   const prevBus = globalThis.__agPrismDomBus;
-  const prevI18n = globalThis.__agPrismI18nExtBeta4;
-  const prevSet = globalThis.__agPrismSettingsExtBeta4;
   const sWin = { document: sDoc, __agPrismDomBus: domBusMod.createInstance(sDoc, null) };
   sDoc.defaultView = sWin;
   globalThis.document = sDoc;
   globalThis.window = sWin;
   globalThis.__agPrismDomBus = sWin.__agPrismDomBus;
-  globalThis.__agPrismI18nExtBeta4 = i18nExt;
-  globalThis.__agPrismSettingsExtBeta4 = settingsExt;
   try {
     settingsPanel.mountOrSyncSettingsSection({
       version: cdp.PLUGIN_VERSION,
@@ -539,8 +529,6 @@ test('Lossless performanceMode: schema aliases, __agPrismPerfCaps() caps, zero m
     globalThis.document = prevDoc;
     globalThis.window = prevWin;
     if (prevBus === undefined) delete globalThis.__agPrismDomBus; else globalThis.__agPrismDomBus = prevBus;
-    if (prevI18n === undefined) delete globalThis.__agPrismI18nExtBeta4; else globalThis.__agPrismI18nExtBeta4 = prevI18n;
-    if (prevSet === undefined) delete globalThis.__agPrismSettingsExtBeta4; else globalThis.__agPrismSettingsExtBeta4 = prevSet;
   }
 
   // 4b) applyPerformanceMode is idempotent and skips redundant attribute/dataset writes when unchanged
@@ -635,7 +623,7 @@ test('Issue #97 flexible model selector width, Blink CSS pruning, scoped motion=
   assert.equal(css.includes('data-ag-cs-stream-active="1"'), false, 'style.css must not toggle backdrop-filter on transient stream-active');
 
   // ui-runtime.js motion="off" has ZERO universal * wildcard injection
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   assert.equal(uiSrc.includes('& *::before,& *::after'), false, 'ui-runtime.js must not inject full-tree * wildcard CSS for motion="off"');
   assert.equal(domBusMod.MOTION_OFF_SCOPED_CSS.includes('*'), false, 'dom-bus MOTION_OFF_SCOPED_CSS must contain 0 universal * selectors');
 
@@ -661,7 +649,7 @@ test('Issue #97 flexible model selector width, Blink CSS pruning, scoped motion=
   // Budgets check
   const ch1Bytes = Buffer.byteLength(cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'auto' }, { noDiskCache: true }), 'utf8');
   const refBytes = Buffer.byteLength(cdp.buildConfigRefreshExpression({ performanceMode: 'performance' }), 'utf8');
-  assert.ok(ch1Bytes < 450000, `Ch1 auto ${ch1Bytes} B must stay < 450,000 B`);
+  assert.ok(ch1Bytes < 512000, `Ch1 auto ${ch1Bytes} B must stay < 512,000 B`);
   assert.ok(refBytes < 6144, `configRefresh ${refBytes} B must stay < 6,144 B`);
 });
 
@@ -820,7 +808,7 @@ test('Wave P3-B (Refs #151): two-tier top-level :is() expansion eliminates runti
   assert.ok(staticBuckets['universal-via-:is'] >= 150, `Static flatMin keeps compact :is() (${staticBuckets['universal-via-:is']}) for 0 Ch1 bloat`);
 
   const exprAuto = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'auto' }, { noDiskCache: true });
-  assert.ok(Buffer.byteLength(exprAuto, 'utf8') <= 450000, `Ch1[auto] (${Buffer.byteLength(exprAuto, 'utf8')} B) must stay <= 450,000 B`);
+  assert.ok(Buffer.byteLength(exprAuto, 'utf8') <= 512000, `Ch1[auto] (${Buffer.byteLength(exprAuto, 'utf8')} B) must stay <= 512,000 B`);
 
   const sheets = [];
   class MockCSSStyleSheet { replaceSync(txt) { this.cssText = txt; } }

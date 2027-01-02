@@ -181,7 +181,7 @@
         const wsRoot = payload.workspaceRoot || (isFn(bridge.readWorkspaceRoot) ? bridge.readWorkspaceRoot() : '') || '';
         const chk = await requestCheckPath(payload.uri, wsRoot);
         if (!chk?.ok || chk.sensitive === true || chk.allowed !== true) {
-          return { ok: false, error: chk?.sensitive || chk?.code === 'blocked_sensitive' ? 'blocked_sensitive' : (chk?.code || 'blocked') };
+          return { ok: false, error: chk?.sensitive || chk?.code === 'blocked_sensitive' ? 'blocked_sensitive' : (chk?.code || chk?.error || 'blocked') };
         }
       }
       try {
@@ -434,9 +434,15 @@
         if (adapted && adapted.lines.length > 0) {
           curLines = adapted.lines; curMode = resp.mode || adapted.mode || 'git-diff'; curTotalStats = { ...resp, ...adapted }; draw(defer);
         } else {
-          const kind = resp?.mode === 'binary' ? 'binary' : (resp?.error === 'blocked_sensitive' || resp?.sensitive === true) ? 'sensitive' : 'empty';
+          const err = String(resp?.error || resp?.reason || '');
+          const kind = resp?.mode === 'binary' ? 'binary'
+            : (err === 'blocked_sensitive' || resp?.sensitive === true) ? 'sensitive'
+            : err === 'not_found' ? 'notFound'
+            : err === 'symlink_blocked' ? 'symlink'
+            : /^(?:timeout|busy|rpc-error|internal_error|read_failed|access_denied)$/i.test(err) ? 'loadFailed'
+            : 'empty';
           bar.syncMeta(payload.fileName, payload.additions, payload.deletions, '');
-          renderDiffBody({ doc, tr, getBasket, bodyEl: body, bodyWrap, cardEl: card, lines: [], stateKind: kind, metaMode: '', totalStats: null, opts: { boxEl: box } });
+          renderDiffBody({ doc, tr, getBasket, bodyEl: body, bodyWrap, cardEl: card, lines: [], stateKind: kind, metaMode: '', totalStats: null, opts: { boxEl: box, onOpenSb: openSb } });
         }
       };
 
@@ -452,7 +458,7 @@
         const eid = reqSeq++; box._agDiffReqId = eid;
         resolveViaLsWithPrivacyGate(payload).then((lsRes) => {
           if (isDead() || box.isConnected === false || box._agDiffReqId !== eid) return;
-          if (lsRes && (lsRes.ok || lsRes.error === 'blocked_sensitive')) { mut(() => applyResp(lsRes, false)); return; }
+          if (lsRes && (lsRes.ok || /^(?:blocked|symlink_blocked|invalid_uri|timeout|rpc-error)/i.test(String(lsRes.error || '')))) { mut(() => applyResp(lsRes, false)); return; }
           if (canRpc) {
             const req = requestDaemon(payload.uri, stepStats, false);
             if (!req) { mut(() => applyResp(null, false)); return; }

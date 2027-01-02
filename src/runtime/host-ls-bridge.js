@@ -158,26 +158,31 @@
       let stepIndex = rawIdx !== null && rawIdx !== undefined && rawIdx !== '' && Number.isFinite(Number(rawIdx)) ? Number(rawIdx) : null;
       let cascadeId = null, workspaceRoot = null;
 
-      for (let f = findFiber(el), d = 0; f && d < 8; f = f.return, d++) {
+      for (let f = findFiber(el), d = 0; f && d < 20; f = f.return, d++) {
         const p = f.memoizedProps || f.pendingProps;
         if (!isObj(p)) continue;
         const step = p.step || p.trajectoryStep || p.item || p.value;
         const srcInfo = p.metadata?.sourceTrajectoryStepInfo || step?.metadata?.sourceTrajectoryStepInfo || p.sourceTrajectoryStepInfo;
-        pushUri(step?.value?.absolutePathUri || step?.absolutePathUri || p.absolutePathUri || p.uri || p.fileUri);
+        if (d < 8) {
+          pushUri(step?.value?.absolutePathUri || step?.absolutePathUri || p.absolutePathUri || p.uri || p.fileUri);
+        }
         if (srcInfo) {
-          pushUri(srcInfo.absolutePathUri || srcInfo.uri);
+          if (d < 8) pushUri(srcInfo.absolutePathUri || srcInfo.uri);
           if (stepIndex === null && Number.isFinite(Number(srcInfo.stepIndex))) stepIndex = Number(srcInfo.stepIndex);
           if (!cascadeId) cascadeId = strNe(srcInfo.cascadeId) || null;
         }
         if (stepIndex === null && Number.isFinite(Number(p.stepIndex ?? step?.stepIndex))) stepIndex = Number(p.stepIndex ?? step?.stepIndex);
         if (!cascadeId) cascadeId = strNe(p.cascadeId || step?.cascadeId) || null;
         if (!workspaceRoot) workspaceRoot = strNe(p.workspaceRoot || p.workspaceUri || step?.workspaceRoot) || null;
-        const gm = step?.generatedMedia ?? step?.value?.generatedMedia ?? p.generatedMedia;
-        const gmList = Array.isArray(gm) ? gm : gm ? [gm] : [];
-        for (let i = 0; i < gmList.length; i++) {
-          const norm = normalizeMediaItem(gmList[i]);
-          if (norm) { media.push(norm); if (norm.uri) pushUri(norm.uri); }
+        if (d < 8) {
+          const gm = step?.generatedMedia ?? step?.value?.generatedMedia ?? p.generatedMedia;
+          const gmList = Array.isArray(gm) ? gm : gm ? [gm] : [];
+          for (let i = 0; i < gmList.length; i++) {
+            const norm = normalizeMediaItem(gmList[i]);
+            if (norm) { media.push(norm); if (norm.uri) pushUri(norm.uri); }
+          }
         }
+        if (d >= 7 && stepIndex !== null && cascadeId && workspaceRoot) break;
       }
 
       if (!cascadeId) cascadeId = readCascadeId(el);

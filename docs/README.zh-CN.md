@@ -14,7 +14,7 @@
 
 <p>
   <a href="https://github.com/RMvdesi/obsidian-prism/releases"><img src="https://img.shields.io/github/v/release/RMvdesi/obsidian-prism?style=flat-square&color=3186ff&label=Release" alt="Latest Release" /></a>
-  <img src="https://img.shields.io/badge/Version-1.1.7--beta.2-0f172a?style=flat-square" alt="Version 1.1.7-beta.2" />
+  <img src="https://img.shields.io/badge/Version-1.1.7--beta.6-0f172a?style=flat-square" alt="Version 1.1.7-beta.6" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20Universal%20%7C%20Linux-1e293b?style=flat-square" alt="Platform" />
   <a href="https://github.com/RMvdesi/obsidian-prism/actions"><img src="https://img.shields.io/github/actions/workflow/status/RMvdesi/obsidian-prism/ci.yml?branch=main&style=flat-square&label=CI" alt="CI Status" /></a>
   <a href="../LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-2563eb?style=flat-square" alt="License: GPL-3.0" /></a>
@@ -24,7 +24,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screenshots/hero-dark.webp" />
   <source media="(prefers-color-scheme: light)" srcset="../assets/screenshots/hero-light.webp" />
-  <img src="../assets/screenshots/hero-dark.webp" width="100%" alt="Obsidian Prism v1.1.7-beta.2 界面演示" />
+  <img src="../assets/screenshots/hero-dark.webp" width="100%" alt="Obsidian Prism v1.1.7-beta.6 界面演示" />
 </picture>
 
 <sub>以上画面由离线渲染舞台直接运行本仓库前端源码逐帧录制，示例工作区与对话内容均为虚构。</sub>
@@ -121,7 +121,7 @@
 <details>
 <summary><strong>技术细节：架构、性能、安全边界、遥测与配置（点击展开）</strong></summary>
 
-**Obsidian Prism (`v1.1.7-beta.2`)** 在不改动宿主业务逻辑、不触碰外部插件锁文件的前提下，通过模块化按需加载插件架构为 Antigravity 桌面端提供经典四套配色与 Borealis（4×2 陶瓷主题 DLC）、多主题封面画廊、右侧统一 Prism Dock 控制坞、工作台交互与行内 Diff 增强、侧边栏内置浏览器与多格式流式检视台、零假死配额遥测、0ms 思考过程转译、动静态与实时场景壁纸及 3 款经签名或 SHA-256 校验的官方按需 DLC 扩展：
+**Obsidian Prism (`v1.1.7-beta.6`)** 在不改动宿主业务逻辑、不触碰外部插件锁文件的前提下，通过模块化按需加载插件架构为 Antigravity 桌面端提供经典四套配色与 Borealis（4×2 陶瓷主题 DLC）、多主题封面画廊、右侧统一 Prism Dock 控制坞、工作台交互与行内 Diff 增强、侧边栏内置浏览器与多格式流式检视台、零假死配额遥测、0ms 思考过程转译、动静态与实时场景壁纸及 3 款经签名或 SHA-256 校验的官方按需 DLC 扩展：
 
 - **经典四套配色、Borealis 陶瓷 DLC 与多主题封面画廊**：内置经典深色（`obsidian` 深空黑曜、`warm` 暖炭玄岩）与瓷白精修浅色（`crystal` 白昼冷晶、`alabaster` 暖白画册）四套配色，支持跟随系统/宿主亮暗切换与 `external` 主题穿透；统一 Smoked Obsidian 烟熏黑曜切面，提供 5 档工业强调色（跟随模型 / 钴蓝 `cobalt` / 鸢尾紫 `iris` / 琥珀金 `amber` / 纯银钛单色 `mono`）、可选 `Ch22` `prism`/`aura` 用户气泡与 `duotone` 权限图标、3 档全局圆角、4 档代码等宽字体与连字开关、环境光浓度调节；并支持通过 `Ch30 themePack` 按需加载官方 Ed25519 V2 签名的 [**Borealis**（`theme-borealis`）](https://github.com/RMvdesi/prism-borealis-console) 4×2 陶瓷主题 DLC（`terracotta` / `porcelain` / `lilac_mint` / `deep_night` × 深浅双态 + 3D 极光球），于 **Prism Dock → 主题画廊** 统一呈现实时封面、内嵌 README 简介、独立主题识别与全局扩展主题自动更新开关（`themeAutoUpdate`，默认开启）。
 - **300Hz 零降质性能优化、五级水墨流式淡入与 `0fps` 语义余晖**：坚持零砍画质——保留核心浮层毛玻璃质感与丝滑 GPU 合成动画，通过作用域 `WeakMap` 可见性缓存与 `ResizeObserver` 消除交互回流（鼠标连续扫过 `92.7 → 300.0 fps`），加载期展开顶层 `:is()`（Blink `universal-via-:is` `230 → 0`、总通用规则 `-85.93%`），将 `overview-panel` 毛玻璃解耦至独立静态 `::before` 层，采用线性光 `lmix()` + 3 通道 TPDF 抖动消除暗部色带；流式吐字基于 `CSS.highlights` 五级水墨淡入（零 DOM 包裹、零回流），在前台 `balanced`/`quality` 恢复 `conv-aura` 低频双谐波轻柔空闲微动效并在失焦或 `performance` 档进入严格 `0fps` 休眠。
@@ -216,7 +216,7 @@ npm run build:macos            # 编译 macOS Universal 安装包 (.dmg)
 #### 仓库核心目录结构
 ```text
 obsidian-prism/
-├── plugin.json                         # Antigravity 原生插件清单 (obsidian-prism@1.1.7-beta.2)
+├── plugin.json                         # Antigravity 原生插件清单 (obsidian-prism@1.1.7-beta.6)
 ├── LICENSE / NOTICE / CITATION.cff     # GPL-3.0 许可证、附加署名声明与仓库引用元数据
 ├── THIRD_PARTY_NOTICES.md              # 吸收整合的上游 MIT 项目完整版权与许可声明
 ├── assets/                             # 插件矢量图标与说明文档截图资源
@@ -271,7 +271,7 @@ obsidian-prism/
   author       = {RMvdesi},
   title        = {{Obsidian Prism: Modular Optical UI, Workbench Enhancements, Omni File Viewer, Quota Telemetry & Thought Translator for Antigravity}},
   year         = {2026},
-  version      = {1.1.7-beta.2},
+  version      = {1.1.7-beta.6},
   license      = {GPL-3.0-only},
   url          = {https://github.com/RMvdesi/obsidian-prism}
 }

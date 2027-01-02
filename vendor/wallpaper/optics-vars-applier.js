@@ -202,6 +202,7 @@
         [C.WALLPAPER_AP_RIGHT_ATTR, lm.apRight ? '1' : null], [C.WALLPAPER_AP_SIDE_ATTR, lm.apSide ? '1' : null],
         [C.WALLPAPER_GRAIN_ATTR, grainOn ? '1' : null], [C.WALLPAPER_RIM_ATTR, adv.mascotResonance !== false && st.enabled ? '1' : null],
         [C.WALLPAPER_SURFACE_ATTR || 'data-ag-wp-surface', sMode],
+        [C.WALLPAPER_NO_BLEED_ATTR || 'data-ag-wp-no-bleed', lm.mainNoBleed ? '1' : null],
         [TINT_A, tintVal], [TINT_S, tintVal], [PERS_A, persona], [MONO_A, tintOn && isMonoP ? '1' : null],
         [BAURA_A, adv.bottomAura === false ? '0' : '1'], [BRIGHT_A, null], [VBLUR_A, vidOrLiveBlurOn ? '1' : null],
       ]) setAD(h, a, v);

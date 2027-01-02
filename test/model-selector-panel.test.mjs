@@ -9,9 +9,9 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 
 function readSliderCss() {
   const source = fs.readFileSync(path.join(ROOT, 'vendor/effort-slider/upstream-client.js'), 'utf8');
-  const literal = source.match(/var SLIDER_CSS = ("(?:\\.|[^"\\])*");/);
+  const literal = source.match(/var SLIDER_CSS =\s*([\s\S]*?");\r?\n/);
   assert.ok(literal, 'SLIDER_CSS string literal must remain readable');
-  return JSON.parse(literal[1]);
+  return (literal[1].match(/"(?:\\.|[^"\\])*"/g) || []).map((s) => JSON.parse(s)).join('');
 }
 
 test('Issue #257 / beta.4: outer glass shell & inner model panel share unified 368px width without protruding overflow', () => {

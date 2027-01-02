@@ -305,7 +305,9 @@ test('suggester-client performs tail-scan pruning, drains MutationObserver via t
   env.convView.appendChild(outerWrap);
   cancelBtn.remove();
   env.win.__agPrismSuggester.checkAgentStateTransition();
-  await new Promise((r) => setTimeout(r, 850));
+  for (let i = 0; i < 60 && (suggestCalls < 1 || !env.doc.querySelector('[data-testid="prism-followup-cards"]')); i += 1) {
+    await new Promise((r) => setTimeout(r, 50));
+  }
 
   // 1) Tail-scan pruning: early historical turns were NEVER traversed; nested outer wrapper did not duplicate inner text
   assert.equal(suggestCalls, 1);

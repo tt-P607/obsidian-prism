@@ -1617,8 +1617,8 @@ test('Issue #16 + PR #12 + Issue #11: React 19 multi-HostText [" ", "Medium"] ->
     assert.equal(reactSpaceText.isConnected, true);
     assert.equal(reactEffortText.isConnected, true);
 
-    // Toggle off clears __cesLastText / __cesLastLabel and lets React update freely; toggling back on must sync cleanly
-    ctrl.sync({ effortSliderModule: 'off' });
+    // Toggle off (including effortMemory) clears __cesLastText / __cesLastLabel and lets React update freely; toggling back on must sync cleanly
+    ctrl.sync({ effortSliderModule: 'off', effortMemory: 'off' });
     assert.equal(effortSpan.__cesLastText, undefined, 'sync(off) must clear effortSpan.__cesLastText');
     assert.equal(sibSpan.__cesLastText, undefined, 'sync(off) must clear sibSpan.__cesLastText');
     currentSelected = argonHigh;
@@ -1628,7 +1628,7 @@ test('Issue #16 + PR #12 + Issue #11: React 19 multi-HostText [" ", "Medium"] ->
     assert.equal(outerSpan.textContent, 'Gemini 4 Argon High', 'React 19 HostText updates must apply immediately while slider is off');
 
     // Re-enable slider: stale cache must not prevent syncing sib & valEl to current High tier
-    ctrl.sync({ effortSliderModule: 'auto' });
+    ctrl.sync({ effortSliderModule: 'auto', effortMemory: 'on' });
     assert.equal(sibSpan.textContent, 'High', 'Re-enabling slider after off must sync sib to current High tier');
     assert.equal(panel.querySelector('.ces-ag-effort-value').textContent, 'High');
     assert.equal(outerSpan.textContent, 'Gemini 4 Argon High');

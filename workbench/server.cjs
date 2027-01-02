@@ -9,7 +9,7 @@ const WORKBENCH_DIR = __dirname;
 const REPO_ROOT = path.resolve(__dirname, '..');
 const PKG_VERSION = (() => {
   try { const v = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'))?.version?.trim(); if (v) return v; } catch {}
-  return '1.1.7-beta.2';
+  return '1.1.7-beta.6';
 })();
 const DEFAULT_TOKENS_PATH = path.join(WORKBENCH_DIR, 'design-tokens.json');
 const SIDEBAR_STATE_MACHINE_PATH = path.join(REPO_ROOT, 'vendor', 'sidebar-studio', 'state-machine.mjs');
@@ -46,25 +46,15 @@ const ROOT_WATCH_FILES = [
   path.join('vendor', 'inline-diff', 'inline-diff-client.js'),
 ];
 
-const PRISM_CACHE_SOURCE_PATHS = Array.from(
-  new Set([
-    CDP_MODULE_PATH,
-    ...ROOT_WATCH_FILES.map((rel) => path.join(REPO_ROOT, rel)),
-    VENDOR_SLIDER_PATH,
-    path.join(REPO_ROOT, 'i18n-locales.js'),
-    path.join(REPO_ROOT, 'context-menu-btw.js'),
-    path.join(REPO_ROOT, 'prism-rim-canvas.js'),
-    path.join(REPO_ROOT, 'vial-core.js'),
-    path.join(REPO_ROOT, 'ripple-core.js'),
-    path.join(REPO_ROOT, 'motion-engine.js'),
-    path.join(REPO_ROOT, 'animated-icons.js'),
-    path.join(REPO_ROOT, 'model-glyph-crystal.js'),
-    path.join(REPO_ROOT, 'crystal-prism-core.js'),
-    path.join(REPO_ROOT, 'vendor', 'omni-viewer', 'omni-client.js'),
-    ...themePackRoutes.cacheSourcePaths(REPO_ROOT),
-    path.join(REPO_ROOT, 'vendor', 'omni-viewer', 'workbench-page.mjs'),
-  ])
-);
+const LIST_DIR_JS = (rel) => { try { return fs.readdirSync(path.join(REPO_ROOT, ...rel.split('/'))).filter((n) => n.endsWith('.js')).sort().map((n) => path.join(REPO_ROOT, ...rel.split('/'), n)); } catch { return []; } };
+const EXTRA_WATCH_PATHS = ['src/runtime/ui-core', 'src/runtime/ripple-core', 'vendor/clawd-mascot/rig', 'vendor/clawd-mascot', 'vendor/sidebar-studio/modules', 'src/utils/ui-runtime-assembler.cjs', 'src/utils/ripple-core-assembler.cjs'];
+const PRISM_CACHE_SOURCE_PATHS = Array.from(new Set([
+  CDP_MODULE_PATH, ...ROOT_WATCH_FILES.map((rel) => path.join(REPO_ROOT, rel)), VENDOR_SLIDER_PATH,
+  ...['i18n-locales.js', 'context-menu-btw.js', 'prism-rim-canvas.js', 'vial-core.js', 'ripple-core.js', 'motion-engine.js', 'animated-icons.js', 'model-glyph-crystal.js', 'crystal-prism-core.js', 'vendor/omni-viewer/omni-client.js', 'vendor/omni-viewer/workbench-page.mjs', 'vendor/clawd-mascot/tavern-atlas-data.json', 'src/utils/ui-runtime-assembler.cjs', 'src/utils/ripple-core-assembler.cjs'].map((r) => path.join(REPO_ROOT, ...r.split('/'))),
+  ...LIST_DIR_JS('src/runtime/ui-core'), ...LIST_DIR_JS('src/runtime/ripple-core'),
+  ...LIST_DIR_JS('vendor/clawd-mascot/rig'), ...LIST_DIR_JS('vendor/sidebar-studio/modules'),
+  ...themePackRoutes.cacheSourcePaths(REPO_ROOT),
+]));
 
 const MAX_PRISM_CACHE_ENTRIES = 24;
 let cachedPrismSig = '';
@@ -508,8 +498,8 @@ function createWorkbenchServer(options = {}) {
 
   if (enableWatch) {
     try { watcher = fs.watch(WORKBENCH_DIR, { recursive: true }, (_e, fn) => { if (fn && !fn.endsWith('design-tokens.json')) { clearTimeout(reloadTimer); reloadTimer = setTimeout(broadcastReload, 120); } }); } catch { watcher = null; }
-    for (const rel of ROOT_WATCH_FILES) {
-      try { rootWatchers.push(fs.watch(path.join(REPO_ROOT, rel), () => { clearTimeout(reloadTimer); reloadTimer = setTimeout(broadcastReload, 140); })); } catch {}
+    for (const rel of [...ROOT_WATCH_FILES, ...EXTRA_WATCH_PATHS]) {
+      try { rootWatchers.push(fs.watch(path.join(REPO_ROOT, ...rel.split(/[\\/]/)), () => { clearTimeout(reloadTimer); reloadTimer = setTimeout(broadcastReload, 140); })); } catch {}
     }
   }
 
@@ -808,6 +798,20 @@ function createWorkbenchServer(options = {}) {
 
     if (pathname.startsWith('/c/')) {
       serveFile(res, path.join(WORKBENCH_DIR, 'replica.html'), {}, WORKBENCH_DIR);
+      return;
+    }
+
+    if (pathname === '/shared/ripple-core.js') {
+      res.writeHead(200, { 'Content-Type': MIME_TYPES['.js'], 'Cache-Control': 'no-store' });
+      res.end(require('../src/utils/ripple-core-assembler.cjs').assembleRippleCoreSource(REPO_ROOT));
+      return;
+    }
+    if (pathname === '/shared/dual-mascot-rig.js') {
+      const rigDir = path.join(REPO_ROOT, 'vendor', 'clawd-mascot', 'rig');
+      const rigParts = fs.existsSync(rigDir) ? fs.readdirSync(rigDir).filter((n) => n.endsWith('.js')).sort().map((n) => path.join(rigDir, n)) : [];
+      const body = [...rigParts, SHARED_MODULE_MAP[pathname]].map((f) => fs.readFileSync(f, 'utf8')).join('\n');
+      res.writeHead(200, { 'Content-Type': MIME_TYPES['.js'], 'Cache-Control': 'no-store' });
+      res.end(body);
       return;
     }
 

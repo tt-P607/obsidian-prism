@@ -28,12 +28,14 @@ const {
   foldStaticCssConstTokens,
 } = require('../compiler/part-preprocess.cjs');
 const { packDeflateBase91Expr } = require('../compiler/pack-deflate-b91.cjs');
+const { packChannelPartsWithB91 } = require('../compiler/channel-b91-pack.cjs');
 const { CHANNEL_MAIN_FRAME_HOST_GUARD } = require('./host-guard.cjs');
 const { tagChannelExpressionHash } = require('./channel-spec.cjs');
 const { shouldEnableSuggester: isSuggesterEnabled, shouldEnableWorkbenchEnhancer: isEnhancerEnabled } = require('./registry.cjs');
 const { createTelemetryChannelBuilders } = require('./builders-telemetry.cjs');
 
 const EFFORT_SLIDER_WRAPPER_TPL = minifyJs(`(() => {
+  'use strict';
   try {
 ${CHANNEL_MAIN_FRAME_HOST_GUARD}
 
@@ -161,7 +163,7 @@ function createRuntimeChannelBuilders({ rootDir, readConfig, bundleCache }) {
       return { sig: '', minRuntime: '', codeHash: '' };
     }
     const hasMs = fs.existsSync(msPath);
-    const sig = `${getFileSig(cpPath)}|${getFileSig(ocpPath)}|${hasMs ? getFileSig(msPath) : 'noms'}|${getFileSig(upPath)}|${getFileSig(coPath)}`;
+    const sig = `v3|${getFileSig(cpPath)}|${getFileSig(ocpPath)}|${hasMs ? getFileSig(msPath) : 'noms'}|${getFileSig(upPath)}|${getFileSig(coPath)}`;
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('effortSlider');
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
@@ -177,17 +179,38 @@ function createRuntimeChannelBuilders({ rootDir, readConfig, bundleCache }) {
       opts,
       compileFn: () => {
         const cpPre = minifyEmbeddedGlslTemplates(fs.readFileSync(cpPath, 'utf8'));
-        const cpMin = minifySingleSource(cpPre, { allowMemberProps: false });
-        const ocpMin = minifySingleSource(fs.readFileSync(ocpPath, 'utf8'));
-        const msMin = hasMs ? minifySingleSource(fs.readFileSync(msPath, 'utf8'), { allowMemberProps: false }) : '';
+        const ocpRaw = fs.readFileSync(ocpPath, 'utf8');
+        const msRaw = hasMs ? fs.readFileSync(msPath, 'utf8') : '';
         const upPre = stripUnusedUpstreamMenuObserver(fs.readFileSync(upPath, 'utf8'));
+        const coRaw = fs.readFileSync(coPath, 'utf8');
+        const cpMin = minifySingleSource(cpPre, { allowMemberProps: false });
+        const ocpMin = minifySingleSource(ocpRaw);
+        const msMin = hasMs ? minifySingleSource(msRaw, { allowMemberProps: false }) : '';
         const upMin = minifySingleSource(upPre, { allowMemberProps: false });
-        const coMin = minifySingleSource(fs.readFileSync(coPath, 'utf8'), { allowMemberProps: false });
-        const minRuntime =
+        const coMin = minifySingleSource(coRaw, { allowMemberProps: false });
+        const disableAutoBoot =
+          'globalThis.__agCodexEffortSliderDisableAutoBoot=!0;if(typeof window!=="undefined")window.__agCodexEffortSliderDisableAutoBoot=!0;';
+        const baseline =
           `${cpMin};\n${ocpMin};\n` +
           (msMin ? `${msMin};\n` : '') +
-          'globalThis.__agCodexEffortSliderDisableAutoBoot=!0;if(typeof window!=="undefined")window.__agCodexEffortSliderDisableAutoBoot=!0;\n' +
+          `${disableAutoBoot}\n` +
           `${upMin};\n${coMin}`;
+        const minRuntime = packChannelPartsWithB91(
+          [
+            { src: cpPre, allowMemberProps: false },
+            { src: ocpRaw, allowMemberProps: true },
+            ...(hasMs ? [{ src: msRaw, allowMemberProps: true }] : []),
+            { src: disableAutoBoot, allowMemberProps: false, raw: true },
+            { src: upPre, allowMemberProps: true },
+            { src: coRaw, allowMemberProps: true },
+          ],
+          {
+            baseline,
+            filename: 'effort-slider-bundle.js',
+            sharedGlobal: true,
+            memLevel: 6,
+          }
+        );
         const codeHash = computeHash(minRuntime);
         return { minRuntime, codeHash };
       },
@@ -277,10 +300,11 @@ if((needDomMarkerOnReady||!document.documentElement)&&typeof document.addEventLi
               const varNames = activeItems.map((x) => x.varName);
               const joined = activeItems.map((x) => x.strVal).join('\x7f');
               const poolExpr = packDeflateBase91Expr(joined, { lzThreshold: 760, sharedGlobal: true });
-              return '(_h,_cl)=>{\'use strict\';const[__VARS__]=__POOL__.split("\\x7f");__BODY__}'
-                .replace('__VARS__', () => varNames.join(','))
-                .replace('__POOL__', () => poolExpr)
-                .replace('__BODY__', () => bodyCode);
+              const slotMap = { __VARS__: varNames.join(','), __POOL__: poolExpr, __BODY__: bodyCode };
+              return '(_h,_cl)=>{\'use strict\';const[__VARS__]=__POOL__.split("\\x7f");__BODY__}'.replace(
+                /__VARS__|__POOL__|__BODY__/g,
+                (m) => slotMap[m]
+              );
             });
             if (packed && Buffer.byteLength(packed, 'utf8') + 20 < Buffer.byteLength(minRuntime, 'utf8')) {
               new vm.Script(packed, { filename: 'workbench-enhancer-bundle.js' });
@@ -288,9 +312,11 @@ if((needDomMarkerOnReady||!document.documentElement)&&typeof document.addEventLi
             }
           }
         } catch {}
-        const wrapExpr = (clipMin ? '((_h)=>(__RT__)(_h,()=>{__CLIP__}))' : '((_h)=>(__RT__)(_h,0))')
-          .replace('__RT__', () => minRuntime)
-          .replace('__CLIP__', () => clipMin);
+        const wrapMap = { __RT__: minRuntime, __CLIP__: clipMin };
+        const wrapExpr = (clipMin ? '((_h)=>(__RT__)(_h,()=>{__CLIP__}))' : '((_h)=>(__RT__)(_h,0))').replace(
+          /__RT__|__CLIP__/g,
+          (m) => wrapMap[m]
+        );
         const codeHash = computeHash(wrapExpr);
         return { minRuntime: wrapExpr, codeHash };
       },

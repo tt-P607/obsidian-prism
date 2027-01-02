@@ -210,7 +210,7 @@ export class ChannelServiceManager {
   }
 
   mirrorBorealisPreset(preset) {
-    return this._themeMasterSignal?.writePreset(preset);
+    return this._themeMasterSignal?.writePreset(preset, 'borealis');
   }
 
   syncOptionalServices(cfg) {

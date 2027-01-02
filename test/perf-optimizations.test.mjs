@@ -1,9 +1,11 @@
 import test from 'node:test';
+import { readSidebarClientSource } from './helpers/read-bundle-sources.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -449,7 +451,7 @@ test('perf guard 9: thought-client api.sync(cfg) is idempotent on repeated ident
 
 test('perf guard 10: ui-runtime runGuardedMut drains MO records & default bundle stays under 690 KiB', () => {
   const cdp = require(path.join(ROOT, 'cdp.js'));
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   assert.ok(uiSrc.includes('mainObserver.takeRecords()'), 'runGuardedMut must synchronously drain mainObserver records');
   assert.ok(uiSrc.includes('if (!force && key === lastAbsorbedSyncKey) return;'), 'syncAbsorbedModules must gate identical calls');
   const bytes = Buffer.byteLength(cdp.buildInjectExpression(), 'utf8');
@@ -480,7 +482,7 @@ test('perf guard 11: style.css enables offscreen content-visibility, sidebar con
   assert.equal(css.includes('&>*{display:none !important;}'), false, 'must not use universal >* inside new-conversation svg');
 
   // Verify flattenMainStyleSheet logic in ui-runtime.js expands nested & and :is(...) idempotently
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const fnStart = uiSrc.indexOf('function flattenMainStyleSheet()');
   assert.ok(fnStart >= 0, 'flattenMainStyleSheet must exist in ui-runtime.js');
   let fnDepth = 0, fnEnd = -1;
@@ -686,7 +688,7 @@ test('perf guard 13: thought-client skips checkVisibility on unchanged translate
 });
 
 test('perf guard 14: flattenMainStyleSheet preserves :not(:is(...)), prefix &, and minifyCss keeps quoted strings/URLs/IDs intact', () => {
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const fnStart = uiSrc.indexOf('function flattenMainStyleSheet()');
   assert.ok(fnStart >= 0, 'flattenMainStyleSheet must exist in ui-runtime.js');
   let fnDepth = 0, fnEnd = -1;
@@ -973,7 +975,7 @@ test('perf guard 16: smooth-caret avoids sel.isCollapsed forced layout, prism-ri
 
   // 3) style.css, stream-choreography, and ui-runtime all exclude ephemeral [data-hover-card-popup]
   const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const scSrc = fs.readFileSync(path.join(ROOT, 'stream-choreography.js'), 'utf8');
   assert.ok(css.includes('.agy-overlay:not([data-hover-card-popup])'), 'style.css must exclude hover cards from ag-cs-lens-in animation');
   assert.ok(scSrc.includes("ha(ov, 'data-hover-card-popup')"), 'stream-choreography must skip hover cards in measureNewLensOverlays');
@@ -1143,7 +1145,7 @@ test('perf guard 18: live-host-adapter bounds lastKnownById to <=2000 and sideba
   assert.equal(snap.lastKnownById['cid-0-0'], undefined, 'oldest stale entries must be evicted beyond 2000 cap');
 
   // Verify sidebar-client.js parseHostTsMs handles ISO strings, protobuf {seconds, nanos}, numbers, and missing values without Date.now()/NaN
-  const sbSrc = fs.readFileSync(path.join(ROOT, 'vendor/sidebar-studio/sidebar-client.js'), 'utf8');
+  const sbSrc = readSidebarClientSource(ROOT);
   const parseMatch = sbSrc.match(/function parseHostTsMs\(raw\)[\s\S]*?\n    \}/);
   assert.ok(parseMatch, 'parseHostTsMs helper must exist in sidebar-client.js');
   const sbTs = { Number, Math, Date };
@@ -1157,7 +1159,7 @@ test('perf guard 18: live-host-adapter bounds lastKnownById to <=2000 and sideba
 
   assert.ok(sbSrc.includes('document.hidden') && sbSrc.includes('? 60 : 280'), 'scheduleCatalogSync must skip hidden tabs and throttle steady-state sync to 280ms');
   assert.ok(sbSrc.includes('cachedSidebarSlots') && sbSrc.includes('invalidateSidebarSlotsCache'), 'resolveNativeSidebarSlots must cache slot geometry');
-  assert.ok(sbSrc.includes('buildChatListRenderSig') && sbSrc.includes('renderSig === lastChatListRenderSig'), 'renderChatSidebarList must skip redundant DOM teardowns');
+  assert.ok(sbSrc.includes('buildChatListRenderSig') && /renderSig\s*===\s*(?:S\.)?lastChatListRenderSig/.test(sbSrc), 'renderChatSidebarList must skip redundant DOM teardowns');
 });
 
 test('perf guard 19: conversation-archive safely moves finished subagent DB+WAL+SHM bundles, refuses while language_server runs, restores losslessly, and keeps default bundle < 670 KiB', async () => {
@@ -1298,7 +1300,7 @@ test('perf guard 20: Host Turbo alert.css dedup+restore, async img, hidden sidec
     false,
     'style.css must not match raw data-ag-cs-win-blur directly so default mode blur causes 0 full-tree style recalc'
   );
-  const uiSrcPre = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrcPre = readUiRuntimeSource();
   assert.match(
     uiSrcPre,
     /tA\(h,\s*'data-ag-cs-blur-p',\s*(?:normPerfMode\(cfg\.performanceMode\)|curPm\(\)|effPm\(\))\s*===\s*'performance'\s*&&\s*\(ha\(h,\s*BLUR_ATTR\)\s*\|\|\s*ha\(h,\s*'data-ag-pp-open'\)\)\)/,
@@ -1314,7 +1316,7 @@ test('perf guard 20: Host Turbo alert.css dedup+restore, async img, hidden sidec
   assert.equal(/:is\([^)]*::(?:before|after)/.test(blurRuleMatch[0]), false, 'Pseudo-elements must never be placed inside :is()');
 
   // 3) Live runtime test for T1 (alert.css dedup + lossless restore without removing React nodes), T2 (async img), and T5 (1.2s blur / 0ms focus wake)
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   function mkEl(tag, attrs = {}) {
     const attrMap = new Map(Object.entries(attrs));
     const el = {
@@ -2245,7 +2247,7 @@ test('perf guard 22: home-ripple-host coalesces burst ResizeObserver ticks via r
   glow.dispose();
 
   // 2) animated-icons iconSigMap WeakMap fast-path presence, thought-isolation ordering & full signature guard (delegated from ui-runtime)
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   assert.ok(uiSrc.includes('syncHostAnimatedIcons') && uiSrc.includes('animatedIcons?.createHostIconController'), 'ui-runtime must wire createHostIconController from animated-icons.js');
   const aiSrc = fs.readFileSync(path.join(ROOT, 'animated-icons.js'), 'utf8');
   const ctlIdx = aiSrc.indexOf('function createHostIconController(');
@@ -2490,18 +2492,20 @@ test('conv-aura multi-scope WeakMap isolation, zero-reflow isVisibleAuraNode, an
 });
 
 test('perf guard 23: ui-runtime isolates model-selector-panel mount (df.o) and internal panel mutations (df.mp) from heavy df.c syncs', () => {
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   assert.ok(uiSrc.includes("const DIRTY_KEYS = 'f|t|r|s|a|c|b|o|l|tk|cf|g|m|mp'.split('|');"), 'DIRTY_KEYS must include mp');
-  assert.ok(
-    uiSrc.includes('isMdl ? aMdl ? (df.mp = true) : (df.o = true)'),
+  assert.match(
+    uiSrc,
+    /isMdl\s*\?\s*\(?\s*aMdl\s*\?\s*\(df\.mp\s*=\s*true\)\s*:\s*\(df\.o\s*=\s*true\)/,
     'model-selector-panel mount must only raise df.o and internal panel hover/slider mutations only df.mp without dirtying df.c'
   );
   assert.ok(
     uiSrc.includes('flags.mp ? modelGlyphCtl.syncModelSelectorPanel(latestPrimaryModelInfo)'),
     'runSync must still refresh model-selector-panel glyphs on flags.mp'
   );
-  assert.ok(
-    uiSrc.includes('|| dirtyFlags.mp)'),
+  assert.match(
+    uiSrc,
+    /dirtyFlags\.g\s*\|\|\s*dirtyFlags\.mp\s*\)/,
     'scheduleSync highPri must include dirtyFlags.mp for crisp panel hover/update paint'
   );
 });

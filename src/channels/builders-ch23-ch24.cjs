@@ -273,10 +273,8 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       .replace(/__ERR_BND__\(([^)]+)\)/, (_, errVar) => `{ ok: false, status: 'error', channel: '${channelName}', error: String(${errVar} && ${errVar}.message || ${errVar}).slice(0, 300), stack: String(${errVar} && ${errVar}.stack || '').slice(0, 600) }`);
     WRAPPED_TEMPLATE_CACHE.set(cKey, minWrap);
   }
-  return tagChannelExpressionHash(
-    minWrap.replace('__BC__', () => bootCfgJson).replace('__TH__', () => hashJson).replace('__RAW_BODY__', () => minRuntime),
-    codeHash
-  );
+  const tplMap = { __BC__: bootCfgJson, __TH__: hashJson, __RAW_BODY__: minRuntime };
+  return tagChannelExpressionHash(minWrap.replace(/__BC__|__TH__|__RAW_BODY__/g, (m) => tplMap[m]), codeHash);
 }
 
 function createCh23Ch24Builders({ rootDir = DEFAULT_ROOT_DIR, readConfig = null, bundleCache = null } = {}) {

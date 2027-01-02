@@ -1,6 +1,6 @@
 {
   "name": "obsidian-prism",
-  "version": "1.1.7-beta.2",
+  "version": "1.1.7-beta.6",
   "description": "Obsidian Prism (黑曜棱镜) — Optical UI & Motion Suite for Antigravity. Unified 4-tier spring choreography, daylight crystal themes, 512K telemetry vial, reasoning effort slider, and dual-mode thought translator.",
   "license": "GPL-3.0-only",
   "author": "RMvdesi",
@@ -29,7 +29,13 @@
     "test": "node --max-old-space-size=1536 --test --test-concurrency=4 test/*.test.mjs test/gates/*.test.mjs",
     "test:gates": "node scripts/run-tests.mjs --gates",
     "test:fast": "node scripts/run-tests.mjs --fast",
+    "test:coverage": "node scripts/run-tests.mjs --fast --coverage",
     "version:check": "node scripts/bump-version.mjs --check",
+    "lint": "biome lint",
+    "lint:changed": "biome lint --changed",
+    "format:check": "biome format",
+    "health": "node scripts/health-report.mjs",
+    "release:check": "node scripts/release-check.mjs",
     "compat:probe": "node scripts/probe-host-compat.mjs",
     "workbench": "node workbench/server.cjs",
     "inject": "node inject.js",
@@ -38,8 +44,14 @@
     "remove": "node remove.js",
     "install:plugin": "node tools/install-plugin.cjs --install",
     "archive:conversations": "node sidecars/daemon/conversation-archive.mjs",
+    "build:channels": "node scripts/build-channels.mjs",
     "build:installer": "node scripts/build-installer.mjs --out dist/obsidian-prism-installer.exe",
     "build:macos": "node scripts/build-macos.mjs",
     "build:agy-dock": "node scripts/build-agy-dock-zip.mjs"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "esbuild": "^0.28.2"
   }
 }

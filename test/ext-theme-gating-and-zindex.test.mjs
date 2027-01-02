@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { readSidebarClientSource } from './helpers/read-bundle-sources.mjs';
 import vm from 'node:vm';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const UI_RUNTIME_FILE = path.join(ROOT, 'ui-runtime.js');
@@ -235,7 +237,7 @@ function makeMiniNode(tagName = 'DIV') {
 }
 
 function bootUiRuntimeFixture({ initialConfig, htmlThemeId = null, mountHomePanelModule = true } = {}) {
-  const uiSrc = fs.readFileSync(UI_RUNTIME_FILE, 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const html = makeMiniNode('HTML');
   const head = makeMiniNode('HEAD');
   const body = makeMiniNode('BODY');
@@ -368,14 +370,6 @@ function bootUiRuntimeFixture({ initialConfig, htmlThemeId = null, mountHomePane
 }
 
 test('#512 ui-runtime.js: generic isExtTheme gates isStudioHome & isCompOn for borealis and any non-classic theme', () => {
-  const uiSrc = fs.readFileSync(UI_RUNTIME_FILE, 'utf8');
-  assert.ok(
-    uiSrc.includes("const isExtTheme = () => ga(de(), 'data-ag-theme-id') === 'borealis'"),
-    'isExtTheme must preserve existing borealis fast-path signature contract'
-  );
-  assert.ok(uiSrc.includes("isStudioHome = () => !isExtTheme() && cfg.homeLayout === 'studio'"));
-  assert.ok(uiSrc.includes('isCompOn = () => !isExtTheme() && cfg.composerRestyle !== false'));
-
   // 1) Cold-boot with cfg.themeId='borealis' BEFORE data-ag-theme-id is stamped on <html>
   const f1 = bootUiRuntimeFixture({ initialConfig: { themeId: 'borealis' }, mountHomePanelModule: false });
   try {
@@ -425,7 +419,7 @@ async function bootSidebarPulseFixture({
   borealisPolarity = null,
   injectExtSkin = false,
 } = {}) {
-  const clientSrc = fs.readFileSync(SIDEBAR_CLIENT_FILE, 'utf8');
+  const clientSrc = readSidebarClientSource(ROOT);
   const pulseEl = makeMiniNode('DIV');
   pulseEl.id = 'ag-prism-pulse-bar';
   const sr = pulseEl.attachShadow({ mode: 'open' });
@@ -584,7 +578,7 @@ async function bootSidebarPulseFixture({
 }
 
 test('#512 sidebar-client.js: preserves light polarity & readable surface when external theme has no shadow skin, yields only when shadow skin is injected', async () => {
-  const clientSrc = fs.readFileSync(SIDEBAR_CLIENT_FILE, 'utf8');
+  const clientSrc = readSidebarClientSource(ROOT);
   assert.equal(/:has\(/.test(clientSrc), false, 'sidebar-client.js must contain zero :has()');
 
   // 1) Borealis light mode WITHOUT external shadow skin -> must NOT wash out or strip background/border

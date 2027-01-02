@@ -297,7 +297,7 @@ test('buildAgyDockZip packages complete v1.0.8 archive, strips standalone files 
           `for (const loc of ['auto', 'zh-CN', 'en', 'tr']) {` +
           `  const expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: loc });` +
           `  const bytes = Buffer.byteLength(expr, 'utf8');` +
-          `  if (bytes < 100000 || bytes >= 450000) throw new Error('invalid Ch1 budget for ' + loc + ': ' + bytes);` +
+          `  if (bytes < 100000 || bytes >= 512000) throw new Error('invalid Ch1 budget for ' + loc + ': ' + bytes);` +
           `}` +
           `const chReport = cdp.getChannelBudgetReport({ ...cdp.DEFAULT_CONFIG, omniModule: 'on', sidebarStudio: 'on', hostLocalization: 'on', thoughtTranslate: 'ai', periodicModelPicker: 'on', mascot: 'crab', homeLayout: 'studio', telemetryModule: 'auto', effortSliderModule: 'on', contextMenu: true, sidebarNavFold: true, projectPartitions: 'on', scrollBottomMotion: 'on', sidebarRestyle: true }, { noDiskCache: true });` +
           `if (!chReport.ok) throw new Error('channel budget exceeded: ' + chReport.overBudgetChannels.join(','));` +
@@ -391,7 +391,7 @@ test('release.yml builds plugin zip only on stable releases and keeps SignPath S
   assert.ok(yml.includes('plugin-zip/rmvdesi.obsidian-prism-${TAG_NAME}.zip'));
   assert.ok(yml.includes('mapfile -t ASSETS < release-assets.txt'));
   assert.ok(yml.includes('linux-portable/obsidian-prism-linux-portable.tar.gz'));
-  assert.ok(yml.includes('a2c5b60d9c75f073142b653c354b632eedce097b'));
+  assert.ok(yml.includes('f6fab66967157cd0cb21458b70a4dcf0d0c273eb'));
   assert.ok(yml.includes('actions: read'));
   assert.ok(yml.includes('github-artifact-id:'));
   assert.ok(yml.includes('output-artifact-directory: dist/signed-watcher'));

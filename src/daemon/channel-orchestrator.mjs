@@ -281,7 +281,7 @@ export class ChannelOrchestrator {
     for (const p of cands) {
       try {
         const st = fs.statSync(p);
-        if (st.isFile()) return `${p}:${st.mtimeMs}:${st.size}:${st.ino}`;
+        if (st.isFile()) return `${p}:${st.mtimeMs}:${st.size}:${st.ctimeMs}:${st.ino}`;
       } catch {}
     }
     return '';

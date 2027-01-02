@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readCommonCs } from './helpers/read-cs-sources.mjs';
+import { readMascotRigSource } from './helpers/read-bundle-sources.mjs';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -458,7 +461,7 @@ test('Bug 1: 60Hz VSync (16.5ms) never beats down to 30fps in performance mode w
 
 // ── Bug 2: 热切 performanceMode 立刻触发 optics / ripple / aura / rim 重同步 + CdpClient.cs 无 domBus 兜底 ──
 test('Bug 2: hot-switching performanceMode immediately syncs ripple/aura/rim/optics without restart and CdpClient.cs has no-domBus fallback', () => {
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const domBusSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'dom-bus.js'), 'utf8');
   const i18nCoreSrc = fs.readFileSync(path.join(ROOT, 'i18n-core.js'), 'utf8');
   const clock = makeClock(1000);
@@ -589,7 +592,7 @@ test('Bug 2: hot-switching performanceMode immediately syncs ripple/aura/rim/opt
   sb.__agPrism.destroy();
 
   // CdpClient.cs BuildConfigRefreshExpression 包含缺失 domBus 时的 data-ag-cs-perf-mode 兜底
-  const cdpCs = fs.readFileSync(path.join(ROOT, 'installer', 'common', 'CdpClient.cs'), 'utf8');
+  const cdpCs = readCommonCs();
   const refIdx = cdpCs.indexOf('public static string BuildConfigRefreshExpression(');
   const endIdx = cdpCs.indexOf('public static string BuildOmniClientExpression(', refIdx);
   assert.ok(refIdx > 0 && endIdx > refIdx);
@@ -672,7 +675,7 @@ test('Bug 3: performance/eco blocks CPU 2D fallback on WebGL2 failure or context
   {
     const hostSrc = fs.readFileSync(path.join(ROOT, 'home-ripple-host.js'), 'utf8');
     const workerSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'ripple-worker.js'), 'utf8');
-    const coreSrc = fs.readFileSync(path.join(ROOT, 'ripple-core.js'), 'utf8');
+    const coreSrc = require(path.join(ROOT, 'src', 'utils', 'ripple-core-assembler.cjs')).assembleRippleCoreSource(ROOT);
     const clock = makeClock(1000);
     const counters = { createImageData: 0, putImageData: 0, fillRect: 0, fillText: 0, clearRect: 0, fill: 0, stroke: 0 };
     const doc = { hidden: false };
@@ -790,7 +793,7 @@ test('Bug 3: performance/eco blocks CPU 2D fallback on WebGL2 failure or context
   {
     const auraSrc = fs.readFileSync(path.join(ROOT, 'conv-aura.js'), 'utf8');
     const workerSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'ripple-worker.js'), 'utf8');
-    const coreSrc = fs.readFileSync(path.join(ROOT, 'ripple-core.js'), 'utf8');
+    const coreSrc = require(path.join(ROOT, 'src', 'utils', 'ripple-core-assembler.cjs')).assembleRippleCoreSource(ROOT);
     const clock = makeClock(1000);
     const counters = { createImageData: 0, putImageData: 0, fillRect: 0, fillText: 0, clearRect: 0, fill: 0, stroke: 0 };
     const doc = { hidden: false, hasFocus: () => true };
@@ -940,7 +943,7 @@ test('Bug 4: performance-only drains disable prism-rim-canvas, cap dual-mascot-r
 
   // 2) dual-mascot-rig：2x 高分屏下 performance 封顶 DPR=1 (96x84)，balanced/quality 保持 DPR=2 (192x168)，热切同步缩放
   {
-    const rigSrc = fs.readFileSync(path.join(ROOT, 'dual-mascot-rig.js'), 'utf8');
+    const rigSrc = readMascotRigSource(ROOT);
     const mountAt = (perfMode) => {
       const clock = makeClock(1000);
       const mos = [];

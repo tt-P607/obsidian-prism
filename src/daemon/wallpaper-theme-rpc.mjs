@@ -173,17 +173,20 @@ async function dispatchSetThemeActionUnlocked(rpc, rawPayload = {}, { preferredE
 
   let nextOv = '';
   let effTheme = '';
+  let broadcastMode = '';
   if (picked) {
     const val = await evalToggle(picked.entry, picked.ctxId, mode, false);
     if (val && val.ok && (val.themeOverride === 'auto' || val.themeOverride === 'dark' || val.themeOverride === 'light')) {
-      nextOv = val.themeOverride;
+      nextOv = val.unifiedHostTheme ? 'auto' : val.themeOverride;
       effTheme = val.effectiveTheme === 'light' ? 'light' : 'dark';
+      broadcastMode = val.unifiedHostTheme ? (val.hostMode || val.mode || nextOv) : nextOv;
     }
   }
   if (!nextOv) {
     const cur = detectActiveThemeFromConfig(cdp);
     nextOv = mode === 'toggle' ? (cur === 'dark' ? 'light' : 'dark') : mode;
     effTheme = nextOv === 'auto' ? (rpc._lastHostTheme || cur) : nextOv;
+    broadcastMode = nextOv;
   }
   rpc._lastHostTheme = effTheme;
 
@@ -205,7 +208,7 @@ async function dispatchSetThemeActionUnlocked(rpc, rawPayload = {}, { preferredE
   for (const other of rpc.sessionRegistry?.sessions?.values?.() || []) {
     if (!other || other === picked?.entry || other.session?.closed || other.wallpaperSkipped) continue;
     const t = rpc.resolveTrustedBroadcastContextId(other);
-    if (t.ok) await evalToggle(other, t.contextId, nextOv, true).catch(() => null);
+    if (t.ok) await evalToggle(other, t.contextId, broadcastMode || nextOv, true).catch(() => null);
   }
 
   const studioPort = resolveStudioPortFromRpc(rpc);

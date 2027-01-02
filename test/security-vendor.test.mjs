@@ -20,6 +20,7 @@ import { MetricsStore } from '../vendor/pulse-dashboard/sidecars/panel/store.mjs
 import { TrajectoryReader } from '../vendor/pulse-dashboard/sidecars/panel/trajectory-reader.mjs';
 import { UsageLedger, DesktopUsage, LOCAL_SCOPE } from '../vendor/pulse-dashboard/sidecars/panel/usage.mjs';
 import { BackgroundStatistics } from '../vendor/pulse-dashboard/sidecars/panel/background-statistics.mjs';
+import { readSidebarClientSource } from './helpers/read-bundle-sources.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -37,7 +38,7 @@ function createSidebarClientHarness({
   wrapperSendImpl = null,
   rawSendImpl = null,
 } = {}) {
-  const clientCode = fs.readFileSync(SIDEBAR_CLIENT_FILE, 'utf8');
+  const clientCode = readSidebarClientSource(ROOT_DIR);
   const docListeners = new Map();
   const winListeners = new Map();
   const timers = new Map();

@@ -44,10 +44,19 @@
       if (width < Math.max(rects[2].width, rects[3].width) + 32 || rects[2].width < 1) return null;
       return { nodes, rects };
     }
+    function isExternalThemeActive(rootEl, cfg) {
+      const tid = String(rootEl?.getAttribute?.('data-ag-theme-id') || cfg?.themeId || 'classic').trim().toLowerCase();
+      const hasExtPack = Boolean((tid && tid !== 'classic') || rootEl?.getAttribute?.('data-ag-prism-theme-pack'));
+      return hasExtPack && rootEl?.getAttribute?.('data-ag-theme-cap-sidebar-motion') !== 'on';
+    }
     function isMotionBlocked(cfg) {
       const rootEl = doc?.documentElement;
       if (cfg?.motionLevel === 'off') return true;
-      if (rootEl?.getAttribute?.('data-ag-theme-id') === 'borealis' || rootEl?.getAttribute?.('data-ag-cs-motion') === 'off' || rootEl?.getAttribute?.('data-ag-cs-battery-saving') === '1') return true;
+      if (
+        isExternalThemeActive(rootEl, cfg) ||
+        rootEl?.getAttribute?.('data-ag-cs-motion') === 'off' ||
+        rootEl?.getAttribute?.('data-ag-cs-battery-saving') === '1'
+      ) return true;
       if (typeof win?.__agPrismReducedMotion === 'function' && win.__agPrismReducedMotion(doc, win)) return true;
       return !cfg?.ignoreReducedMotion && Boolean(win.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     }

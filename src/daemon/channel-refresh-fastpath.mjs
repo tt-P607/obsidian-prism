@@ -76,15 +76,19 @@ export function syncBundleForConfigRefresh(orch, preCfg, persistentSpecs, isEnab
   }
 
   const cacheOpts = orch.getChannelCacheOpts(true);
+  const isEffortMapOnly = changedKeys.size === 1 && changedKeys.has('effortMemoryMap');
   let builtAny = false;
   if (cacheOpts && !cacheOpts.deferCacheWrite) cacheOpts.deferCacheWrite = true;
   const useStatEpoch = typeof cdp?.beginStatEpoch === 'function' && typeof cdp?.endStatEpoch === 'function';
   if (useStatEpoch) cdp.beginStatEpoch();
   try {
-    orch.injectExpr = cacheOpts ? cdp.buildInjectExpression(currentCfg, cacheOpts) : cdp.buildInjectExpression(currentCfg);
+    const ch1Opts = isEffortMapOnly
+      ? (cacheOpts ? { ...cacheOpts, noDiskCache: true } : { deferCacheWrite: true, noDiskCache: true })
+      : cacheOpts;
+    orch.injectExpr = ch1Opts ? cdp.buildInjectExpression(currentCfg, ch1Opts) : cdp.buildInjectExpression(currentCfg);
     const m = typeof orch.injectExpr === 'string' ? orch.injectExpr.match(/"codeHash":"([^"]+)"/) : null;
     orch.codeHash = m ? m[1] : '';
-    if (cacheOpts) builtAny = true;
+    if (cacheOpts && !isEffortMapOnly) builtAny = true;
 
     if (changedKeys.has('language') || changedKeys.has('lang') || changedKeys.has('hostLocalization') || changedKeys.has('compatSeeded')) {
       orch.swarmManager?.resetCompiledCache?.();

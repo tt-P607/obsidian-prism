@@ -98,7 +98,8 @@ export function getChannelCacheOpts(orch, deferCacheWrite = true) {
 export function hasSafeV2SidebarClientFile(orch) {
   if (orch._fileCheckOverrides.has('sidebar')) return Boolean(orch._fileCheckOverrides.get('sidebar')());
   try {
-    const p = path.join(orch._rootDir, 'vendor', 'sidebar-studio', 'sidebar-client.js');
+    const sidebarDir = path.join(orch._rootDir, 'vendor', 'sidebar-studio');
+    const p = path.join(sidebarDir, 'sidebar-client.js');
     let st;
     try {
       st = fs.statSync(p);
@@ -110,16 +111,41 @@ export function hasSafeV2SidebarClientFile(orch) {
       orch._safeSidebarFileCache = { path: p, sig: '', ok: false };
       return false;
     }
-    const sig = `${st.mtimeMs}:${st.size}:${st.ctimeMs}`;
+    const modDir = path.join(sidebarDir, 'modules');
+    const modFiles = [];
+    const sigParts = [`${st.mtimeMs}:${st.size}:${st.ctimeMs}`];
+    try {
+      if (fs.existsSync(modDir) && fs.statSync(modDir).isDirectory()) {
+        for (const name of fs.readdirSync(modDir).filter((n) => n.endsWith('.js')).sort()) {
+          const mp = path.join(modDir, name);
+          const mst = fs.statSync(mp);
+          if (!mst.isFile()) continue;
+          modFiles.push(mp);
+          sigParts.push(`${name}:${mst.mtimeMs}:${mst.size}:${mst.ctimeMs}`);
+        }
+      }
+    } catch {
+      orch._safeSidebarFileCache = { path: p, sig: '', ok: false };
+      return false;
+    }
+    const sig = sigParts.join('|');
     if (orch._safeSidebarFileCache && orch._safeSidebarFileCache.path === p && orch._safeSidebarFileCache.sig === sig) {
       return orch._safeSidebarFileCache.ok;
     }
-    const src = fs.readFileSync(p, 'utf8');
+    const entrySrc = fs.readFileSync(p, 'utf8');
+    if (entrySrc.includes('__agPrismSidebarParts') && modFiles.length === 0) {
+      orch._safeSidebarFileCache = { path: p, sig, ok: false };
+      return false;
+    }
+    const combinedSrc =
+      modFiles.length > 0
+        ? `${modFiles.map((mp) => fs.readFileSync(mp, 'utf8')).join('\n')}\n${entrySrc}`
+        : entrySrc;
     const cdp = orch.getCdp();
     const ok =
       typeof cdp?.isSafeV2SidebarClientSource === 'function'
-        ? Boolean(cdp.isSafeV2SidebarClientSource(src))
-        : src.includes('SIDEBAR_STUDIO_CLIENT_V2') && !/setPrefValues?/i.test(src);
+        ? Boolean(cdp.isSafeV2SidebarClientSource(combinedSrc))
+        : combinedSrc.includes('SIDEBAR_STUDIO_CLIENT_V2') && !/setPrefValues?/i.test(combinedSrc);
     orch._safeSidebarFileCache = { path: p, sig, ok };
     return ok;
   } catch {

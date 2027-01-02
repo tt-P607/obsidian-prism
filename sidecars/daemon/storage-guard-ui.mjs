@@ -147,6 +147,7 @@ function sanitizeActions(raw) {
     showCompactAction: Boolean(src.showCompactAction),
     showFlushCacheAction: Boolean(src.showFlushCacheAction),
     includeBrainDefault: src.includeBrainDefault !== undefined ? Boolean(src.includeBrainDefault) : true,
+    allowBusyOnlineFallback: Boolean(src.allowBusyOnlineFallback),
   };
 }
 
@@ -460,7 +461,7 @@ function mountStorageGuardBanner(cfg) {
     const confirmBtns = createEl('div', 'ag-sg-actions');
     const btnCancel = makeBtn(pick('cancelBtn', 'Cancel'), 'cancel-confirm', '', () => { confirmBox.hidden = true; });
     const btnConfirm = makeBtn(pick('confirmBtn', 'Confirm Archive & Restart'), 'confirm-archive-restart', 'ag-sg-btn-primary', (btn) => {
-      if (hasVisibleBusy()) { setStatus(pick('busyBlockedMsg', busyDefault), 'err'); return; }
+      if (!actCfg.allowBusyOnlineFallback && hasVisibleBusy()) { setStatus(pick('busyBlockedMsg', busyDefault), 'err'); return; }
       const setBusy = (v) => { btn.disabled = v; btnArchiveRestart.disabled = v; chkBrain.disabled = v; };
       setBusy(true);
       setStatus(pick('runningMsg', 'Saving token ledger & launching safe offline archiver...'), '');
@@ -468,8 +469,8 @@ function mountStorageGuardBanner(cfg) {
         if (r?.ok === true && r.onlineArchive === true && !r.timeout && !r.offline) {
           setBusy(false); confirmBox.hidden = true;
           const fmt = (v) => (Number(v) >= 1024 ? `${(Number(v) / 1024).toFixed(2)} GB` : `${Math.round(Number(v) || 0)} MB`);
-          const baseMsg = pick('onlineArchivedMsg', 'Archived {n} chats online ({mb}) without restarting.').replace('{n}', String(r.movedCount || 0)).replace('{mb}', fmt(r.movedMb));
-          const skipTxt = Number(r.skippedLockedCount) > 0 ? ` (${pick('onlineSkippedMsg', '{skip} busy skipped').replace('{skip}', String(r.skippedLockedCount))})` : '';
+          const baseMsg = pick('onlineArchivedMsg', dict.onlineArchivedMsg || 'Archived {n} chats online ({mb}) without restarting.').replace('{n}', String(r.movedCount || 0)).replace('{mb}', fmt(r.movedMb));
+          const skipTxt = Number(r.skippedLockedCount) > 0 ? ` (${pick('onlineSkippedMsg', dict.onlineSkippedMsg || '{skip} busy skipped').replace('{skip}', String(r.skippedLockedCount))})` : '';
           setStatus(baseMsg + skipTxt, 'ok');
         } else if (r?.ok === true && !r.timeout && !r.offline) {
           btnCancel.disabled = true; btnSnooze.disabled = true;

@@ -457,7 +457,13 @@ function internAndPackModuleStrings(tokens, opts = null) {
   const SEP = '\x7f';
   const occurrences = scanModulePoolCandidates(tokens, allowMemberProps);
   const selected = [];
-  for (const [strVal, list] of occurrences.entries()) {
+  for (const [strVal, candidates] of occurrences.entries()) {
+    // The theme shell can share long dot lookups without rewriting literal keys,
+    // optional access, or short hot-loop fields. The prebuilt engines are separate.
+    const list = opts?.longDotAccessOnly
+      ? candidates.filter(item => item.kind === 'str' || (item.kind === 'dotProp' && strVal.length >= 8))
+      : candidates;
+    if (!list.length) continue;
     const valBytes = Buffer.byteLength(strVal, 'utf8');
     const count = list.length;
     const totalOrig = list.reduce((s, x) => s + x.origBytes, 0);

@@ -66,10 +66,20 @@ test('checkChangelogHygiene enforces English-before-Chinese bilingual summaries 
 test('repo CHANGELOG.md and version SSOT pass checkVersionSync and run-tests.mjs recognizes --all', () => {
   const res = checkVersionSync(ROOT);
   assert.equal(res.ok, true, `checkVersionSync failed: ${res.errors.join('; ')}`);
-  assert.equal(res.checked.length, 40);
+  assert.equal(res.checked.length, 38);
 
   const runnerSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'run-tests.mjs'), 'utf8');
   assert.ok(runnerSrc.includes("'--all'"), 'scripts/run-tests.mjs must explicitly recognize --all');
+});
+
+test('bumpVersion routes installer version anchors through GeneratedSsot (zero churn on CdpClient.cs / setup Program.cs / Swift sources)', () => {
+  const dry = bumpVersion('1.1.8-beta.1', { rootDir: ROOT, dryRun: true });
+  assert.equal(dry.updated.includes('installer/common/GeneratedSsot.g.cs'), true);
+  assert.equal(dry.updated.includes('installer/macos/Common/GeneratedSsot.g.swift'), true);
+  assert.equal(dry.updated.includes('installer/common/CdpClient.cs'), false);
+  assert.equal(dry.updated.includes('installer/setup/Program.cs'), false);
+  assert.equal(dry.updated.includes('installer/macos/Common/CdpClient.swift'), false);
+  assert.equal(dry.updated.includes('installer/macos/Setup/main.swift'), false);
 });
 
 test('bumpVersion decouples tools/wgc-scene-bridge/* frozen 1.1.0 engine version from plugin version bumps', () => {
@@ -118,4 +128,56 @@ test('Issue #444: run-tests.mjs separates heavy & timing-sensitive tests into se
   const gatesPlan = buildTestPlan(['--gates']);
   assert.equal(gatesPlan.stage2Files.length, 0);
   assert.ok(gatesPlan.stage1Files.length >= 3);
+});
+
+test('LCOV preserves separate same-name functions across stages and Windows paths', async t => {
+  const { mergeLcovFiles, resolveStage1Concurrency } = await import('../scripts/run-tests.mjs');
+  assert.equal(resolveStage1Concurrency({ cpus: 1 }), 1);
+  const { tmpdir } = await import('node:os');
+  const dir = fs.mkdtempSync(path.join(tmpdir(), 'prism-lcov-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const files = ['stage1', 'stage2'].map((name, stage) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, ['TN:', stage ? 'SF:src/test.js' : 'SF:src\\test.js',
+      'FN:11,finish', 'FN:24,finish', 'FN:24,finish', 'FNDA:1,finish',
+      'FNDA:' + stage + ',finish', 'FNDA:0,finish', 'DA:1,1', 'end_of_record'].join('\n'));
+    return file;
+  });
+  const out = path.join(dir, 'lcov.info');
+  mergeLcovFiles(files, out, dir);
+  const content = fs.readFileSync(out, 'utf8');
+  assert.match(content, /FNF:3\nFNH:2/);
+  assert.match(content, /FNDA:2,finish@11\.1/);
+  assert.match(content, /FNDA:0,finish@24\.2/);
+  assert.match(content, /DA:1,2/);
+});
+
+test('P2-11 regression: checkVersionSync enforces installer SSOT codegen drift gate', async (t) => {
+  const { tmpdir } = await import('node:os');
+  const tmpRoot = fs.mkdtempSync(path.join(tmpdir(), 'prism-ver-codegen-'));
+  t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+
+  const copyRel = (rel) => {
+    const dest = path.join(tmpRoot, rel);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, rel), dest);
+  };
+  for (const rel of [
+    'package.json',
+    'CHANGELOG.md',
+    'installer/common/GeneratedSsot.g.cs',
+    'installer/macos/Common/GeneratedSsot.g.swift',
+  ]) {
+    copyRel(rel);
+  }
+  fs.symlinkSync(path.join(ROOT, 'src'), path.join(tmpRoot, 'src'), process.platform === 'win32' ? 'junction' : 'dir');
+  // Introduce drift in GeneratedSsot.g.cs
+  fs.appendFileSync(path.join(tmpRoot, 'installer/common/GeneratedSsot.g.cs'), '// manual drift\n', 'utf8');
+
+  const res = checkVersionSync(tmpRoot);
+  assert.equal(res.ok, false);
+  assert.ok(
+    res.errors.some((e) => e.includes('[codegen-ssot]') && e.includes('GeneratedSsot.g.cs')),
+    `Expected [codegen-ssot] drift error for GeneratedSsot.g.cs, got: ${res.errors.join('; ')}`
+  );
 });

@@ -6,6 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -263,11 +264,27 @@ test('1. #189/PR #193 JS 解耦：data-ag-cs-blur-p 仅在 performance/eco 挂�
   tWithHead.appendChild(doc.createElement('thead'));
   conv.appendChild(tNoHead);
   conv.appendChild(tWithHead);
+  const footer = doc.createElement('div');
+  footer.className = 'agy-composer-footer';
+  const fBtn = doc.createElement('button');
+  const fSpan = doc.createElement('span');
+  fBtn.appendChild(fSpan);
+  footer.appendChild(fBtn);
+  const splitter = doc.createElement('div');
+  splitter.setAttribute('data-testid', 'tiling-splitter');
+  const vp = doc.createElement('div');
+  vp.setAttribute('data-testid', 'autoscroll-viewport');
+  const tblHost = doc.createElement('div');
+  tblHost.className = 'md-table-host';
+  vp.appendChild(tblHost);
+  conv.appendChild(vp);
+  conv.appendChild(footer);
+  conv.appendChild(splitter);
   doc.body.appendChild(conv);
 
-  const uiCode = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiCode = readUiRuntimeSource();
   vm.runInNewContext(uiCode, {
-    window: win, document: doc, globalThis: win, self: win,
+    window: win, document: doc, globalThis: win, self: win, location: win.location,
     MutationObserver: FakeMO, ResizeObserver: win.ResizeObserver, IntersectionObserver: win.IntersectionObserver,
     performance: win.performance, getComputedStyle: win.getComputedStyle, matchMedia: win.matchMedia,
     requestAnimationFrame: win.requestAnimationFrame, cancelAnimationFrame: win.cancelAnimationFrame,
@@ -311,9 +328,22 @@ test('1. #189/PR #193 JS 解耦：data-ag-cs-blur-p 仅在 performance/eco 挂�
   flushTimers();
   assert.equal(html.hasAttribute('data-ag-cs-blur-p'), false, '聚焦后应清除 data-ag-cs-blur-p');
 
-  // 4) 源码静态校验：叶子 data-ag-cs-rz + teardown.cjs 清理全覆盖 + trackActivePaneFromTarget 前置 !chg 短路
-  assert.ok(uiCode.includes("RZ_A = 'data-ag-cs-rz'"), 'ui-runtime 应改用叶子 data-ag-cs-rz');
-  assert.ok(uiCode.includes('if (!chg) return flushBlMap(bleedVps, null);'), 'trackActivePaneFromTarget 应包含前置 !chg 短路');
+  // 4) 行为级校验：叶子 data-ag-cs-rz 生命周期 + !chg 零 rAF 短路 + teardown.cjs 清理全覆盖
+  const rafsBeforeUnchanged = rafs.length;
+  win.__agPrism.sync();
+  assert.equal(rafs.length, rafsBeforeUnchanged, 'Unchanged bleed viewport (!chg) must skip scheduling a bleed rAF');
+
+  doc.dispatchEvent({ type: 'pointerdown', target: splitter, pointerId: 1, buttons: 1 });
+  assert.equal(html.getAttribute('data-ag-cs-resizing'), '1', 'Dragging splitter must stamp data-ag-cs-resizing on <html>');
+  assert.equal(footer.getAttribute('data-ag-cs-rz'), '1', 'Resizing must stamp leaf data-ag-cs-rz on composer footer');
+  assert.equal(fBtn.getAttribute('data-ag-cs-rz'), '1', 'Resizing must stamp leaf data-ag-cs-rz on footer button');
+  assert.equal(fSpan.getAttribute('data-ag-cs-rz'), '1', 'Resizing must stamp leaf data-ag-cs-rz on footer button span');
+  win.dispatchEvent({ type: 'pointerup', target: splitter, pointerId: 1 });
+  flushTimers();
+  assert.equal(html.hasAttribute('data-ag-cs-resizing'), false, 'Finishing resize must clear data-ag-cs-resizing');
+  assert.equal(footer.hasAttribute('data-ag-cs-rz'), false, 'Finishing resize must clear data-ag-cs-rz');
+  assert.equal(fSpan.hasAttribute('data-ag-cs-rz'), false, 'Finishing resize must clear leaf span data-ag-cs-rz');
+
   const rmExpr = REMOVE_EXPRESSION;
   assert.ok(rmExpr.includes('data-ag-cs-blur-p'), 'teardown 必须清理 data-ag-cs-blur-p');
   assert.ok(rmExpr.includes('data-ag-cs-rz'), 'teardown 必须清理 data-ag-cs-rz');
@@ -705,30 +735,121 @@ test('5. PR #180/#188/#192 dom-bus 惰性 pruneOffUnsubs / 单定时器节流 & 
     globalThis.clearTimeout = origCT;
   }
 
-  // 3) upstream-client.js 内嵌 CSS 0 条 * 通配选择器（保留全部 5 条 SLIDER_CSS 规则）
+  // 3) upstream-client.js 内嵌 CSS 0 条 * 通配选择器（保留全部 SLIDER_CSS 规则）
   const upSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'effort-slider', 'upstream-client.js'), 'utf8');
-  const cssMatch = upSrc.match(/var SLIDER_CSS = "([\s\S]*?)";/);
+  const cssMatch = upSrc.match(/var SLIDER_CSS =\s*([\s\S]*?");\r?\n/);
   assert.ok(cssMatch, 'upstream-client.js 应保留 SLIDER_CSS 规则串');
-  assert.equal(/,\s*\*|\s\*\s*\{|\*\s*,/.test(cssMatch[1]), false, 'upstream-client.js SLIDER_CSS 必须 0 条 * 通配选择器');
+  const sliderCss = vm.runInNewContext(`(${cssMatch[1]})`);
+  assert.equal(/,\s*\*|\s\*\s*\{|\*\s*,/.test(sliderCss), false, 'upstream-client.js SLIDER_CSS 必须 0 条 * 通配选择器');
 
   // 4) slider-coexist.js 保留 domBus 复用与 isIgnTarget 批缓存
   const scSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'effort-slider', 'slider-coexist.js'), 'utf8');
   assert.ok(scSrc.includes('__agDomBus') && scSrc.includes('isIgnTarget(t, cache)') && scSrc.includes('cache?.get(el)'), 'slider-coexist.js 应包含 domBus 复用与 isIgnTarget 缓存');
 
-  // 5) PR #192 无损增量核验：model-overlay contain:layout style（保平滑入场动效）+ ui-runtime 读取门控与移除 mc 冗余布局触发
+  // 5) PR #192 无损增量核验：model-overlay contain:layout style（保平滑入场动效）+ ui-runtime 读取门控与移除 mc 冗余布局触发（实时 vm 行为校验）
   const styleCss = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
   assert.ok(styleCss.includes('.agy-overlay[data-ag-cs-model-overlay="1"]{z-index:60!important;contain:layout style}'), 'model-overlay 应启用 contain:layout style 隔离布局/样式重算');
   assert.ok(styleCss.includes(':is(.agy-overlay:not([data-hover-card-popup]),div[role="dialog"]){animation:ag-cs-subtle-in'), 'subtle 档应保留浮层平滑入场动效');
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
-  assert.ok(uiSrc.includes('cfg.sidebarRestyle !== false && (flags.f || flags.s || flags.r) ? sc.measureSidebarSelectionSnapshot() : null'), 'sidebarRestyle 关闭时应门控 measureSidebarSelectionSnapshot');
-  assert.ok(uiSrc.includes('cp = isFullSync || flags.c ? measureCrabClearanceAll(sw) : null;'), 'mc 不应触发多余 measureCrabClearanceAll');
-  assert.ok(uiSrc.includes('if (f || c) syncComposers(measured, dhw);'), 'modelOverlayChanged 不应触发多余 syncComposers');
+  {
+    const { doc } = createLiteDom();
+    const sbr = doc.createElement('div');
+    sbr.setAttribute('data-testid', 'sidebar-row');
+    const mp = doc.createElement('div');
+    mp.setAttribute('data-testid', 'model-selector-panel');
+    doc.body.appendChild(sbr);
+    doc.body.appendChild(mp);
+
+    let rootMutCb = null;
+    let sidebarReads = 0;
+    let caretSyncCalls = 0;
+    let crabQueries = 0;
+    let modelPanelSyncs = 0;
+    const origQsa = doc.querySelectorAll.bind(doc);
+    doc.querySelectorAll = (sel) => {
+      if (String(sel).includes('agent-input-box') && String(sel).includes('surface-composer-card')) crabQueries++;
+      return origQsa(sel);
+    };
+    const mockBus = {
+      subscribe: (id, cb) => { if (id === 'ui-runtime-root') rootMutCb = cb; return () => {}; },
+      scheduleTask() {},
+      cancelGroup() {},
+      cancelTask() {},
+      measure: (_k, fn) => fn?.(),
+      mutate: (_k, fn) => fn?.(),
+      isBusy: () => false,
+      isStreaming: () => false,
+    };
+    const rafs = [];
+    const timers = [];
+    const win = {
+      document: doc,
+      location: { href: 'vscode-file://host/workbench.html' },
+      performance: { now: () => 1000 },
+      matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+      getComputedStyle: () => ({ getPropertyValue: () => '' }),
+      requestAnimationFrame: (fn) => { rafs.push(fn); return rafs.length; },
+      cancelAnimationFrame() {},
+      setTimeout: (fn) => { timers.push(fn); return timers.length; },
+      clearTimeout() {},
+      setInterval: () => 1,
+      clearInterval: () => {},
+      addEventListener() {},
+      removeEventListener() {},
+      __agDomBus: mockBus,
+      __agPrismDomBus: mockBus,
+      __agPrismStreamChoreography: {
+        createStreamChoreographyController: () => ({
+          heroState: { wasInHome: false, wasInFormalConv: false, lastTriggerOrigin: null },
+          measureSidebarSelectionSnapshot: () => { sidebarReads++; return { ok: true }; },
+          syncSidebarSelectionGlide() {},
+        }),
+      },
+      __agPrismSmoothCaret: {
+        createSmoothCaretController: () => ({
+          measureSnapshot: () => [],
+          applyMutations: () => { caretSyncCalls++; },
+          sync: () => { caretSyncCalls++; },
+          teardown() {},
+        }),
+      },
+      __agPrismModelGlyphCrystal: {
+        createModelGlyphCrystalController: () => ({
+          syncModelSelectorPanel: () => { modelPanelSyncs++; },
+        }),
+      },
+    };
+    win.window = win;
+    win.globalThis = win;
+    const sb = {
+      window: win, globalThis: win, document: doc,
+      performance: win.performance, matchMedia: win.matchMedia, getComputedStyle: win.getComputedStyle,
+      requestAnimationFrame: win.requestAnimationFrame, cancelAnimationFrame: win.cancelAnimationFrame,
+      setTimeout: win.setTimeout, clearTimeout: win.clearTimeout,
+      setInterval: win.setInterval, clearInterval: win.clearInterval, console,
+    };
+    vm.runInNewContext(readUiRuntimeSource(), sb, { filename: 'ui-runtime.js' });
+    win.__agCsUiMain({ theme: 'dark', sidebarRestyle: false, smoothCaret: true });
+    assert.equal(sidebarReads, 0, 'sidebarRestyle=false must skip measureSidebarSelectionSnapshot');
+    win.__agPrism.refreshConfig({ theme: 'dark', sidebarRestyle: true, smoothCaret: true });
+    assert.ok(sidebarReads >= 1, 'sidebarRestyle=true must invoke measureSidebarSelectionSnapshot');
+
+    const crabBefore = crabQueries;
+    const caretBefore = caretSyncCalls;
+    const mpBefore = modelPanelSyncs;
+    assert.equal(typeof rootMutCb, 'function', 'ui-runtime must subscribe ui-runtime-root mutations');
+    rootMutCb([{ type: 'childList', target: doc.body, addedNodes: [mp], removedNodes: [] }]);
+    for (let i = 0; i < 4 && (timers.length || rafs.length); i++) {
+      while (timers.length) timers.shift()?.();
+      while (rafs.length) rafs.shift()?.();
+    }
+    assert.equal(crabQueries, crabBefore, 'model-selector-panel overlay mutation (mc) must not trigger measureCrabClearanceAll');
+    assert.equal(caretSyncCalls, caretBefore, 'model-selector-panel overlay mutation (mc) must not trigger syncComposers');
+    assert.ok(modelPanelSyncs > mpBefore, 'model-selector-panel overlay mutation must still sync model selector panel');
+    win.__agPrism.destroy();
+  }
 });
 
 test('Surgery 3: ui-runtime narrows [role="dialog"] Ch9 trigger to Host Settings dialogs and defers route-jump heavy scans via domBus.scheduleTask', () => {
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
-  assert.ok(uiSrc.includes('SETTINGS_DLG_TITLES') && uiSrc.includes('hasSettingsDialogOpen'), 'ui-runtime must filter [role="dialog"] by Host Settings heading/anchor');
-  assert.ok(uiSrc.includes("scheduleTask('ui:route-post-sync'"), 'ui-runtime must offload route-jump post-sync scans via domBus.scheduleTask');
 
   const cdp = require(path.join(ROOT, 'cdp.js'));
   const winListeners = [];

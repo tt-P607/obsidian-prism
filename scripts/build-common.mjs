@@ -12,6 +12,11 @@ import {
   isThemePackDlcSourcePath,
   shouldExcludeSyncRelPath,
 } from '../src/platform/install-manifest.cjs';
+import {
+  isEsbuildAvailable,
+  minifyCssWithEsbuildSync,
+  upgradeChannelPayloadSync,
+} from './build-channels.mjs';
 
 const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
@@ -70,11 +75,6 @@ function createManifest() {
     removeExpression: cdp.REMOVE_EXPRESSION,
     swarmI18nRemoveExpression: cdp.SWARM_I18N_REMOVE_EXPRESSION,
   };
-}
-
-function resolveActiveConfigFile(configPath) {
-  if (configPath) return configPath;
-  return path.join(ROOT_DIR, 'config.example.json');
 }
 
 function resolveActiveConfigPayload(configPath = null) {
@@ -185,15 +185,21 @@ function renderPrismIconPng(size) {
   return encodePngRgba(size, size, rgba);
 }
 
-function collectOptionalSidebarTopEntries() { return collectRegistryChannelFiles('sidebar'); }
-function collectOptionalThoughtTopEntries() { return collectRegistryChannelFiles('thought'); }
-function collectOptionalInlineDiffTopEntries() { return collectRegistryChannelFiles('inlineDiff'); }
-function collectOptionalWallpaperTopEntries() { return collectRegistryChannelFiles('wallpaper'); }
-function collectOptionalSuggesterTopEntries() { return collectRegistryChannelFiles('suggester'); }
+function readCompiledCssForInstaller({ useEsbuild = true } = {}) {
+  const nativeCss = String(cdp.readCss() || '');
+  const res = minifyCssWithEsbuildSync(nativeCss, { useEsbuild });
+  return {
+    css: res.css,
+    data: Buffer.from(res.css, 'utf8'),
+    usedEsbuild: res.usedEsbuild,
+    savedBytes: res.savedBytes,
+  };
+}
 
 // 打包期复用 cdp.CHANNEL_REGISTRY 静态预编译 Ch13-Ch16 兜底表达式至顶层 runtime-channels/<id>.js，
 // 供无 Node 原生 Watcher 按 config.json 开关条件直接读取注入（零 C#/Swift 手拼 JS 模板）。
-function collectStaticRuntimeChannelEntries() {
+// 当开发依赖安装 esbuild 时自动叠加 esbuild AST + deflateB91 预编译瘦身，缺省无 node_modules 时无感回退纯 Node 零依赖编译。
+function collectStaticRuntimeChannelEntries({ useEsbuild = true } = {}) {
   const allEnabledCfg = {
     ...cdp.DEFAULT_CONFIG,
     telemetryModule: 'auto',
@@ -211,24 +217,27 @@ function collectStaticRuntimeChannelEntries() {
     if (typeof ch.build !== 'function') {
       throw new Error(`Missing CHANNEL_REGISTRY builder for static runtime channel: ${id}`);
     }
-    const expr = String(ch.build(allEnabledCfg, { noDiskCache: true }) || '');
-    if (!expr) {
+    const rawExpr = String(ch.build(allEnabledCfg, { noDiskCache: true }) || '');
+    if (!rawExpr) {
       throw new Error(`Static runtime channel "${id}" compiled to empty expression`);
     }
+    const upgraded = upgradeChannelPayloadSync(id, rawExpr, { useEsbuild, rootDir: ROOT_DIR });
     entries.push({
       name: `runtime-channels/${id}.js`,
-      data: Buffer.from(expr, 'utf8'),
+      data: Buffer.from(upgraded.expr, 'utf8'),
+      usedEsbuild: upgraded.usedEsbuild,
+      savedBytes: upgraded.savedBytes,
     });
   }
   return entries;
 }
 
-function collectOptionalOffloadedRuntimeTopEntries(packed) {
+function collectOptionalOffloadedRuntimeTopEntries(packed, { useEsbuild = true } = {}) {
   const entries = [];
   for (const ch of getStaticRuntimeChannels()) {
     entries.push(...collectRegistryChannelFiles(ch.id, packed));
   }
-  entries.push(...collectStaticRuntimeChannelEntries());
+  entries.push(...collectStaticRuntimeChannelEntries({ useEsbuild }));
   return entries;
 }
 
@@ -243,7 +252,7 @@ function collectOptionalPeriodicPickerStubTopEntries() {
   }
 }
 
-function collectOptionalOmniTopEntries() {
+function collectOptionalOmniTopEntries({ useEsbuild = true } = {}) {
   const entries = [];
   // Multiple channels can depend on the same source file in a single payload.
   const packed = new Set();
@@ -253,7 +262,7 @@ function collectOptionalOmniTopEntries() {
     }
   }
   entries.push(...collectOptionalPeriodicPickerStubTopEntries());
-  entries.push(...collectOptionalOffloadedRuntimeTopEntries(packed));
+  entries.push(...collectOptionalOffloadedRuntimeTopEntries(packed, { useEsbuild }));
   return entries;
 }
 
@@ -505,14 +514,10 @@ export {
   cdp,
   VALIDATORS,
   createManifest,
-  resolveActiveConfigFile,
   resolveActiveConfigPayload,
+  isEsbuildAvailable,
+  readCompiledCssForInstaller,
   collectOptionalOmniTopEntries,
-  collectOptionalSidebarTopEntries,
-  collectOptionalThoughtTopEntries,
-  collectOptionalInlineDiffTopEntries,
-  collectOptionalWallpaperTopEntries,
-  collectOptionalSuggesterTopEntries,
   STATIC_RUNTIME_CHANNEL_IDS,
   collectStaticRuntimeChannelEntries,
   collectNativePluginEntries,

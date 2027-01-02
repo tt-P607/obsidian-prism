@@ -11,7 +11,9 @@ import {
   RECONCILE_MAX_TRANSCRIPT_BYTES,
 } from '../src/daemon/telemetry-transcript-reconcile.mjs';
 import { quotaMetrics } from '../vendor/pulse-dashboard/sidecars/panel/metrics.mjs';
-import { fallbackQuotaFromUserStatus } from '../vendor/pulse-dashboard/sidecars/panel/quota-fallback.mjs';
+import { fallbackQuotaFromUserStatus, pickQuotaWindow } from '../vendor/pulse-dashboard/sidecars/panel/quota-fallback.mjs';
+import { MetricsStore } from '../vendor/pulse-dashboard/sidecars/panel/store.mjs';
+import { buildRendererRpcExpression } from '../vendor/pulse-dashboard/sidecars/panel/renderer-rpc-adapter.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -533,4 +535,118 @@ test('quotaMetrics and fallbackQuotaFromUserStatus clamp slight >1.0 remainingFr
   assert.ok(gem, 'fallbackQuotaFromUserStatus must keep Gemini group when remainingFraction slightly exceeds 1.0');
   assert.equal(gem.windows['5h'].remaining, 1);
   assert.equal(fb.find((g) => g.id === 'model-bad'), undefined, 'fallback must still reject percentage 100');
+});
+
+test('proactive quota reset adopts new resetAt in pickQuotaWindow, retries expired resetDue in store, and refreshes cloud summary after 30s', async (t) => {
+  // 1) pickQuotaWindow adopts active new reset cycle (0.966 @ new reset) over stale cached summary (0.72 @ old reset) while keeping 1.0 idle guard
+  const stale = { available: true, remaining: 0.72, resetAt: '2027-01-02T02:00:32.000Z', expired: false };
+  const activeNew = { available: true, remaining: 0.966, resetAt: '2027-01-02T07:00:32.000Z', expired: false };
+  const idleFull = { available: true, remaining: 1, resetAt: '2027-01-02T07:00:32.000Z', expired: false };
+  assert.equal(pickQuotaWindow(stale, activeNew, true).resetAt, activeNew.resetAt, 'active new cycle must replace stale resetAt');
+  assert.equal(pickQuotaWindow(stale, idleFull, true).resetAt, stale.resetAt, 'untouched 100% idle rolling fallback still yields to active summary');
+
+  // 2) MetricsStore.refreshQuota continues retrying every 60s when window stays expired even after quotaAt >= resetMs
+  const realNow = Date.now;
+  let clock = Date.parse('2027-01-02T02:00:35.000Z');
+  Date.now = () => clock;
+  t.after(() => { Date.now = realNow; });
+  let step = 0;
+  const store = new MetricsStore({
+    async discover() { return { pid: 1, mode: 'renderer-proxy' }; },
+    async call(method) {
+      if (method !== 'GetUserStatus') return {};
+      step += 1;
+      if (step <= 2) {
+        return {
+          userStatus: { email: 'reset@example.test', cascadeModelConfigData: { clientModelConfigs: [
+            { label: 'Gemini Neon', quotaInfo: { remainingFraction: 0.72, resetTime: '2027-01-02T02:00:32.000Z' } },
+          ] } },
+        };
+      }
+      return {
+        userStatus: { email: 'reset@example.test', cascadeModelConfigData: { clientModelConfigs: [
+          { label: 'Gemini Neon', quotaInfo: { remainingFraction: 0.97, resetTime: '2027-01-02T07:00:32.000Z' } },
+        ] } },
+      };
+    },
+  }, { background: null, transcripts: null });
+  t.after(() => store.dispose());
+  await store.refreshQuota(false);
+  assert.equal(store.quota[0].windows['5h'].expired, true);
+  clock += 61_000;
+  await store.refreshQuota(false);
+  assert.equal(step, 2, 'must retry expired window after 60s even though quotaAt > resetMs');
+  clock += 61_000;
+  await store.refreshQuota(false);
+  assert.equal(step, 3);
+  assert.equal(store.quota[0].windows['5h'].resetAt, '2027-01-02T07:00:32.000Z');
+  assert.equal(store.quota[0].windows['5h'].expired, false);
+
+  // 3) renderer-rpc-adapter triggers cloud retrieveUserQuotaSummary after 30s (not 300s) when Google proactively resets remainingFraction up
+  let cloudCalls = 0;
+  let lsFrac = 0.72;
+  let lsReset = '2027-01-02T02:00:32.000Z';
+  let cloudReset = '2027-01-02T02:00:32.000Z';
+  let cloudFrac = 0.72;
+  const fakeFiber = {
+    memoizedProps: {
+      value: {
+        getCascadeTrajectory: async () => ({}),
+        getUserStatus: async () => ({
+          userStatus: {
+            email: 'proactive@example.test',
+            cascadeModelConfigData: { clientModelConfigs: [{ label: 'Gemini Neon', modelId: 'gemini-neon', quotaInfo: { remainingFraction: lsFrac, resetTime: lsReset } }] },
+          },
+        }),
+        core: {
+          cloudCodeService: {
+            retrieveUserQuotaSummary: async () => {
+              cloudCalls += 1;
+              return {
+                groups: [{
+                  displayName: 'Gemini',
+                  buckets: [
+                    { bucketId: 'gemini-5h', window: '5h', remainingFraction: cloudFrac, resetTime: cloudReset },
+                    { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.9, resetTime: '2027-01-08T00:00:00.000Z' },
+                  ],
+                }],
+              };
+            },
+          },
+        },
+      },
+    },
+    return: null,
+  };
+  const fakeNode = { __reactFiber$test: fakeFiber, __reactContainer$test: fakeFiber };
+  const fakeDoc = {
+    visibilityState: 'visible',
+    body: fakeNode,
+    getElementById: () => fakeNode,
+    querySelectorAll: () => [fakeNode],
+  };
+  let simNow = Date.parse('2027-01-02T01:30:00.000Z');
+  const sb = {
+    Date: class extends Date { static now() { return simNow; } },
+    document: fakeDoc,
+    location: { href: 'vscode-file://vscode-app/index.html' },
+    Map, Set, WeakRef, Object, Array, Number, String, Boolean, Math, JSON, Promise, RegExp, BigInt,
+  };
+  sb.globalThis = sb;
+  sb.window = sb;
+  const runGetStatus = () => vm.runInNewContext(buildRendererRpcExpression('GetUserStatus', {}), sb);
+  const r1 = await runGetStatus();
+  assert.equal(r1.ok, true);
+  assert.equal(cloudCalls, 1);
+
+  // 35s later: Google proactively resets 5h quota early (0.72 -> 1.0, reset jumps +5h) -> refreshes cloud summary without waiting 300s!
+  simNow += 35_000;
+  lsFrac = 1.0;
+  lsReset = '2027-01-02T06:30:35.000Z';
+  cloudFrac = 1.0;
+  cloudReset = '2027-01-02T06:30:35.000Z';
+  const r2 = await runGetStatus();
+  assert.equal(r2.ok, true);
+  assert.equal(cloudCalls, 2, 'proactive reset shift must refresh cloud quota summary after 30s instead of waiting 300s');
+  assert.equal(r2.data.quotaSummary.groups[0].buckets[0].resetTime, '2027-01-02T06:30:35.000Z');
 });

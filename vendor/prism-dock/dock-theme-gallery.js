@@ -180,11 +180,7 @@
       const patch = nextOn ? { themeId: 'classic', preAstraPalette: keepBasePalette(curCfg.palette || curCfg.preAstraPalette), palette: 'host' } : { themeId: 'classic', palette: keepBasePalette(curCfg.preAstraPalette), preAstraPalette: '' };
       if (nextOn && curT !== 'classic') cleanupSlot();
       const res = await Promise.resolve(ctx.patchConfig(patch)).catch(() => null);
-      if (res !== null) {
-        if (ctx.state?.config) Object.assign(ctx.state.config, patch);
-        if (nextOn && curT !== 'classic' && Fn(ctx.callDock)) {
-          try { const r = await ctx.callDock('dlc-theme-manifest', { themeId: 'classic' }); if (r?.ok && r.manifest && ctx.state) ctx.state.themeManifest = r.manifest; } catch {}
-        }
+      if (res !== null && res?.ok !== false && getCurT() === 'classic') {
         ctx.toast?.(tL(nextOn ? 'astraEnabledToast' : 'astraDisabledToast'), 'ok');
         redraw();
       }
@@ -194,11 +190,10 @@
       if (!Fn(ctx.patchConfig)) return;
       const patch = extra && O(extra) ? { ...extra, themeId: nextId } : { themeId: nextId };
       if (nextId !== getCurT() && uS.detailThemeId !== nextId) cleanupSlot();
-      await Promise.resolve(ctx.patchConfig(patch));
-      if (ctx.state?.config) Object.assign(ctx.state.config, patch);
-      if (Fn(ctx.callDock)) {
-        try { const r = await ctx.callDock('dlc-theme-manifest', { themeId: nextId }); if (r?.ok && r.manifest && ctx.state) ctx.state.themeManifest = r.manifest; } catch {}
-      }
+      const result = await ctx.patchConfig(patch);
+      // The shell owns optimistic updates and rollback. Never replay a stale
+      // patch after a failed write or a newer theme selection.
+      if (result === null || result?.ok === false || getCurT() !== nextId) return;
       if (Fn(ctx.refresh)) ctx.refresh(); else redraw();
     };
     const patchForTheme = (tid, entries) => {

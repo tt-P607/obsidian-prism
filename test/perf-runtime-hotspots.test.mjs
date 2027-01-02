@@ -428,7 +428,7 @@ test('1. conv-aura.js 148-300Hz sAct paces via timer without rAF spin, preserves
 
 test('2. home-ripple-host.js parkRipple() disposes worker-webgl2 (activeWorkers -> 0) and sync() rebuilds via swapCv()', async () => {
   const workerSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'ripple-worker.js'), 'utf8');
-  const coreSrc = fs.readFileSync(path.join(ROOT, 'ripple-core.js'), 'utf8');
+  const coreSrc = require(path.join(ROOT, 'src', 'utils', 'ripple-core-assembler.cjs')).assembleRippleCoreSource(ROOT);
   const hostSrc = fs.readFileSync(path.join(ROOT, 'home-ripple-host.js'), 'utf8');
 
   const clock = makeClock(1000);

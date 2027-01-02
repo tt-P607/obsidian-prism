@@ -1242,3 +1242,95 @@ test('Issue #541: non-dev watch handler hot-reloads custom.css (explicit & empty
     }
   });
 });
+
+test('Issue #600: customCss="on" with all fonts="default" never overrides UI/chat/code font tokens unless custom.css declares that domain variable', () => {
+  const defaultCfg = { customCss: 'on', uiFont: 'default', chatFont: 'default', codeFont: 'default', terminalFont: 'default' };
+
+  // 1) Pure custom.css without --ag-prism-*-font declarations (even mentioned inside a comment) -> 0 font bridge rules
+  const commentOnlyCss = '/* --ag-prism-ui-font: Inter; --ag-prism-chat-font: Georgia; --ag-prism-code-font: Fira Code; */\n.demo{color:red;}';
+  assert.equal(customAssetsClient.buildGlobalFontBridgeCss(defaultCfg, commentOnlyCss), '');
+
+  const env = createMockDom();
+  try {
+    customAssetsClient.sync(defaultCfg, { status: 'active', css: '.demo{color:red;}' }, env.doc);
+    assert.equal(env.doc.getElementById(customAssetsClient.UI_FONT_STYLE_ID), null, 'Pure custom.css must not inject #ag-prism-ui-font-style');
+    assert.equal(env.doc.getElementById(customAssetsClient.USER_CSS_STYLE_ID)?.textContent, '.demo{color:red;}');
+
+    // 2) Single-domain declaration: UI font only
+    const uiOnly = customAssetsClient.buildGlobalFontBridgeCss(defaultCfg, ':root{--ag-prism-ui-font:"MiSans";}');
+    assert.ok(uiOnly.includes('--font-sans:var(--ag-prism-ui-font,'), 'UI var declaration must enable UI font bridge');
+    assert.ok(uiOnly.includes('font-family:codicon !important;'), 'UI font bridge must preserve icon immunity');
+    assert.equal(uiOnly.includes('[data-testid="planner-response-text"]'), false, 'UI-only var must not inject chat prose override');
+    assert.equal(uiOnly.includes('--ag-cs-mono-stack'), false, 'UI-only var must not inject code mono stack override');
+
+    // 3) Single-domain declaration: chat font only
+    const chatOnly = customAssetsClient.buildGlobalFontBridgeCss(defaultCfg, ':root{--ag-prism-chat-font:"Lora";}');
+    assert.ok(chatOnly.includes('[data-testid="planner-response-text"]'), 'Chat var declaration must enable chat prose bridge');
+    assert.equal(chatOnly.includes('--ag-sb-font-display'), false, 'Chat-only var must not override global UI display font');
+    assert.equal(chatOnly.includes('--ag-cs-mono-stack'), false, 'Chat-only var must not override code mono stack');
+
+    // 4) Single-domain declaration: code font only
+    const codeOnly = customAssetsClient.buildGlobalFontBridgeCss(defaultCfg, ':root{--ag-prism-code-font:"Iosevka";}');
+    assert.ok(codeOnly.includes('--ag-cs-mono-stack:var(--ag-prism-code-font,'), 'Code var declaration must enable code mono stack');
+    assert.ok(codeOnly.includes('.monaco-editor .view-lines'), 'Code var declaration must bind code surfaces');
+    assert.equal(codeOnly.includes('--ag-sb-font-display'), false, 'Code-only var must not override UI font');
+    assert.equal(codeOnly.includes('[data-testid="planner-response-text"]'), false, 'Code-only var must not override chat font');
+
+    // 5) Explicit non-default fonts continue working cleanly
+    const explicitUi = customAssetsClient.buildGlobalFontBridgeCss({ ...defaultCfg, uiFont: 'inter' }, '.demo{color:blue;}');
+    assert.ok(explicitUi.includes("var(--ag-prism-ui-font, 'Inter'"), 'Explicit uiFont must activate UI bridge');
+    assert.equal(explicitUi.includes('--ag-cs-mono-stack:var(--ag-prism-code-font,'), false, 'Explicit uiFont without code var must not overwrite --ag-cs-mono-stack');
+  } finally {
+    customAssetsClient.destroy(env.doc);
+  }
+});
+
+test('Blind-review [P1-11]: CSS state-machine comment/string/url stripper and zero self-referential --font-sans cycle on chat-only var', () => {
+  const defaultCfg = { customCss: 'on', uiFont: 'default', chatFont: 'default', codeFont: 'default', terminalFont: 'default' };
+
+  // 1) Quoted "/*" and "*/" in content strings must NOT swallow real --ag-prism-ui-font declaration between them
+  const quotedSlashStar = '.a::before{content:"/*"} :root{--ag-prism-ui-font:Inter;} .b::after{content:"*/"}';
+  const uiBridge = customAssetsClient.buildGlobalFontBridgeCss(defaultCfg, quotedSlashStar);
+  assert.ok(uiBridge.includes('--font-sans:var(--ag-prism-ui-font,'), 'Quoted "/*" must not truncate real --ag-prism-ui-font declaration');
+
+  // 2) Escaped quote inside string followed by real declaration works cleanly
+  const escapedQuote = '.a::before{content:"a\\"/*b"} :root{--ag-prism-code-font:"JetBrains Mono";}';
+  const codeBridge = customAssetsClient.buildGlobalFontBridgeCss(defaultCfg, escapedQuote);
+  assert.ok(codeBridge.includes('--ag-cs-mono-stack:var(--ag-prism-code-font,'), 'Escaped quote inside string must not desync parser');
+
+  // 3) Var names inside quoted strings, url(...), or unclosed comments to EOF must NOT trigger false-positive font bridge
+  assert.equal(
+    customAssetsClient.buildGlobalFontBridgeCss(defaultCfg, '.a::before{content:"--ag-prism-ui-font:x"}'),
+    '',
+    'Quoted string containing --ag-prism-ui-font: must not trigger font bridge'
+  );
+  assert.equal(
+    customAssetsClient.buildGlobalFontBridgeCss(defaultCfg, '.a{background:url(data:text/plain,/*--ag-prism-ui-font:x*/--ag-prism-chat-font:y)}'),
+    '',
+    'url(...) payload containing font var names must not trigger font bridge'
+  );
+  assert.equal(
+    customAssetsClient.buildGlobalFontBridgeCss(defaultCfg, '.a{color:red} /* --ag-prism-ui-font: Inter; --ag-prism-chat-font: Lora;'),
+    '',
+    'Unclosed /* comment to EOF must not trigger font bridge'
+  );
+
+  // 4) Single --ag-prism-chat-font declaration with uiFont=default must NOT emit W3C self-referential --font-sans:var(--ag-prism-chat-font,var(--font-sans))
+  const chatOnly = customAssetsClient.buildGlobalFontBridgeCss(defaultCfg, '.scoped{--ag-prism-chat-font:"Lora";}');
+  assert.ok(chatOnly.includes('font-family:var(--ag-prism-chat-font,var(--font-sans));'), 'Chat-only bridge must set font-family cleanly');
+  assert.equal(
+    chatOnly.includes('--font-sans:var(--ag-prism-chat-font,var(--font-sans))'),
+    false,
+    'Chat-only bridge with uiFont=default must NEVER emit self-referential --font-sans cycle'
+  );
+
+  // 5) [R2-P2-7]: Invalid unquoted url(a'b) must NOT swallow to EOF and hide subsequent --ag-prism-ui-font declarations
+  const unquotedQuoteUrl = ".x{background:url(a'b)} :root{--ag-prism-ui-font:Inter;}";
+  const recoveredUi = customAssetsClient.buildGlobalFontBridgeCss(defaultCfg, unquotedQuoteUrl);
+  assert.ok(recoveredUi.includes('--font-sans:var(--ag-prism-ui-font,'), 'Unquoted url(a\'b) must stop at ")" instead of swallowing to EOF');
+  assert.equal(
+    customAssetsClient.buildGlobalFontBridgeCss(defaultCfg, ".x{background:url('https://x.test/) --ag-prism-ui-font:Fake;')}"),
+    '',
+    'Valid quoted url(...) containing ")" and font var text must still be stripped cleanly'
+  );
+});

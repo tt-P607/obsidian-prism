@@ -2492,6 +2492,7 @@ export class SidebarStudioService {
           mode: payload.mode,
           view: payload.view,
           navRev: payload.navRev,
+          ...(payload.source === 'host-route' ? { source: 'host-route' } : {}),
         });
 
       case 'open-background-task':
@@ -4210,10 +4211,6 @@ export class SidebarStudioService {
       }
     }
   }
-}
-
-export function createSidebarStudioService(options = {}) {
-  return new SidebarStudioService(options);
 }
 
 export function createStudioSandboxService(options = {}) {

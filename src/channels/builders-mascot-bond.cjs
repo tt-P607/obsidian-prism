@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { getFileSig, computeHash, serializeJsonForEval } = require('../utils/fs-safe.cjs');
 const { reconcileConfigAliases } = require('../config/schema.cjs');
+const { isCapabilitySupported } = require('../config/theme-capabilities.cjs');
 const { minifyJs, minifySingleSource, scanModulePoolCandidates, applyModulePoolReplacements } = require('../compiler/js-string-pool.cjs');
 const { tokenizeJs } = require('../compiler/js-tokenizer.cjs');
 const { packDeflateBase91Expr } = require('../compiler/pack-deflate-b91.cjs');
@@ -44,7 +45,7 @@ const FULL_WRAPPER_TPL = (() => {
   const raw = `(() => {try{${CHANNEL_MAIN_FRAME_HOST_GUARD}
 const D=document,W=window,G=globalThis,T=(f)=>{try{return f();}catch{}},th=__TH__,pk='__agPrismMascotBondPending';
 const tok=th+':'+Math.random();W[pk]=G[pk]=tok;
-const mnt=()=>{if((W[pk]||G[pk])!==tok)return{ok:false,status:'cancelled'};if(needDomMarkerOnReady&&!hasDomMarker()&&(isPlainHttpLocalhost||!/\\bantigravity\\b/i.test(String(D.title||''))))return{ok:false,status:'skipped-non-host'};const eb=W.__agPrismMascotBond||G.__agPrismMascotBond,eu=W.__agPrismMascotCodexUi||G.__agPrismMascotCodexUi,et=W.__agPrismMascotCodexTheme||G.__agPrismMascotCodexTheme;const lc=(W.__agPrism||W.__agClaudeStyle)?.getState?.()?.cfg;if(D.documentElement?.getAttribute?.('data-ag-theme-id')==='borealis'||(lc&&(lc.themeId==='borealis'||lc.mascot==='off'||lc.mascot===false||lc.features?.mascot===false))||D.documentElement?.getAttribute?.('data-ag-prism')==='off'){T(()=>eu?.dispose?.());return{ok:true,status:'off',skippedByLiveCfg:true};}if(eb&&eb.__prismCodeHash===th&&eu&&eu.__prismCodeHash===th&&et&&et.__prismCodeHash===th)return{ok:true,reused:true,codeHash:th};T(()=>eu?.dispose?.());
+const mnt=()=>{if((W[pk]||G[pk])!==tok)return{ok:false,status:'cancelled'};if(needDomMarkerOnReady&&!hasDomMarker()&&(isPlainHttpLocalhost||!/\\bantigravity\\b/i.test(String(D.title||''))))return{ok:false,status:'skipped-non-host'};const eb=W.__agPrismMascotBond||G.__agPrismMascotBond,eu=W.__agPrismMascotCodexUi||G.__agPrismMascotCodexUi,et=W.__agPrismMascotCodexTheme||G.__agPrismMascotCodexTheme;const lc=(W.__agPrism||W.__agClaudeStyle)?.getState?.()?.cfg,dt=D.documentElement?.getAttribute?.('data-ag-theme-id'),ext=(dt&&dt!=='classic')||(lc?.themeId&&lc.themeId!=='classic');if(ext||(lc&&(lc.mascot==='off'||lc.mascot===false||lc.features?.mascot===false))||D.documentElement?.getAttribute?.('data-ag-prism')==='off'){T(()=>eu?.dispose?.());return{ok:true,status:'off',skippedByLiveCfg:true};}if(eb&&eb.__prismCodeHash===th&&eu&&eu.__prismCodeHash===th&&et&&et.__prismCodeHash===th)return{ok:true,reused:true,codeHash:th};T(()=>eu?.dispose?.());
 __RAW_BODY__;
 for(const k of['__agPrismMascotBond','__agPrismMascotBondI18n','__agPrismMascotCodexTheme','__agPrismMascotCodexUi']){const m=W[k]||G[k];if(m&&typeof m==='object'){m.__prismCodeHash=th;T(()=>{W[k]=m;});T(()=>{G[k]=m;});}}
 return{ok:true,status:'mounted',codeHash:th};};
@@ -59,7 +60,7 @@ const CORE_WRAPPER_TPL = (() => {
   const raw = `(() => {try{${CHANNEL_MAIN_FRAME_HOST_GUARD}
 const D=document,W=window,G=globalThis,T=(f)=>{try{return f();}catch{}},th=__TH__,pk='__agPrismMascotBondPending';
 const tok=th+':'+Math.random();W[pk]=G[pk]=tok;
-const mnt=()=>{if((W[pk]||G[pk])!==tok)return{ok:false,status:'cancelled'};if(needDomMarkerOnReady&&!hasDomMarker()&&(isPlainHttpLocalhost||!/\\bantigravity\\b/i.test(String(D.title||''))))return{ok:false,status:'skipped-non-host'};const lc=(W.__agPrism||W.__agClaudeStyle)?.getState?.()?.cfg;if(D.documentElement?.getAttribute?.('data-ag-theme-id')==='borealis'||(lc&&(lc.themeId==='borealis'||lc.mascot==='off'||lc.mascot===false||lc.features?.mascot===false))||D.documentElement?.getAttribute?.('data-ag-prism')==='off')return{ok:true,status:'off',skippedByLiveCfg:true};const eb=W.__agPrismMascotBond||G.__agPrismMascotBond;if(eb&&eb.__prismCodeHash===th)return{ok:true,reused:true,codeHash:th};
+const mnt=()=>{if((W[pk]||G[pk])!==tok)return{ok:false,status:'cancelled'};if(needDomMarkerOnReady&&!hasDomMarker()&&(isPlainHttpLocalhost||!/\\bantigravity\\b/i.test(String(D.title||''))))return{ok:false,status:'skipped-non-host'};const lc=(W.__agPrism||W.__agClaudeStyle)?.getState?.()?.cfg,dt=D.documentElement?.getAttribute?.('data-ag-theme-id'),ext=(dt&&dt!=='classic')||(lc?.themeId&&lc.themeId!=='classic');if(ext||(lc&&(lc.mascot==='off'||lc.mascot===false||lc.features?.mascot===false))||D.documentElement?.getAttribute?.('data-ag-prism')==='off')return{ok:true,status:'off',skippedByLiveCfg:true};const eb=W.__agPrismMascotBond||G.__agPrismMascotBond;if(eb&&eb.__prismCodeHash===th)return{ok:true,reused:true,codeHash:th};
 __RAW_BODY__;
 const m=W.__agPrismMascotBond||G.__agPrismMascotBond;if(m&&typeof m==='object'){m.__prismCodeHash=th;T(()=>{W.__agPrismMascotBond=m;});T(()=>{G.__agPrismMascotBond=m;});}
 return{ok:true,status:'mounted',codeHash:th};};
@@ -87,7 +88,7 @@ function createMascotBondBuilder({ rootDir = DEFAULT_ROOT_DIR, readConfig = null
     }
     if (!rawCfg || typeof rawCfg !== 'object') return true;
     const cfg = reconcileConfigAliases(rawCfg);
-    if (cfg.themeId === 'borealis') return false;
+    if (!isCapabilitySupported(cfg?.themeId, 'supportsMascot', cfg?.themeManifest || null)) return false;
     return !(cfg.mascot === 'off' || cfg.mascot === false || (cfg.features && cfg.features.mascot === false));
   }
 
@@ -165,12 +166,8 @@ function createMascotBondBuilder({ rootDir = DEFAULT_ROOT_DIR, readConfig = null
     const { minRuntime, codeHash } = readCompiledMascotBondAssets(mergedOpts);
     if (!minRuntime || !codeHash) return '';
     const hashJson = serializeJsonForEval(codeHash);
-    return tagChannelExpressionHash(
-      CORE_WRAPPER_TPL
-        .replace('__TH__', () => hashJson)
-        .replace('__RAW_BODY__', () => minRuntime),
-      codeHash
-    );
+    const tplMap = { __TH__: hashJson, __RAW_BODY__: minRuntime };
+    return tagChannelExpressionHash(CORE_WRAPPER_TPL.replace(/__TH__|__RAW_BODY__/g, (m) => tplMap[m]), codeHash);
   }
 
   function buildMascotBondChannelExpression(config = null, opts = null) {
@@ -186,12 +183,8 @@ function createMascotBondBuilder({ rootDir = DEFAULT_ROOT_DIR, readConfig = null
     const { minRuntime, codeHash } = readCompiledMascotBondAssets(options);
     if (!minRuntime || !codeHash) return '';
     const hashJson = serializeJsonForEval(codeHash);
-    return tagChannelExpressionHash(
-      FULL_WRAPPER_TPL
-        .replace('__TH__', () => hashJson)
-        .replace('__RAW_BODY__', () => minRuntime),
-      codeHash
-    );
+    const tplMap = { __TH__: hashJson, __RAW_BODY__: minRuntime };
+    return tagChannelExpressionHash(FULL_WRAPPER_TPL.replace(/__TH__|__RAW_BODY__/g, (m) => tplMap[m]), codeHash);
   }
 
   return {

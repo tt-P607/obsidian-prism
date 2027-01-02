@@ -58,7 +58,7 @@ export const PKG_VERSION = (() => {
     const pkg = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
     if (pkg && typeof pkg.version === 'string' && pkg.version.trim()) return pkg.version.trim();
   } catch {}
-  return '1.1.7-beta.2';
+  return '1.1.7-beta.6';
 })();
 
 export const METRICS_BINDING = '__agPrismMetricsCall';

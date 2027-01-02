@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readMascotRigSource } from './helpers/read-bundle-sources.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -193,7 +194,7 @@ function makeMascotDomMock(clock, opts = {}) {
   hostEl.clientWidth = 720;
   if ('isConnected' in opts) hostEl.isConnected = opts.isConnected;
 
-  const src = fs.readFileSync(path.join(ROOT, 'dual-mascot-rig.js'), 'utf8');
+  const src = readMascotRigSource(ROOT);
   const sb = {
     window: win,
     document: doc,

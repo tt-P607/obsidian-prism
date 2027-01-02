@@ -241,26 +241,3 @@ export function isEndpointLossError(error) {
   const msg = String(error.message || '');
   return /fetch failed|ECONNREFUSED|ECONNRESET/i.test(msg);
 }
-
-/** Resolve live processes and daemon/*.json direct endpoint using fastest PID-filtered path when logs exist. */
-export async function resolveDaemonProcesses({ logPortsAll = [], paths = null, cdpPort = null, processesFn, readDaemonRecordsFn, env = process.env } = {}) {
-  const daemonOpts = { ...(paths?.daemonDir ? { daemonDir: paths.daemonDir } : {}), ...(paths?.homeDir ? { homeDir: paths.homeDir } : {}) };
-  let daemonRecords = [], expectedPorts = logPortsAll, parsed;
-  if (logPortsAll.length > 0) {
-    parsed = await processesFn({ expectedPorts, ...(cdpPort ? { cdpPort } : {}) });
-    if (Array.isArray(parsed) && parsed.length) {
-      const livePids = new Set(parsed.map((r) => Number(r?.ProcessId)).filter(validPid));
-      const livePorts = new Set([expectedPorts, parsed.flatMap((r) => [r?.Ports].flat())].flat().map(Number).filter(validPort));
-      daemonRecords = await readDaemonRecordsFn({ ...daemonOpts, livePids, livePorts }).catch(() => []);
-    }
-  } else {
-    daemonRecords = await readDaemonRecordsFn(daemonOpts).catch(() => []);
-    const daemonPorts = daemonRecords.flatMap((r) => [r.httpPort, r.httpsPort]).filter(validPort);
-    expectedPorts = [...new Set(daemonPorts)];
-    parsed = await processesFn({ expectedPorts, ...(cdpPort ? { cdpPort } : {}) });
-  }
-  const daemonDirect = Array.isArray(parsed) && parsed.length
-    ? selectDaemonDirectServer({ daemonRecords, processes: parsed, expectedPorts, env })
-    : null;
-  return { parsed, expectedPorts, daemonDirect };
-}

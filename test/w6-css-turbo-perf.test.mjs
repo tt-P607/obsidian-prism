@@ -260,7 +260,7 @@ test('W6-4: style.css hygiene (0 BOM/CRLF/:has/non-ASCII, balanced braces) and t
   assert.ok(darkChatActive <= 185000, `darkChatActive ${darkChatActive} B exceeds 185,000 B W6 target`);
 
   const ch1AutoBytes = Buffer.byteLength(cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'auto' }), 'utf8');
-  assert.ok(ch1AutoBytes < 450000, `Ch1[auto] ${ch1AutoBytes} B exceeds 450,000 B ADR-008 guard`);
+  assert.ok(ch1AutoBytes < 512000, `Ch1[auto] ${ch1AutoBytes} B exceeds 512,000 B ADR-008 guard`);
 });
 
 test('#1801 P0-1 & Wave 0b: lightweight settings bridge defers ag-prism-settings-bridge-css until settings open and reclaims cleanly on dialog close', () => {

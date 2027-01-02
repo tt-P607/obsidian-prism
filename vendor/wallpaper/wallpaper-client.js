@@ -54,7 +54,7 @@
   const detectL0Theme = (d) => {
     const h = d?.documentElement, b = d?.body, dt = String(h?.getAttribute?.('data-ag-cs-theme') || h?.getAttribute?.('data-theme') || b?.getAttribute?.('data-theme') || '').trim().toLowerCase();
     if (dt === 'light' || dt === 'dark') return dt;
-    for (const n of [h, b]) { const c = n?.classList; if (c && (c.contains('theme-light') || c.contains('light-theme') || c.contains('light'))) return 'light'; }
+    for (const n of [b, h]) { const c = n?.classList; if (!c) continue; if (c.contains('theme-light') || c.contains('light-theme') || c.contains('light')) return 'light'; if (c.contains('theme-dark') || c.contains('dark-theme') || c.contains('dark')) return 'dark'; }
     return 'dark';
   };
   const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -131,9 +131,13 @@
     if (typeof n.resetRecipeKey === 'string' && n.resetRecipeKey && !FORBIDDEN.has(n.resetRecipeKey)) delete mediaRecipes[n.resetRecipeKey];
     const rawP = isObj(n.mediaPresets) ? n.mediaPresets : p.mediaPresets, mediaPresets = {};
     if (isObj(rawP)) for (const k of Object.keys(rawP)) if (k && !FORBIDDEN.has(k) && isObj(rawP[k])) mediaPresets[k] = { ...rawP[k] };
+    const rawHostMode = typeof n.preWallpaperHostMode === 'number' ? n.preWallpaperHostMode : (typeof n.preWallpaperHostMode === 'string' && n.preWallpaperHostMode.trim() !== '' ? Number(n.preWallpaperHostMode) : NaN);
+    const prevHostMode = p.preWallpaperHostMode === 1 || p.preWallpaperHostMode === 2 || p.preWallpaperHostMode === 3 ? p.preWallpaperHostMode : 0;
     return {
       version: 1, schemaVersion: isV2 ? 2 : (p.schemaVersion || 1), enabled: bool(n.enabled, Boolean(p.enabled)),
-      preWallpaperTheme: oneOf(n.preWallpaperTheme, ['auto', 'dark', 'light', ''], p.preWallpaperTheme || ''), syncLightDarkSlot: bool(n.syncLightDarkSlot, bool(p.syncLightDarkSlot, false)),
+      preWallpaperTheme: oneOf(n.preWallpaperTheme, ['auto', 'dark', 'light', ''], p.preWallpaperTheme || ''),
+      preWallpaperHostMode: rawHostMode === 0 || rawHostMode === 1 || rawHostMode === 2 || rawHostMode === 3 ? rawHostMode : prevHostMode,
+      syncLightDarkSlot: bool(n.syncLightDarkSlot, bool(p.syncLightDarkSlot, false)),
       adaptiveTint: bool(n.adaptiveTint, bool(p.adaptiveTint, true)), pauseOnBlur: bool(n.pauseOnBlur, bool(p.pauseOnBlur, true)),
       peekHotkey: str(n.peekHotkey).trim() || p.peekHotkey || 'Alt+Shift+P', slots: { dark, light },
       slotMediaUrls: objOr(n.slotMediaUrls, p.slotMediaUrls, {}), slotMediaMeta: objOr(n.slotMediaMeta, p.slotMediaMeta, {}), slotMediaTypes: objOr(n.slotMediaTypes, p.slotMediaTypes, {}),

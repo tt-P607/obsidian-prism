@@ -57,7 +57,7 @@ function ensureSnapshotsDirSync(baseDir) {
 
 /** 递归过滤敏感键与原型污染键，生成纯 JSON 可序列化快照数据。 */
 export function sanitizeSnapshotData(value, depth = 0) {
-  if (depth > 16 || value === null || value === undefined) return value ?? null;
+  if (depth > 16 || value === null || value === undefined) return null;
   const t = typeof value;
   if (t === 'string' || t === 'boolean') return value;
   if (t === 'number') return Number.isFinite(value) ? value : null;
@@ -274,10 +274,13 @@ export function diffSnapshot(baseDir, id, currentCfg = null) {
 }
 
 /** 原子恢复指定快照到 <baseDir>/config.json。 */
-export function restoreSnapshot(baseDir, id) {
+export function restoreSnapshot(baseDir, id, { mergeBeforeReset } = {}) {
   const root = resolveBaseDir(baseDir);
   const snap = readSingleSnapshot(root, id);
-  const restored = sanitizeSnapshotData(snap.config);
+  const cleaned = sanitizeSnapshotData(snap.config);
+  const restored = snap.reason === 'before-reset' && typeof mergeBeforeReset === 'function'
+    ? mergeBeforeReset(cleaned)
+    : cleaned;
   const cfgPath = path.join(root, 'config.json');
   assertNotSymlinkSync(cfgPath, 'config.json');
   writeFileAtomicSync(cfgPath, JSON.stringify(restored, null, 2) + '\n', { mode: 0o600 });

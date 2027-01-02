@@ -233,6 +233,8 @@ export class RelaunchGuard {
     }
 
     const rawCfg = this.readDiskRawConfig();
+    // The native macOS watcher owns silent recovery under its exclusive watch lock.
+    // A standalone daemon only acts after the user confirms.
     if (rawCfg.autoPromptCdpRelaunch === false) {
       return;
     }
@@ -299,6 +301,12 @@ export class RelaunchGuard {
         }
         this._log(`[relaunch-guard] User declined immediate relaunch for pid=${host.pid}; shortcuts ready for next launch`);
         return;
+      }
+      if ((this._relaunchHooks?.platform || process.platform) === 'darwin') {
+        const current = await this.detectHostCandidate({ maxAgeMs: 0 });
+        if (!this._isRunning() || !current || current.pid !== host.pid || current.hasDebugPortSwitch ||
+            current.hasDebugPipeSwitch || current.commandLineObservable === false || !current.startMs ||
+            !host.startMs || Math.abs(current.startMs - host.startMs) > 1500) return;
       }
       const portNow = discoverActivePort(this._overridePort, this._portFile);
       if (portNow) {

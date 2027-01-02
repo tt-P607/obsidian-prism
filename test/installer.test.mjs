@@ -6,6 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import { listCommonCsFiles, readCommonCs, readCsEntries, readSetupCs, readWatcherCs } from './helpers/read-cs-sources.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -832,7 +833,7 @@ test(
       } catch {}
       await mockCdp.close();
       try {
-        fs.rmSync(workDir, { recursive: true, force: true });
+        fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 });
       } catch {}
     }
   }
@@ -950,7 +951,7 @@ test(
       await runExe(
         installerExe,
         ['--status', '--install-dir', installDir, '--plugin-dir', nativePluginDir, '--cdp-port', String(port), '--out', outStatus],
-        10000,
+        25000,
         bareEnv
       );
       const statusObj = JSON.parse(fs.readFileSync(outStatus, 'utf8'));
@@ -977,7 +978,7 @@ test(
             .map((c) => c.params.name)
         );
         return requiredBindings.every((b) => bound.has(b)) ? true : null;
-      }, 30000, 120);
+      }, 45000, 120);
 
       // Verify Untitled Conversation Swarm Full View was injected alongside Antigravity main window (2 pages, bare Untitled/launchpad skipped).
       // Under loaded CI runners the native Sidecar daemon may finish initial bundling right after installer.exe returns installRes,
@@ -985,7 +986,7 @@ test(
       await waitFor(() => {
         const ids = mockCdp.getInjectedTargetIds();
         return ids.includes('SWARM_FULL_VIEW_1') ? ids : null;
-      }, 20000, 120);
+      }, 40000, 120);
       if (installRes.injectedPages.length > 0) {
         assert.ok(
           installRes.injectedPages.some((t) => t.startsWith('Untitled Conversation')),
@@ -1003,7 +1004,7 @@ test(
         { stdio: 'ignore', windowsHide: true, env: bareEnv }
       );
       watchProc433.unref();
-      await waitFor(() => (fs.existsSync(path.join(installDir, '.watch.pid')) ? true : null), 8000, 100);
+      await waitFor(() => (fs.existsSync(path.join(installDir, '.watch.pid')) ? true : null), 25000, 100);
 
       // Kill the native daemon: #433 single-sovereignty yields while sidecar.json exists, then auto-respawns once sidecar.json is removed
       const pidFile = path.join(nativePluginDir, '.daemon.pid');
@@ -1027,7 +1028,7 @@ test(
         if (!fs.existsSync(pidFile)) return null;
         const parsed = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
         return parsed.pid > 0 && parsed.pid !== firstLock.pid ? parsed : null;
-      }, 20000, 200);
+      }, 40000, 200);
       assert.notEqual(respawnedLock.pid, firstLock.pid, 'Watcher must auto-respawn native Sidecar daemon in standalone mode');
 
       // Clean uninstall stops both Watcher and Electron RunAsNode native daemon
@@ -1046,7 +1047,7 @@ test(
           '--out',
           outUninstall,
         ],
-        25000,
+        40000,
         bareEnv
       );
       const unRes = JSON.parse(fs.readFileSync(outUninstall, 'utf8'));
@@ -1070,7 +1071,7 @@ test(
       } catch {}
       await mockCdp.close();
       try {
-        fs.rmSync(workDir, { recursive: true, force: true });
+        fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 });
       } catch {}
     }
   }
@@ -1247,7 +1248,7 @@ test(
 );
 
 test('interactive GUI installers require explicit user confirmation before installing (Windows & macOS)', () => {
-  const winSrc = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'), 'utf8');
+  const winSrc = readSetupCs();
   const winInitMatch = winSrc.match(/private\s+async\s+Task\s+StartInitialActionAsync\(\)[\s\S]*?\n\s{8}\}/);
   assert.ok(winInitMatch, 'Windows InstallerForm.StartInitialActionAsync must exist');
   assert.doesNotMatch(
@@ -1273,7 +1274,7 @@ test('interactive GUI installers require explicit user confirmation before insta
 });
 
 test('Windows InstallerForm configures 96-DPI AutoScaleDimensions with AutoScaleMode.Dpi and safe button margins (#28)', () => {
-  const winSrc = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'), 'utf8');
+  const winSrc = readSetupCs();
   const ctorMatch = winSrc.match(/public\s+InstallerForm\s*\(InstallerOptions\s+opts\)[\s\S]*?\n\s{8}\}/);
   assert.ok(ctorMatch, 'InstallerForm constructor must exist');
   const ctor = ctorMatch[0];
@@ -1314,8 +1315,8 @@ test('Windows InstallerForm configures 96-DPI AutoScaleDimensions with AutoScale
 });
 
 test('Windows C# installer & Watcher Channel 5 contracts and cdp.js REMOVE_EXPRESSION data-ces-model-selected cleanup', () => {
-  const cdpCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'), 'utf8');
-  const watcherCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'), 'utf8');
+  const cdpCs = readCommonCs();
+  const watcherCs = readWatcherCs();
 
   assert.ok(cdpCs.includes('public static bool ShouldEnableThought(Dictionary<string, object> cfg)'));
   assert.ok(cdpCs.includes('public static string BuildThoughtExpression(string pluginDir, Dictionary<string, object> cfg)'));
@@ -1367,7 +1368,7 @@ test('Windows C# installer & Watcher Channel 5 contracts and cdp.js REMOVE_EXPRE
 });
 
 test('Windows C# CdpClient ReconcileConfigAliases (#5) & BuildConfigRefreshExpression thoughtView off removal (#7b)', () => {
-  const cdpCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'), 'utf8');
+  const cdpCs = readCommonCs();
 
   // Static contract parity
   for (const key of ['telemetryModule', 'effortSliderModule', 'omniModule', 'sidebarStudio', 'autoUpdate']) {
@@ -1456,9 +1457,7 @@ test('Windows C# CdpClient ReconcileConfigAliases (#5) & BuildConfigRefreshExpre
           '/r:System.dll',
           '/r:System.Core.dll',
           '/r:System.Net.Http.dll',
-          path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
+          ...listCommonCsFiles({ root: ROOT_DIR }),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -1767,7 +1766,7 @@ test(
   'Windows installer.exe --uninstall --purge-data removes obsidian-prism-usage-rollup-cache.json & safe PRISM_USAGE_CACHE_PATH while sparing redline/hijacked files',
   { skip: process.platform !== 'win32' ? 'Windows-only installer.exe --purge-data E2E test' : false },
   async () => {
-    const csSrc = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'), 'utf8');
+    const csSrc = readSetupCs();
     assert.ok(
       csSrc.includes('"obsidian-prism-usage-rollup-cache.json"'),
       'Program.cs PurgeUserPluginData must include obsidian-prism-usage-rollup-cache.json'
@@ -1869,9 +1868,9 @@ test(
 );
 
 test('Windows C# installer & watcher bilingual i18n coverage: InstallerI18n contract, key UI/dialog English pairs, and zero untranslated CJK literals (#37)', () => {
-  const cdpCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'), 'utf8');
-  const setupCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'), 'utf8');
-  const watcherCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'), 'utf8');
+  const cdpCs = readCommonCs();
+  const setupCs = readSetupCs();
+  const watcherCs = readWatcherCs();
 
   // 1. Unified InstallerI18n engine contract
   assert.ok(cdpCs.includes('public static class InstallerI18n'));
@@ -2046,9 +2045,9 @@ test('Windows C# installer & watcher bilingual i18n coverage: InstallerI18n cont
   }
 
   for (const [label, rawSrc] of [
-    ['installer/common/CdpClient.cs', cdpCs],
-    ['installer/setup/Program.cs', setupCs],
-    ['installer/watcher/Program.cs', watcherCs],
+    ['installer/common/*.cs', cdpCs],
+    ['installer/setup/*.cs', setupCs],
+    ['installer/watcher/*.cs', watcherCs],
   ]) {
     const code = stripCommentsPreserveLines(rawSrc);
     const trCalls = extractTrCalls(code);
@@ -2180,9 +2179,7 @@ test(
           '/r:System.Drawing.dll',
           '/r:System.Net.Http.dll',
           '/r:System.Windows.Forms.dll',
-          path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
+          ...listCommonCsFiles({ root: ROOT_DIR }),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -2368,16 +2365,16 @@ test(
       } catch {}
       await mockCdp.close();
       try {
-        fs.rmSync(workDir, { recursive: true, force: true });
+        fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 });
       } catch {}
     }
   }
 );
 
 test('Phase 4A P0: C# CdpClient fixes bundleUnchanged/destroy() and static runtime-channels/*.js fallback compiles & packages cleanly', async () => {
-  const cdpCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'), 'utf8');
+  const cdpCs = readCommonCs();
   const runtimeChannelsCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'RuntimeChannels.cs'), 'utf8');
-  const watcherCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'), 'utf8');
+  const watcherCs = readWatcherCs();
 
   // 1) bundleUnchanged must NOT require offloaded Ch13/Ch14 globals, and C# else branch must invoke existingPrism?.destroy?.()
   const unchangedMatch = cdpCs.match(/const bundleUnchanged = Boolean\([\s\S]*?if \(bundleUnchanged\)[\s\S]*?\} else \{[\s\S]*?globalThis\.__agCsUiMain\(bootCfg\);/);
@@ -2515,10 +2512,7 @@ test('Phase 4A P0: C# CdpClient fixes bundleUnchanged/destroy() and static runti
           '/r:System.Drawing.dll',
           '/r:System.Net.Http.dll',
           '/r:System.Windows.Forms.dll',
-          path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'RuntimeChannels.cs'),
+          ...listCommonCsFiles({ root: ROOT_DIR }),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -2684,9 +2678,7 @@ test(
           '/r:System.dll',
           '/r:System.Core.dll',
           '/r:System.Net.Http.dll',
-          path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
-          path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
+          ...listCommonCsFiles({ root: ROOT_DIR }),
           probeCs,
         ],
         { stdio: 'pipe' }
@@ -2875,10 +2867,7 @@ test('C# & Swift features 嵌套校验、63 键对齐与 InstallManifest 默认�
         '/r:System.Core.dll',
         '/r:System.Net.Http.dll',
         '/r:System.IO.Compression.dll',
-        path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
-        path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
-        path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
-        path.join(ROOT_DIR, 'installer', 'common', 'InstallManifest.cs'),
+        ...listCommonCsFiles({ root: ROOT_DIR, includeInstallManifest: true }),
         probeCs,
       ],
       { stdio: 'pipe' }
@@ -2905,19 +2894,17 @@ test('C# & Swift features 嵌套校验、63 键对齐与 InstallManifest 默认�
 });
 
 test('C# CdpClient array hiddenDockTabs, telemetryMetrics/telemetryCardOrder list normalization, zero ProcessWindowStyle.Hidden, and byte budget', (t) => {
-  const cdpCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'), 'utf8');
-  assert.equal(cdpCs.includes('\r\n'), false, 'CdpClient.cs must use pure LF');
-  assert.equal(cdpCs.includes('ProcessWindowStyle.Hidden'), false, 'CdpClient.cs must not contain redundant ProcessWindowStyle.Hidden');
-  assert.ok(
-    Buffer.byteLength(cdpCs, 'utf8') <= 230283,
-    `CdpClient.cs exceeded 230283 byte budget: ${Buffer.byteLength(cdpCs, 'utf8')}`
-  );
-  const watcherCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'), 'utf8');
-  assert.equal(watcherCs.includes('\r\n'), false, 'Program.cs must use pure LF');
-  assert.ok(
-    Buffer.byteLength(watcherCs, 'utf8') <= 99905,
-    `Program.cs exceeded 99905 byte budget: ${Buffer.byteLength(watcherCs, 'utf8')}`
-  );
+  const cdpEntries = readCsEntries('common', { root: ROOT_DIR });
+  for (const e of cdpEntries) {
+    assert.equal(e.text.includes('\r\n'), false, `${e.rel} must use pure LF`);
+    assert.equal(e.text.includes('ProcessWindowStyle.Hidden'), false, `${e.rel} must not contain redundant ProcessWindowStyle.Hidden`);
+    assert.ok(e.buf.length <= 230283, `${e.rel} exceeded 230283 byte budget: ${e.buf.length}`);
+  }
+  const watcherEntries = readCsEntries('watcher', { root: ROOT_DIR });
+  for (const e of watcherEntries) {
+    assert.equal(e.text.includes('\r\n'), false, `${e.rel} must use pure LF`);
+    assert.ok(e.buf.length <= 99905, `${e.rel} exceeded 99905 byte budget: ${e.buf.length}`);
+  }
 
   if (process.platform !== 'win32') {
     t.skip('Windows C# compiler (csc.exe) unavailable on this platform');
@@ -3014,9 +3001,7 @@ test('C# CdpClient array hiddenDockTabs, telemetryMetrics/telemetryCardOrder lis
         '/r:System.dll',
         '/r:System.Core.dll',
         '/r:System.Net.Http.dll',
-        path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs'),
-        path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'),
-        path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs'),
+        ...listCommonCsFiles({ root: ROOT_DIR }),
         probeCs,
       ],
       { stdio: 'pipe' }
@@ -3291,8 +3276,8 @@ test(
   'Windows watcher.exe de-residency: setup removes startup shortcut & resident --watch; --once-archive and --once-relaunch respect Windows job membership',
   { skip: process.platform !== 'win32' ? 'Windows-only de-residency E2E test' : false },
   async (t) => {
-    const setupCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs'), 'utf8');
-    const watcherCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs'), 'utf8');
+    const setupCs = readSetupCs();
+    const watcherCs = readWatcherCs();
     const oneShotCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'watcher', 'OneShotRelaunch.cs'), 'utf8');
     assert.equal(setupCs.includes('CreateStartupShortcut('), false, 'setup must NOT call or define CreateStartupShortcut');
     assert.ok(setupCs.includes('RemoveLegacyStartupShortcut('), 'setup must clean legacy Startup shortcut');

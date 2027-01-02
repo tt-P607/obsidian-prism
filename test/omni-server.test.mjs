@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -12,6 +13,7 @@ import {
   isSensitiveFilePath,
   isBlockedUncPath,
   detectPreviewKind,
+  buildWindowsExplorerRevealInvocation,
 } from '../vendor/omni-viewer/omni-server.mjs';
 
 function httpGetRaw(urlStr, headers = {}) {
@@ -853,14 +855,34 @@ test('Omni path security guards malformed file:// URIs, sensitive-path-rules.jso
     ? `file:///${safeFile.replace(/\\/g, '/')}#L2-L4`
     : `file://${safeFile}#L2-L4`;
   const parsedValid = parseRawPathInput(fileUri);
+  assert.equal(parseRawPathInput(path.join(tmpDir, 'literal%20name.md')).cleanPath, path.join(tmpDir, 'literal%20name.md'));
+  assert.equal(parseRawPathInput(fileUri.replace('notes.md', 'literal%2520name.md')).cleanPath, path.join(tmpDir, 'literal%20name.md'));
   assert.equal(parsedValid.cleanPath, safeFile);
   assert.equal(parsedValid.lineStart, 2);
   assert.equal(parsedValid.lineEnd, 4);
 
-  for (const badUri of ['file:///C:/broken/%E0%A4%A', 'file:///tmp/%ZZbad#L3']) {
+  for (const badUri of [
+    'file:///C:/broken/%E0%A4%A',
+    'file:///tmp/%ZZbad#L3',
+    '/tmp/a%00.txt',
+    'file:///tmp/a%00.txt',
+    'C:\\Users\\alice\\workspace\\%2e%2e\\%2e%2e\\secret.txt',
+    'file:///C:/Users/alice/workspace/%2e%2e/secret.txt',
+    '/tmp/workspace/../secret.txt',
+  ]) {
     const parsedBad = parseRawPathInput(badUri);
-    assert.equal(parsedBad.cleanPath, '');
+    assert.equal(parsedBad.cleanPath, '', `Expected bad URI/path to be rejected: ${badUri}`);
     assert.equal(parsedBad.blockedUnc, false);
+  }
+
+  for (const badUnc of [
+    '/GLOBALROOT/Device/Mup/evil/share/a.txt',
+    '/GLOBAL/UNC/evil/share/a.txt',
+    '/?/UNC/evil/share/a.txt',
+  ]) {
+    const parsedUnc = parseRawPathInput(badUnc);
+    assert.equal(parsedUnc.cleanPath, '', `Expected NT device/object path to be rejected: ${badUnc}`);
+    assert.equal(parsedUnc.blockedUnc, true);
   }
 
   // 2) sensitive-path-rules.json alignment & .gemini strict subpath allowlist
@@ -895,6 +917,16 @@ test('Omni path security guards malformed file:// URIs, sensitive-path-rules.jso
     path.join(home, '.gemini', 'config', 'plugins', 'obsidian-prism', 'module-memory.json'),
     path.join(home, '.gemini', 'config', 'plugins', 'obsidian-prism', 'project-partitions.json'),
     path.join(home, '.gemini', 'config', 'plugins', 'obsidian-prism', 'backups', 'snapshots', 's.json'),
+    path.join(home, '.gemini.', 'antigravity', 'workspace', 'demo-proj', 'render.png'),
+    path.join(home, '.gemini', 'antigravity.', 'workspace', 'demo-proj', 'render.png'),
+    path.join(home, '.gemini', 'antigravity', 'workspace.', 'demo-proj', 'render.png'),
+    path.join(home, '.gemini', '...', 'antigravity', 'workspace', 'demo-proj', 'render.png'),
+    path.join(home, '.gemini', 'antigravity', '...', 'workspace', 'demo-proj', 'render.png'),
+    path.join(home, '.gemini', 'antigravity', 'workspace', 'demo-proj', 'sub.', 'render.png'),
+    path.join(home, '.gemini', 'antigravity', 'workspace', 'demo-proj', 'render.png.'),
+    path.join(tmpDir, '...', 'notes.md'),
+    path.join(tmpDir, '....', 'notes.md'),
+    path.join(tmpDir, 'proj', '.git', 'config'),
   ];
   for (const p of blockedPaths) {
     assert.equal(isSensitiveFilePath(p), true, `Expected sensitive path to be blocked: ${p}`);
@@ -903,6 +935,7 @@ test('Omni path security guards malformed file:// URIs, sensitive-path-rules.jso
   const allowedGeminiPaths = [
     path.join(home, '.gemini', 'antigravity', 'brain', 'conv-1', 'task.md'),
     path.join(home, '.gemini', 'antigravity', 'worktrees', 'feat-a', 'index.js'),
+    path.join(home, '.gemini', 'antigravity', 'workspace', 'demo-proj', 'render.png'),
     path.join(home, '.gemini', 'config', 'skills', 'demo-skill', 'SKILL.md'),
     path.join(home, '.gemini', 'config', 'rules', 'custom-rule.md'),
     path.join(home, '.gemini', 'config', 'plugins', 'obsidian-prism', 'style.css'),
@@ -930,5 +963,498 @@ test('Omni path security guards malformed file:// URIs, sensitive-path-rules.jso
       () => resolveSafeFileRealPath(shortTarget),
       (err) => err?.statusCode === 403
     );
+  }
+
+  // 4) resolvePath masks sensitive existence/size, revealInFolder blocks sensitive & symlinks, and /sandbox/ blocks %2f, control chars & leaf symlinks
+  const secDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-omni-sec-rpc-'));
+  const htmlEntry = path.join(secDir, 'index.html');
+  const assetTxt = path.join(secDir, 'note.txt');
+  const envFile = path.join(secDir, '.env');
+  fs.writeFileSync(htmlEntry, '<!doctype html><h1>ok</h1>', 'utf8');
+  fs.writeFileSync(assetTxt, '0123456789abcdef', 'utf8');
+  fs.writeFileSync(envFile, 'SECRET_KEY=super_secret_value\n', 'utf8');
+
+  const secServer = new OmniServer({ rootDir: secDir });
+  t.after(async () => {
+    await secServer.stop();
+    fs.rmSync(secDir, { recursive: true, force: true });
+  });
+  const secInfo = await secServer.start();
+
+  // resolvePath must never leak exists/size/isDir for sensitive files
+  const envResolved = await secServer.handleRpcAction('resolvePath', { rawPath: envFile });
+  assert.equal(envResolved.ok, true);
+  assert.equal(envResolved.isSensitive, true);
+  assert.equal(envResolved.exists, false);
+  assert.equal(envResolved.size, 0);
+  assert.equal(envResolved.isDir, false);
+
+  // revealInFolder must reject sensitive paths before touching disk
+  const envReveal = await secServer.handleRpcAction('revealInFolder', { path: envFile });
+  assert.equal(envReveal.ok, false);
+  assert.equal(envReveal.code, 'BLOCKED_SENSITIVE');
+
+  // Single-fd _serveFileStream serves range 206 & full 200 cleanly
+  const rangeRes = await httpGetRaw(
+    `${secInfo.baseUrl}/stream?token=${secInfo.token}&path=${encodeURIComponent(assetTxt)}`,
+    { Range: 'bytes=2-7' }
+  );
+  assert.equal(rangeRes.statusCode, 206);
+  assert.equal(rangeRes.text, '234567');
+
+  // /sandbox/ rejects encoded %2f slash & control characters in segments
+  const sbInit = JSON.parse(
+    (await httpGetRaw(`${secInfo.baseUrl}/sandbox-init?token=${secInfo.token}&path=${encodeURIComponent(htmlEntry)}`)).text
+  );
+  const sbPrefix = new URL(sbInit.sandboxUrl).pathname.replace(/\/index\.html$/, '');
+  const sbEncodedSlash = await httpGetRawPath(secInfo.port, `${sbPrefix}/sub%2fnote.txt`);
+  assert.equal(sbEncodedSlash.statusCode, 403);
+  const sbControl = await httpGetRawPath(secInfo.port, `${sbPrefix}/note%0a.txt`);
+  assert.equal(sbControl.statusCode, 403);
+
+  // Leaf symlink inside sandbox (even pointing to benign file in same dir) and in revealInFolder must be blocked
+  const innerLink = path.join(secDir, 'inner-link.txt');
+  let madeInnerLink = false;
+  try {
+    fs.symlinkSync(assetTxt, innerLink, 'file');
+    madeInnerLink = true;
+  } catch {}
+  if (madeInnerLink) {
+    const sbInnerSym = await httpGetRaw(`${secInfo.baseUrl}${sbPrefix}/inner-link.txt`);
+    assert.equal(sbInnerSym.statusCode, 403);
+    const revSym = await secServer.handleRpcAction('revealInFolder', { path: innerLink });
+    assert.equal(revSym.ok, false);
+    assert.equal(revSym.code, 'SYMLINK_BLOCKED');
+  }
+});
+
+test('cancelled preview releases the descriptor before asynchronous open/stat handoff', async t => {
+  const { EventEmitter } = await import('node:events');
+  const server = new OmniServer();
+  const realTarget = path.resolve('CHANGELOG.md');
+  const stat = fs.statSync(realTarget);
+  const open = fs.promises.open;
+  let phase, res, handle;
+  t.mock.method(fs.promises, 'open', async (...args) => {
+    handle = await open(...args);
+    const originalStat = handle.stat.bind(handle);
+    const cancel = () => { res.destroyed = true; res.emit('close'); };
+    if (phase === 'open') cancel();
+    else handle.stat = async () => { const result = await originalStat(); cancel(); return result; };
+    return handle;
+  });
+  for (phase of ['open', 'stat']) {
+    const req = Object.assign(new EventEmitter(), { headers: {}, method: 'GET' });
+    res = Object.assign(new EventEmitter(), { writeHead() { assert.fail('already closed'); } });
+    await server._serveFileStream(req, res, realTarget, { resolved: { realTarget, stat } });
+    assert.equal(handle.fd, -1);
+  }
+});
+
+test('Issue #613: Omni path security permits clean ~/.gemini/antigravity/scratch/<subpath> while blocking bare root, hidden/credential/db/traversal/trailing-dot/UNC/junction escapes', async (t) => {
+  const { resolveSafeFileRealPath } = await import('../vendor/omni-viewer/omni-path-security.mjs');
+  const rootTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-omni-scratch-613-'));
+  const cleanupLinks = [];
+  const revealed = [];
+  const openedExternal = [];
+  const server = new OmniServer({
+    execHooks: {
+      revealInFolder: async (p) => { revealed.push(p); },
+      openExternal: async (target, meta) => { openedExternal.push({ target, meta }); },
+    },
+  });
+  t.after(async () => {
+    await server.stop().catch(() => {});
+    for (const lnk of cleanupLinks) {
+      try { fs.rmSync(lnk, { recursive: true, force: true }); } catch {}
+    }
+    fs.rmSync(rootTmp, { recursive: true, force: true });
+  });
+
+  const home = path.join(rootTmp, 'home');
+  const scratchRoot = path.join(home, '.gemini', 'antigravity', 'scratch');
+  const projDir = path.join(scratchRoot, 'demo-app');
+  const convDir = path.join(home, '.gemini', 'antigravity', 'conversations');
+  const hiddenDir = path.join(projDir, '.hidden');
+  const logsDir = path.join(projDir, '.system_generated', 'logs');
+  for (const d of [projDir, convDir, hiddenDir, logsDir]) fs.mkdirSync(d, { recursive: true });
+
+  const appJs = path.join(projDir, 'app.js');
+  const indexHtml = path.join(projDir, 'index.html');
+  const envFile = path.join(projDir, '.env');
+  const secretDot = path.join(projDir, '.secret');
+  const hiddenFile = path.join(hiddenDir, 'leak.txt');
+  const credsJson = path.join(projDir, 'credentials.json');
+  const cfgJson = path.join(projDir, 'config.json');
+  const settingsJson = path.join(projDir, 'settings.json');
+  const dbFile = path.join(projDir, 'store.db');
+  const convDb = path.join(convDir, 'host.db');
+  const convNote = path.join(convDir, 'meta.txt');
+  const sysLog = path.join(logsDir, 'run.log');
+  for (const [fp, txt] of [
+    [appJs, 'console.log("ok");\n'],
+    [indexHtml, '<!doctype html><h1>Scratch</h1>\n'],
+    [envFile, 'SECRET=1\n'],
+    [secretDot, 'TOPSECRET\n'],
+    [hiddenFile, 'HIDDEN\n'],
+    [credsJson, '{"token":"x"}\n'],
+    [cfgJson, '{"palette":"obsidian"}\n'],
+    [settingsJson, '{"apiKey":"x"}\n'],
+    [dbFile, 'SQLite format 3\0'],
+    [convDb, 'SQLite format 3\0'],
+    [convNote, 'CONV_META\n'],
+    [sysLog, 'LOG\n'],
+  ]) {
+    fs.writeFileSync(fp, txt, 'utf8');
+  }
+
+  // 1) Pure policy allowlist: clean scratch/<subpath> allowed (POSIX & Windows separators)
+  for (const allowed of [
+    appJs,
+    indexHtml,
+    projDir,
+    '/home/alice/.gemini/antigravity/scratch/demo-app/src/app.js',
+    'C:\\Users\\Alice\\.gemini\\antigravity\\scratch\\demo-app\\index.html',
+  ]) {
+    assert.equal(isSensitiveFilePath(allowed), false, `Expected allowed scratch subpath: ${allowed}`);
+  }
+
+  // 2) Pure policy denylist: bare scratch root, hidden files/dirs, credentials, db, traversal, conversations, trailing dot/space
+  for (const blocked of [
+    scratchRoot,
+    `${scratchRoot}${path.sep}`,
+    '/home/alice/.gemini/antigravity/scratch',
+    envFile,
+    secretDot,
+    hiddenFile,
+    path.join(scratchRoot, '.env'),
+    path.join(scratchRoot, '.secret'),
+    path.join(projDir, '.git', 'HEAD'),
+    credsJson,
+    cfgJson,
+    settingsJson,
+    path.join(projDir, 'settings.local.json'),
+    path.join(projDir, 'config.toml'),
+    dbFile,
+    convDb,
+    convNote,
+    sysLog,
+    path.join(home, '.gemini', 'config.json'),
+    `${projDir}${path.sep}..${path.sep}..${path.sep}conversations${path.sep}host.db`,
+    'C:\\Users\\Alice\\.gemini\\antigravity\\scratch.\\demo-app\\app.js',
+    'C:\\Users\\Alice\\.gemini\\antigravity\\scratch \\demo-app\\app.js',
+    'C:\\Users\\Alice\\.gemini\\antigravity\\scratch\\demo-app.\\app.js',
+    'C:\\Users\\Alice\\.gemini\\antigravity\\scratch\\demo-app\\app.js.',
+    'C:\\Users\\Alice\\.gemini\\antigravity\\scratch\\demo-app\\app.js ',
+  ]) {
+    assert.equal(isSensitiveFilePath(blocked), true, `Expected blocked scratch/sensitive path: ${blocked}`);
+  }
+
+  // 3) Live RPC resolvePath, revealInFolder, openExternal, and resolveSafeFileRealPath for legitimate scratch files
+  const resolvedApp = await server.handleRpcAction('resolvePath', { path: appJs });
+  assert.equal(resolvedApp.ok, true);
+  assert.equal(resolvedApp.exists, true);
+  assert.equal(resolvedApp.isSensitive, false);
+
+  const revealApp = await server.handleRpcAction('revealInFolder', { path: appJs });
+  assert.equal(revealApp.ok, true);
+  assert.equal(revealed.at(-1), path.resolve(appJs));
+
+  const openHtml = await server.handleRpcAction('openExternal', { target: indexHtml });
+  assert.equal(openHtml.ok, true);
+  assert.equal(openedExternal.at(-1)?.meta?.kind, 'file');
+
+  // Executable .js inside scratch must remain blocked by openExternal exec denylist
+  const openJs = await server.handleRpcAction('openExternal', { target: appJs });
+  assert.equal(openJs.ok, false);
+  assert.equal(openJs.blocked, true);
+
+  // 4) Live RPC must reject bare scratch root, hidden/credential/traversal/UNC paths
+  for (const blockedPath of [scratchRoot, envFile, secretDot, hiddenFile, credsJson, cfgJson, settingsJson, dbFile, convDb, sysLog]) {
+    const rp = await server.handleRpcAction('resolvePath', { path: blockedPath });
+    assert.equal(rp.exists, false, `resolvePath must mask existence of ${blockedPath}`);
+    assert.equal(rp.isSensitive, true, `resolvePath must flag isSensitive=true for ${blockedPath}`);
+    const rv = await server.handleRpcAction('revealInFolder', { path: blockedPath });
+    assert.equal(rv.ok, false, `revealInFolder must block ${blockedPath}`);
+    assert.equal(rv.code, 'BLOCKED_SENSITIVE', `revealInFolder code must be BLOCKED_SENSITIVE for ${blockedPath}`);
+    await assert.rejects(() => resolveSafeFileRealPath(blockedPath), (err) => err?.statusCode === 403);
+  }
+
+  const travReveal = await server.handleRpcAction('revealInFolder', {
+    path: `${projDir}${path.sep}..${path.sep}..${path.sep}conversations${path.sep}host.db`,
+  });
+  assert.equal(travReveal.ok, false);
+  assert.equal(travReveal.code, 'INVALID_PATH');
+
+  const uncReveal = await server.handleRpcAction('revealInFolder', {
+    path: '\\\\evil-host\\share\\.gemini\\antigravity\\scratch\\demo-app\\app.js',
+  });
+  assert.equal(uncReveal.ok, false);
+  assert.equal(uncReveal.code, 'BLOCKED_UNC');
+
+  // 5) Ancestor directory junction inside scratch escaping to sensitive conversations/ dir must be blocked after realpath
+  const jumpLink = path.join(projDir, 'jump-conv');
+  fs.symlinkSync(convDir, jumpLink, process.platform === 'win32' ? 'junction' : 'dir');
+  cleanupLinks.push(jumpLink);
+  const escapedNote = path.join(jumpLink, 'meta.txt');
+  const escapedResolve = await server.handleRpcAction('resolvePath', { path: escapedNote });
+  assert.equal(escapedResolve.exists, false);
+  assert.equal(escapedResolve.isSensitive, true);
+  const escapedReveal = await server.handleRpcAction('revealInFolder', { path: escapedNote });
+  assert.equal(escapedReveal.ok, false);
+  assert.equal(escapedReveal.code, 'BLOCKED_SENSITIVE');
+  await assert.rejects(() => resolveSafeFileRealPath(escapedNote), (err) => err?.statusCode === 403);
+
+  // 6) Empirical-review NTFS ADS / non-drive colon defense (settings.json:alt, ::$DATA, evil.bat:alt, dir:stream/app.js)
+  for (const adsCandidate of [
+    'C:\\Users\\Alice\\.gemini\\antigravity\\scratch\\demo-app\\settings.json:alt',
+    'C:\\Users\\Alice\\.gemini\\antigravity\\scratch\\demo-app\\settings.json::$DATA',
+    'C:\\Users\\Alice\\.gemini\\antigravity\\scratch\\demo-app\\config.json:alt',
+    'C:\\Users\\Alice\\.gemini\\antigravity\\scratch\\demo-app\\leak.db::$DATA',
+    'C:\\Users\\Alice\\.gemini\\antigravity\\scratch\\demo-app\\evil.bat:alt',
+    'C:\\Users\\Alice\\.gemini\\antigravity\\scratch\\demo-app\\dir:stream\\app.js',
+    'C:settings.json',
+    'C::alt\\app.js',
+  ]) {
+    assert.equal(isSensitiveFilePath(adsCandidate), true, `NTFS ADS / non-drive colon must be blocked: ${adsCandidate}`);
+  }
+  const adsSettings = path.join(projDir, 'settings.json:alt');
+  const adsBat = path.join(projDir, 'evil.bat:alt');
+  fs.writeFileSync(path.join(projDir, 'evil.bat'), '@echo hi\n', 'utf8');
+  let adsSupported = false;
+  try {
+    fs.writeFileSync(adsSettings, 'ADS_SECRET_PAYLOAD\n', 'utf8');
+    fs.writeFileSync(adsBat, '@echo ads\n', 'utf8');
+    adsSupported = true;
+  } catch {}
+  if (adsSupported) {
+    const adsRead = await server.handleRpcAction('readTextSlice', { path: adsSettings, workspaceHint: projDir });
+    assert.equal(adsRead.ok, false, 'readTextSlice must block NTFS ADS stream');
+    assert.equal(adsRead.text, undefined);
+    const adsReveal = await server.handleRpcAction('revealInFolder', { path: adsSettings, workspaceHint: projDir });
+    assert.equal(adsReveal.ok, false);
+    assert.equal(adsReveal.code, 'BLOCKED_SENSITIVE');
+    const openedBefore = openedExternal.length;
+    const adsOpen = await server.handleRpcAction('openExternal', { path: adsBat, workspaceHint: projDir });
+    assert.equal(adsOpen.ok, false, 'openExternal must block executable ADS stream');
+    assert.equal(adsOpen.blocked, true);
+    assert.equal(openedExternal.length, openedBefore);
+  }
+});
+
+test('#619 Windows explorer.exe revealInFolder quotes /select paths verbatim, guards commas/quotes/trailing-slash, and verifies real GetCommandLineW()', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-omni-619-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const spaceDir = path.join(tmpDir, 'My Workspace');
+  fs.mkdirSync(spaceDir, { recursive: true });
+  const spaceFile = path.join(spaceDir, 'test file.txt');
+  const plainFile = path.join(tmpDir, 'plain.txt');
+  const commaFile = path.join(spaceDir, 'report,final.txt');
+  fs.writeFileSync(spaceFile, 'space ok\n', 'utf8');
+  fs.writeFileSync(plainFile, 'plain ok\n', 'utf8');
+  fs.writeFileSync(commaFile, 'comma ok\n', 'utf8');
+
+  // 1) Cross-platform pure-unit verification of buildWindowsExplorerRevealInvocation (all 7 Windows edge cases)
+  const spInv = buildWindowsExplorerRevealInvocation('C:\\My Workspace\\test file.txt', false);
+  assert.deepEqual(spInv.args, ['/select,"C:\\My Workspace\\test file.txt"']);
+  assert.equal(spInv.opts.windowsVerbatimArguments, true);
+  assert.equal(spInv.opts.shell, false);
+  assert.equal(spInv.opts.detached, true);
+  assert.equal(spInv.opts.stdio, 'ignore');
+  assert.equal(spInv.opts.windowsHide, false);
+
+  const plInv = buildWindowsExplorerRevealInvocation('C:\\Workspace\\plain.txt', false);
+  assert.deepEqual(plInv.args, ['/select,"C:\\Workspace\\plain.txt"']);
+  assert.equal(plInv.opts.windowsVerbatimArguments, true);
+  assert.equal(plInv.opts.shell, false);
+
+  const cmInv = buildWindowsExplorerRevealInvocation('C:\\My Workspace\\report,final.txt', false);
+  assert.deepEqual(cmInv.args, ['C:\\My Workspace']);
+  assert.equal(cmInv.opts.windowsVerbatimArguments, undefined);
+  assert.equal(cmInv.opts.shell, false);
+
+  const drInv = buildWindowsExplorerRevealInvocation('C:\\My Workspace', true);
+  assert.deepEqual(drInv.args, ['C:\\My Workspace']);
+  assert.equal(drInv.opts.windowsVerbatimArguments, undefined);
+  assert.equal(drInv.opts.shell, false);
+
+  // Edge 5, 6, 7: embedded quote, trailing backslash, control char -> safe parent dir fallback
+  const quoteInv = buildWindowsExplorerRevealInvocation('C:\\My Workspace\\bad"quote.txt', false);
+  assert.deepEqual(quoteInv.args, ['C:\\My Workspace']);
+  assert.equal(quoteInv.opts.windowsVerbatimArguments, undefined);
+  assert.equal(quoteInv.opts.shell, false);
+
+  const slashInv = buildWindowsExplorerRevealInvocation('C:\\My Workspace\\nested\\', false);
+  assert.deepEqual(slashInv.args, ['C:\\My Workspace']);
+  assert.equal(slashInv.opts.windowsVerbatimArguments, undefined);
+  assert.equal(slashInv.opts.shell, false);
+
+  const ctrlInv = buildWindowsExplorerRevealInvocation('C:\\My Workspace\\bad\nfile.txt', false);
+  assert.deepEqual(ctrlInv.args, ['C:\\My Workspace']);
+  assert.equal(ctrlInv.opts.windowsVerbatimArguments, undefined);
+  assert.equal(ctrlInv.opts.shell, false);
+
+  // 2) Live handleRpcAction('revealInFolder') end-to-end verification (real filesystem per host OS)
+  // Note: on Linux/macOS, os.tmpdir() lives under /tmp or /var, which win32 intentionally rejects as REMOTE_PATH.
+  const realSpaceWin = fs.realpathSync.native(spaceFile).replace(/\//g, '\\');
+  const realPlainWin = fs.realpathSync.native(plainFile).replace(/\//g, '\\');
+  const realCommaWin = fs.realpathSync.native(commaFile).replace(/\//g, '\\');
+  const realDirWin = fs.realpathSync.native(spaceDir).replace(/\//g, '\\');
+
+  if (process.platform === 'win32') {
+    const spawns = [];
+    const winServer = new OmniServer({
+      rootDir: tmpDir,
+      execHooks: {
+        platform: 'win32',
+        spawnReveal: (cmd, args, opts) => {
+          spawns.push({ cmd, args, opts });
+          return { on() {}, unref() {} };
+        },
+      },
+    });
+
+    const rSpace = await winServer.handleRpcAction('revealInFolder', { path: spaceFile });
+    const rPlain = await winServer.handleRpcAction('revealInFolder', { path: plainFile });
+    const rComma = await winServer.handleRpcAction('revealInFolder', { path: commaFile });
+    const rDir = await winServer.handleRpcAction('revealInFolder', { path: spaceDir });
+    assert.equal(rSpace.ok, true);
+    assert.equal(rPlain.ok, true);
+    assert.equal(rComma.ok, true);
+    assert.equal(rDir.ok, true);
+    assert.equal(spawns.length, 4);
+
+    assert.equal(spawns[0].cmd, 'explorer.exe');
+    assert.deepEqual(spawns[0].args, [`/select,"${realSpaceWin}"`]);
+    assert.equal(spawns[0].opts.windowsVerbatimArguments, true);
+    assert.equal(spawns[0].opts.shell, false);
+    assert.equal(spawns[0].opts.detached, true);
+    assert.equal(spawns[0].opts.stdio, 'ignore');
+    assert.equal(spawns[0].opts.windowsHide, false);
+
+    assert.equal(spawns[1].cmd, 'explorer.exe');
+    assert.deepEqual(spawns[1].args, [`/select,"${realPlainWin}"`]);
+    assert.equal(spawns[1].opts.windowsVerbatimArguments, true);
+    assert.equal(spawns[1].opts.shell, false);
+
+    assert.equal(spawns[2].cmd, 'explorer.exe');
+    assert.deepEqual(spawns[2].args, [path.win32.dirname(realCommaWin)]);
+    assert.equal(spawns[2].opts.windowsVerbatimArguments, undefined);
+    assert.equal(spawns[2].opts.shell, false);
+
+    assert.equal(spawns[3].cmd, 'explorer.exe');
+    assert.deepEqual(spawns[3].args, [realDirWin]);
+    assert.equal(spawns[3].opts.windowsVerbatimArguments, undefined);
+    assert.equal(spawns[3].opts.shell, false);
+  } else {
+    const spawns = [];
+    const nativeServer = new OmniServer({
+      rootDir: tmpDir,
+      execHooks: {
+        spawnReveal: (cmd, args, opts) => {
+          spawns.push({ cmd, args, opts });
+          return { on() {}, unref() {} };
+        },
+      },
+    });
+    const rSpace = await nativeServer.handleRpcAction('revealInFolder', { path: spaceFile });
+    assert.equal(rSpace.ok, true);
+    assert.equal(spawns.length, 1);
+    assert.equal(spawns[0].opts.shell, false);
+    assert.equal(spawns[0].cmd, process.platform === 'darwin' ? 'open' : 'xdg-open');
+  }
+
+  // InstallerForm.cs contract: never pass unquoted targetDir directly to Process.Start("explorer.exe", targetDir)
+  const installerFormSrc = fs.readFileSync(
+    new URL('../installer/setup/InstallerForm.cs', import.meta.url),
+    'utf8'
+  );
+  assert.equal(
+    /Process\.Start\s*\(\s*"explorer\.exe"\s*,\s*targetDir\s*\)/.test(installerFormSrc),
+    false,
+    'InstallerForm.cs must not pass unquoted targetDir directly to explorer.exe'
+  );
+  assert.match(installerFormSrc, /FormatExplorerDirArg\s*\(\s*targetDir\s*\)/);
+
+  // Real Windows CreateProcessW / GetCommandLineW() empirical verification
+  if (process.platform === 'win32') {
+    const spaceInv = buildWindowsExplorerRevealInvocation(realSpaceWin, false);
+    const script = 'console.log(JSON.stringify(process.argv.slice(1)))';
+    const nodeVer = spawnSync(process.execPath, ['-e', `"${script}"`, '--', ...spaceInv.args], {
+      argv0: 'node',
+      windowsVerbatimArguments: true,
+      shell: false,
+      encoding: 'utf8',
+    });
+    assert.equal(nodeVer.status, 0, nodeVer.stderr);
+    assert.deepEqual(
+      JSON.parse(nodeVer.stdout.trim()),
+      [`/select,${realSpaceWin}`],
+      'With windowsVerbatimArguments:true, CommandLineToArgvW must unquote /select,"<path>" into one clean token'
+    );
+
+    const nodeNonVer = spawnSync(process.execPath, ['-e', script, '--', ...spaceInv.args], {
+      windowsVerbatimArguments: false,
+      shell: false,
+      encoding: 'utf8',
+    });
+    assert.equal(nodeNonVer.status, 0, nodeNonVer.stderr);
+    assert.deepEqual(
+      JSON.parse(nodeNonVer.stdout.trim()),
+      [`/select,"${realSpaceWin}"`],
+      'Without windowsVerbatimArguments:true, libuv escapes inner quotes which breaks explorer.exe'
+    );
+
+    // Literal raw GetCommandLineW() probe via .NET Framework csc.exe (Environment.CommandLine)
+    const winDir = process.env.WINDIR || 'C:\\Windows';
+    const cscPath = path.join(winDir, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+    if (fs.existsSync(cscPath)) {
+      const probeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-619-cmdline-'));
+      try {
+        const probeCs = path.join(probeDir, 'CmdProbe.cs');
+        const probeExe = path.join(probeDir, 'cmdprobe.exe');
+        fs.writeFileSync(
+          probeCs,
+          'using System;\nclass CmdProbe { static void Main() { Console.WriteLine(Environment.CommandLine); } }\n',
+          'utf8'
+        );
+        execFileSync(cscPath, ['/nologo', '/warnaserror', `/out:${probeExe}`, probeCs], { stdio: 'pipe' });
+
+        const rawSelect = spawnSync(probeExe, spaceInv.args, {
+          windowsVerbatimArguments: spaceInv.opts.windowsVerbatimArguments,
+          shell: false,
+          encoding: 'utf8',
+        });
+        assert.equal(rawSelect.status, 0, rawSelect.stderr);
+        const cmdLineSelect = rawSelect.stdout.trim();
+        assert.equal(
+          cmdLineSelect.endsWith(` /select,"${realSpaceWin}"`),
+          true,
+          `GetCommandLineW() must end with unquoted /select,"<path>", got: ${cmdLineSelect}`
+        );
+        assert.equal(
+          cmdLineSelect.includes('"/select,'),
+          false,
+          `GetCommandLineW() must NOT wrap /select, in outer quotes, got: ${cmdLineSelect}`
+        );
+
+        const dirInv = buildWindowsExplorerRevealInvocation(realDirWin, true);
+        const rawDir = spawnSync(probeExe, dirInv.args, {
+          windowsVerbatimArguments: dirInv.opts.windowsVerbatimArguments,
+          shell: false,
+          encoding: 'utf8',
+        });
+        assert.equal(rawDir.status, 0, rawDir.stderr);
+        const cmdLineDir = rawDir.stdout.trim();
+        assert.equal(
+          cmdLineDir.endsWith(` "${realDirWin}"`),
+          true,
+          `Directory path with spaces must be quoted by libuv in GetCommandLineW(), got: ${cmdLineDir}`
+        );
+      } finally {
+        fs.rmSync(probeDir, { recursive: true, force: true });
+      }
+    }
   }
 });

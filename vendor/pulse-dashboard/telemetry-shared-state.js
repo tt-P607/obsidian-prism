@@ -24,6 +24,12 @@
   const [SKB, LK, IFK, CK, RK, SKM, BK, EB, PLK] = Z('__agPrismTelemetryStateBag|__agPrismMetricsLast|__agPrismMetricsInflight|__agPrismMetricsCall|__agPrismMetricsResolve|agCs.pulseVialMode.v1|__agCsPulseBridgeInst|__agPulseExternalBridge|__agCsPulseCardLayout');
   const [BI, PI, PA, FA, HA, DA, AP, AC, CA, CX, QT, PV, MF, QC, LE, HC, EM] = Z('ag-pulse-status-bar|ag-prism-pulse-bar|data-ag-prism-pulse-bar|data-ag-prism-fallback|data-ag-prism-hidden|data-|data-ag-pulse-|data-ag-cs-|data-cascade-id|context-|quota-|pv-|data-pv-mf|quotaContext|local-estimate|data-hover-card-popup|—');
   const SA = AC + 'pulse-style', IA = AC + 'pulse-injected', S1 = `[${SA}="1"]`, CS = `[${CA}]`, GRE = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+  const SUBAGENT_TESTID_RE = /^(?:subagent-|swarm-(?:tab-|worker-|panel$))/i;
+  const SWARM_TESTID_RE = /^swarm-(?:tab-|worker-|panel$)/i;
+  const SUBAGENT_CONTAINER_SEL = '[data-testid^="subagent-"],[data-testid^="swarm-tab-"],[data-testid^="swarm-worker-"],[data-testid="swarm-panel"],[data-subagent-id],[data-swarm-worker-id]';
+  const REMOTE_SCOPE_RE = /^(?:ssh|remote|wsl|dev-container):/i;
+  const REMOTE_TITLE_RE = /\[(?:SSH|WSL|Dev Container|Tunnel|Codespaces)(?::|\]|\s)/i;
+  const REMOTE_LOC_RE = /(?:remoteAuthority|ssh-remote|vscode-remote|dev-container)/i;
   const CV = tid('conversation-view'), IB = tid('agent-input-box'), MS = tid('model-selector-trigger'), FT = `.agy-composer-footer,${tid('input-box-bottom-toolbar')}`, FC = tid('aux-pane-floating-composer');
   const HS = `.agy-home,${tid('home-greeting')}`, HAS = `.agy-home,aside,${tids('conversation-list-sidebar|conversation-row-sidebar')},[hidden],[inert]`;
   const IGN = tids('autoscroll-viewport|planner-response-text|agent-response|background-task-command|running-items-card') + `,[data-markdown-root],aside,${tid('sidebar-split')}>div:first-child,${tids('conversation-row-sidebar|project-header')},[${HC}],[data-op-thought="1"],.ag-prism-thought-overlay,.ag-cs-conv-aura-host,.ag-cs-crab,.ag-cs-prism-rim-cv,.ag-anim-icon,.ag-cs-thinking-spark,[data-agy-hans-ui],#agy-theme-switcher,#agy-theme-menu,#antigravity-quota-widget,#antigravity-translation-audit,#ag-usage-monitor-capsule,#ag-usage-monitor-portal`;
@@ -35,7 +41,69 @@
   const BA = `#${PI},[${PA}],[${FA}="1"]`, EDS = '[data-lexical-editor="true"],[contenteditable="true"],textarea', CSEL = `${S1},[${IA}="1"],.pv-btn,.pv-acts,.pv-cmp,.pv-rail,.pv-bw,.pv-cb,.pv-qt`;
   const HATTRS = Object.freeze({ [FA]: '1', [PA]: 'true', 'data-ag-owned': '1', 'data-ag-no-i18n': '', translate: 'no', 'data-no-translate': 'true', 'data-ag-localization-skip': 'true', 'data-agy-no-translate': 'true', 'data-antigravity-zh-skip': '1', 'data-agi18n-ignore': 'true' });
 
-  const scOf = (w) => w?.__agCsTelemetrySpeedCard || G?.__agCsTelemetrySpeedCard;
+  const scOf = (w) => w?.__agCsTelemetrySpeedCard || G?.__agCsTelemetrySpeedCard || scD;
+  const isSwarmContainer = (el) => {
+    if (!el) return false;
+    const t = gA(el, 'data-testid');
+    return Boolean((t && SWARM_TESTID_RE.test(t)) || hA(el, 'data-swarm-worker-id'));
+  };
+  const isSubagentContainer = (el) => {
+    if (!el) return false;
+    const t = gA(el, 'data-testid');
+    return Boolean((t && SUBAGENT_TESTID_RE.test(t)) || hA(el, 'data-subagent-id') || hA(el, 'data-swarm-worker-id'));
+  };
+  const findSubagentContainer = (node) => {
+    const direct = cl(node, SUBAGENT_CONTAINER_SEL);
+    if (isSubagentContainer(direct)) return direct;
+    for (let cur = node, depth = 0; cur && depth < 128; cur = cur.parentElement, depth++) {
+      if (isSubagentContainer(cur)) return cur;
+    }
+    return null;
+  };
+  const normScopeKey = (raw) => (iS(raw) ? raw.trim().toLowerCase() : '');
+  const isRemoteHost = (win, doc, lastMetricsMap, lastSnap) => Boolean(
+    lastMetricsMap?.remote ||
+    win?.__agPrismRemoteAuthority ||
+    REMOTE_SCOPE_RE.test(gA(doc?.documentElement, 'data-ag-prism-scope') || '') ||
+    REMOTE_SCOPE_RE.test(lastSnap?.scopeKey || '') ||
+    REMOTE_LOC_RE.test((win?.location?.href || '') + (win?.location?.search || '')) ||
+    REMOTE_TITLE_RE.test(String(doc?.title || ''))
+  );
+  const resolveScopeKey = (win, doc, lastSnap) => {
+    const attrScope = normScopeKey(gA(doc?.documentElement, 'data-ag-prism-scope'));
+    if (attrScope) return attrScope;
+    const auth = normScopeKey(win?.__agPrismRemoteAuthority);
+    if (auth) return REMOTE_SCOPE_RE.test(auth) ? auth : `remote:${auth}`;
+    const snapScope = normScopeKey(lastSnap?.scopeKey);
+    if (isRemoteHost(win, doc, null, null)) return REMOTE_SCOPE_RE.test(snapScope) ? snapScope : 'remote:host';
+    return snapScope;
+  };
+  const isCompatibleScopeKey = (scopeA, scopeB) => {
+    const a = normScopeKey(scopeA), b = normScopeKey(scopeB);
+    if (!a || !b) return true;
+    if (a === 'remote:host') return REMOTE_SCOPE_RE.test(b);
+    if (b === 'remote:host') return REMOTE_SCOPE_RE.test(a);
+    if (REMOTE_SCOPE_RE.test(a) || REMOTE_SCOPE_RE.test(b)) return a === b;
+    return true;
+  };
+  const stripSnapSpeed = (snap) => (snap?.speed ? { ...snap, speed: null } : snap);
+  const classifyTelemetryScope = (node, win, doc, sqHelper, lastMetricsMap, lastSnap) => {
+    const ownSub = findSubagentContainer(node);
+    const scSubFn = scOf(win)?.findSubagentContainer;
+    const extSub = !ownSub && iF(scSubFn) && !scSubFn.__prismStateDelegate ? cT(() => scSubFn(node)) : null;
+    const subEl = ownSub || extSub || null;
+    const isRemote = isRemoteHost(win, doc, lastMetricsMap, lastSnap);
+    const scopeKey = resolveScopeKey(win, doc, lastSnap);
+    if (subEl) {
+      const kind = isSwarmContainer(subEl) ? 'swarm' : 'subagent';
+      return { kind, isSide: true, isIsolated: true, isRemote, scopeKey, container: subEl };
+    }
+    if (cT(() => sqHelper?.isSidePanelNode?.(node))) {
+      return { kind: 'side', isSide: true, isIsolated: true, isRemote, scopeKey, container: null };
+    }
+    return { kind: isRemote ? 'remote' : 'main', isSide: false, isIsolated: false, isRemote, scopeKey, container: null };
+  };
+  const canInheritMainSnapshot = (scope, multiMain) => Boolean(scope && !scope.isIsolated && !multiMain);
   const rTimeout = (p, ms) => new Promise((rs) => { const k = later(() => rs(0), ms, 0), dn = (v) => (clrT(k), rs(v || 0)); Promise.resolve(p).then(dn, () => dn(0)); });
   const uS = (r) => { const u = bI(r, 'usage-dashboard'); return u && sh(u.firstElementChild || u.firstChild); };
   const cSr = (r) => r && qa(uS(r), S1).concat(qa(r, CSEL)).forEach((e) => e.remove());
@@ -62,7 +130,7 @@
   const subMo = (id, root, opt, fn, pri, w, d) => { const b = w?.__agDomBus || w?.__agPrismDomBus; if (b?.subscribe) return { disconnect: b.subscribe(id, fn, { doc: d, win: w, priority: pri, observeOptions: opt }) }; if (!iF(w?.MutationObserver) || !root) return null; const mo = new w.MutationObserver(fn); cT(() => mo.observe(root, opt)); return mo; };
   const syncZ = (h, o) => { const s = h?.style; o ? (sA(h, 'data-pv-open', '1'), s?.setProperty?.('z-index', '9999', 'important')) : (rA(h, 'data-pv-open'), s?.removeProperty?.('z-index')); };
   const isBlur = (d, wb) => !!(d?.hidden || gA(d?.documentElement, 'data-ag-cs-win-blur') === '1' || wb);
-  const mkBag = () => ({ nav: { lHr: '', lUC: '', pNC: null, pNE: 0, pNA: 0, nEp: 0, pNS: new Set() }, qBox: { q: null }, snapByCid: new Map(), pending: new Map(), late: new Map(), infFb: new Map(), lastFb: new Map(), mainCidByHost: new WeakMap(), hostSnap: new WeakMap(), lastMainCid: null, lastUrlCid: '', pxMode: !1, reqSeq: 0, envOff: null, envSubs: new Set(), winBlur: !1 });
+  const mkBag = () => ({ nav: { lHr: '', lUC: '', pNC: null, pNE: 0, pNA: 0, nEp: 0, pNS: new Set() }, qBox: { q: null }, snapByCid: new Map(), pending: new Map(), late: new Map(), infFb: new Map(), lastFb: new Map(), mainCidByHost: new WeakMap(), scopeKeyByHost: new WeakMap(), hostSnap: new WeakMap(), lastMainCid: null, lastUrlCid: '', pxMode: !1, reqSeq: 0, envOff: null, envSubs: new Set(), winBlur: !1 });
   const getBag = (w) => (!w ? mkBag() : (w[SKB] ||= mkBag())), getLast = (w, b) => (w ? (w[LK] ||= new Map()) : b.lastFb), getInf = (w, b) => (w ? (w[IFK] ||= new Map()) : b.infFb);
   const subEnv = (w, d, cb) => {
     if (!w || !d || !iF(cb)) return () => {};
@@ -75,7 +143,40 @@
     return () => { es.delete(cb); !es.size && b.envOff && (cT(b.envOff), b.envOff = null); };
   };
   const isLE = (w, s) => scOf(w)?.isLocalEst?.(s) ?? !!(s?.connection === LE || s?.source === LE);
-  const isValidSnap = (w, c, s, p) => scOf(w)?.isValidSnap?.(c, s, p) ?? !!(s && iO(s) && (!s.speed?.conversationId || s.speed.conversationId === c) && (!p || !isLE(w, s) || isLE(w, p)));
+  const isValidScopedSnap = (w, scopeOrCid, s, p) => {
+    if (!iO(s)) return false;
+    const isScopeObj = iO(scopeOrCid);
+    const cid = isScopeObj ? (iS(scopeOrCid.cid) ? scopeOrCid.cid : null) : (iS(scopeOrCid) ? scopeOrCid : null);
+    const snapCid = s.speed?.conversationId;
+    if (snapCid && snapCid !== cid) return false;
+    if (isScopeObj) {
+      if (scopeOrCid.isIsolated && !cid && s.speed) return false;
+      if (s.speed && !isCompatibleScopeKey(scopeOrCid.scopeKey, s.scopeKey)) return false;
+    }
+    const prevStaleScope = Boolean(isScopeObj && scopeOrCid.scopeKey && p?.scopeKey && !isCompatibleScopeKey(scopeOrCid.scopeKey, p.scopeKey));
+    const effPrev = prevStaleScope ? null : p;
+    if (effPrev && s.speed && effPrev.speed && !isCompatibleScopeKey(effPrev.scopeKey, s.scopeKey)) return false;
+    return scOf(w)?.isValidSnap?.(cid, s, effPrev) ?? (!effPrev || !isLE(w, s) || isLE(w, effPrev));
+  };
+  const isValidSnap = (w, c, s, p) => isValidScopedSnap(w, c, s, p);
+  const resolveScopedFallbackSnap = (scope, cid, opts) => {
+    const o = opts || {};
+    const validCid = iS(cid) && GRE.test(cid) ? cid : null;
+    if (validCid) {
+      const cached = o.snapByCid?.get?.(validCid) || null;
+      if (cached && isValidScopedSnap(o.win, scope ? { ...scope, cid: validCid } : validCid, cached, null)) return cached;
+      return o.estFn ? o.estFn(o.scopeNode, validCid) : null;
+    }
+    if (scope?.isIsolated) return null;
+    if (canInheritMainSnapshot(scope, o.multiMain) && o.mainSnap) {
+      const ms = o.mainSnap;
+      if (!isCompatibleScopeKey(scope.scopeKey, ms.scopeKey) || ms.speed?.conversationId) {
+        return ms.groups?.length ? stripSnapSpeed(ms) : (o.estFn ? o.estFn(o.scopeNode, cid) : null);
+      }
+      return ms;
+    }
+    return o.estFn ? o.estFn(o.scopeNode, cid) : null;
+  };
   const eSn = (w, d, lsMap, n = null, cid = '') => {
     const sc = cl(n, SCS) || d, t0 = nw(), ck = cid || '', c = sc && lsMap?.get?.(sc);
     if (c && c.cid === ck && t0 - c.at < 5e3) return c.snap;
@@ -119,18 +220,32 @@
     });
     st || (sf.set(rk, p), Promise.resolve(p).then(dn, dn)); return p;
   };
-  const resCid = (h, w, d, nav, ml, sq, prevCid, hs, isSide) => {
+  const resCid = (h, w, d, nav, ml, sq, prevCid, hs, isSide, scopeOpt) => {
     const sc = scOf(w), b = getBag(w), uc = sc?.extractUrlCid?.(w) || '', c = sc?.resolveHostCid?.(h, w, d, nav, ml, sq) ?? null;
-    if (c && iS(c) && GRE.test(c)) { !isSide && (h && b.mainCidByHost.set(h, c), (b.lastMainCid = c), (b.lastUrlCid = uc)); return c; }
-    if (c === null && !isSide) {
+    const curScope = scopeOpt?.scopeKey || resolveScopeKey(w, d, null);
+    const prevHostScope = h && b.scopeKeyByHost?.get?.(h);
+    const scopeFlipped = Boolean(prevHostScope && !isCompatibleScopeKey(prevHostScope, curScope));
+    if (h && b.scopeKeyByHost) b.scopeKeyByHost.set(h, curScope);
+    if (scopeFlipped && h) b.mainCidByHost.delete(h);
+    if (c && iS(c) && GRE.test(c)) {
+      if (!isSide) { if (h) b.mainCidByHost.set(h, c); b.lastMainCid = c; b.lastUrlCid = uc; }
+      return c;
+    }
+    if (c === null && !isSide && !scopeFlipped) {
       const keep = (prevCid && GRE.test(prevCid) && prevCid) || (h && b.mainCidByHost.get(h)) || null;
       if (keep) {
         const cvC = gA(cl(h, CV) || qs(d, CV), CA), left = !uc && b.lastUrlCid === keep; b.lastUrlCid = uc;
         if (!(uc && uc !== keep) && !left && !(cvC && GRE.test(cvC) && cvC !== keep) && (hasMax(d) || ml || hs || (uc && uc === keep))) return keep;
-        h && b.mainCidByHost.delete(h);
+        if (h) b.mainCidByHost.delete(h);
       }
     }
-    isSide || (b.lastUrlCid = uc); return null;
+    if (!isSide) b.lastUrlCid = uc;
+    return null;
+  };
+  const resolveTelemetryScope = (h, w, d, nav, ml, sq, prevCid, hs, lastMetricsMap, lastSnap) => {
+    const scope = classifyTelemetryScope(h, w, d, sq, lastMetricsMap, lastSnap);
+    const cid = resCid(h, w, d, nav, ml || scope.isIsolated, sq, prevCid, hs, scope.isIsolated, scope);
+    return { ...scope, cid };
   };
   const resetBag = (w) => {
     const b = w?.[SKB]; if (!b) return;
@@ -138,5 +253,16 @@
     b.qBox.q = b.lastMainCid = b.nav.pNC = null; b.lastUrlCid = b.nav.lHr = b.nav.lUC = ''; b.pxMode = !1; b.nav.pNE = b.nav.pNA = b.nav.nEp = 0; w[LK]?.clear?.();
   };
   const _u = [mx, mn, rd, ab, pF, nw, fN, gA, sA, rA, setA, rmA, gp, sp, rp, tx, qs, qa, cl, cT, bI, ap, ib, c6, s6, sh, cp, fx, okN, fK, fS, fR, uS, cSr, SKM, BK, EB, PLK, LK, CK, DA, AP, AC, SA, IA, S1, CA, CS, CV, IB, MS, HS, CX, QT, PV, MF, EM, FW, I0, BA, EDS, SCS, HPV, HV, KS, AF, on, clrT, later, hA, qsa, qAll, lru, tid, tids, iF, iS, iO, iN, BI, PI, PA, FA, HA, LE, FT, FC, GRE];
-  return { _u, HOST_ATTRS: HATTRS, computeLayerRatios: layers, stepTier: sTier, isConnectedNode: isConn, isConversationView: isConv, findExtBars: findExt, usableExtBar: useExt, findComposerAnchors: findAnc, safeInsertBar: insBar, shouldIgnoreMutationNode: ignNd, hasSidePanelMaximized: hasMax, subMo, syncOpenHostZIndex: syncZ, isDocBlurred: isBlur, getBag, getLastMap: getLast, getInflightMap: getInf, resolveHostCidStable: resCid, resetBag, clearPending: clearPend, subscribeEnvEvents: subEnv, rTimeout, isLocalEst: isLE, isValidSnap, estimateSnap: eSn, requestBridgeMetrics: reqBr, fetchMetricShared: rSF };
+  return { _u,
+    HOST_ATTRS: HATTRS, SUBAGENT_CONTAINER_SEL, REMOTE_SCOPE_RE,
+    computeLayerRatios: layers, stepTier: sTier, isConnectedNode: isConn, isConversationView: isConv,
+    findExtBars: findExt, usableExtBar: useExt, findComposerAnchors: findAnc, safeInsertBar: insBar,
+    shouldIgnoreMutationNode: ignNd, hasSidePanelMaximized: hasMax, subMo, syncOpenHostZIndex: syncZ,
+    isDocBlurred: isBlur, getBag, getLastMap: getLast, getInflightMap: getInf,
+    isSwarmContainer, isSubagentContainer, findSubagentContainer, isRemoteHost, resolveScopeKey,
+    isCompatibleScopeKey, stripSnapSpeed, classifyTelemetryScope, canInheritMainSnapshot,
+    resolveScopedFallbackSnap, isValidScopedSnap, resolveTelemetryScope,
+    resolveHostCidStable: resCid, resetBag, clearPending: clearPend, subscribeEnvEvents: subEnv,
+    rTimeout, isLocalEst: isLE, isValidSnap, estimateSnap: eSn, requestBridgeMetrics: reqBr, fetchMetricShared: rSF,
+  };
 });

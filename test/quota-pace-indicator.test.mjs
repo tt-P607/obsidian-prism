@@ -281,12 +281,11 @@ test('home-studio-panel.js Quotas view renders .ag-cs-qbar-mark with style.left 
 
 test('pulse-vial-bridge.js emits .pv-qmark[data-pace-trend] and strictly avoids legacy steady', () => {
   const src = fs.readFileSync(path.join(ROOT, 'pulse-vial-bridge.js'), 'utf8');
-  assert.ok(src.includes("qPc=(r,m0,w"));
   assert.ok(src.includes('on_track'));
   assert.equal(src.includes("'steady'"), false);
-  const fnMatch = src.match(/qPc=(.*?)(?=,ML=)/);
-  assert.ok(fnMatch);
-  const qPc = vm.runInNewContext(`const N=null,WW='weekly';(${fnMatch[1]})`);
+  const bridgeMod = require(path.join(ROOT, 'pulse-vial-bridge.js'));
+  const qPc = bridgeMod.computeQuotaPace;
+  assert.equal(typeof qPc, 'function', 'pulse-vial-bridge.js must expose computeQuotaPace');
   assert.equal(qPc(0.10, 9e6, '5h').tr, 'fast');
   assert.equal(qPc(0.50, 9e6, '5h').tr, 'on_track');
   assert.equal(qPc(0.85, 9e6, '5h').tr, 'slow');

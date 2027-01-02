@@ -27,13 +27,13 @@ var p = _EFF_LBL_I18N[_effLang(d, w)], i = p ? AG_EFFORT_ORDER.indexOf(s) : -1;
 return (i >= 0 && p[i]) || AG_EFFORT_LABELS[s] || String(k || "");
 }
 var AG_MODEL_LABEL_RE = /^(.*?)\s*[\(\uff08]([^()\uff08\uff09]+)[\)\uff09]\s*$/;
-var _AG_BARE_EFF_RE = /^(.*?)\s+((?:extra\s+high|xhigh|extra|ultra|max|high|medium|med|low|minimal|off)(?:\s+thinking)?|(?:超高|极高|極高|极致|極致|特高|很高|中等|高|中|低|极低|極低|最小|最低|极简|極簡|最高|最大|极限|極限|关闭|關閉|不推理)(?:思考|推理|强度|強度)?)$/i;
+var _AG_BARE_EFF_RE = /^(.*?)\s+((?:extra\s+high|xhigh|extra|ultra|max|high|medium|med|low|minimal|off)(?:\s+thinking)?|(?:超高|极高|極高|极致|極致|特高|很高|中等|高|中|低|极低|極低|最小|最低|极简|極簡|最高|最大|极限|極限|关闭|關閉|不推理|无|無)(?:思考|推理|强度|強度)?|(?:выкл\.?|выключено|мин\.?|минимальный|низк\.?|низкий|сред\.?|средний|выс\.?|высокий|экстра|сверхвысокий|ультра|макс\.?|максимальный))$/i;
 var _AG_PURE_BRAND_RE = /^(?:(?:google|gemini|v?\d+(?:\.\d+)*)(?:[\s-]+|$))+$/i;
 var _AG_LBL_PFX_RE = /^(?:(?:select\s+model|选择模型|選擇模型)\s*[,，]\s*(?:current|当前|目前)\s*[:：]|(?:select\s+model|current|选择模型|選擇模型|当前|目前)\s*[:：])\s*/i;
 var _AG_LBL_TAIL_RE = /\s*[.。·•]\s*(?:applies\s+to|适用于|適用於).*$/i;
 var _S_EDIT = 'button[aria-label="Edit Model"],button[aria-label="编辑模型"],button[aria-label="編輯模型"]';
 var _EFF_ALIAS = Object.create(null);
-"ultra:ultra|极致|極致;xhigh:xhigh|extra|extra high|超高|极高|極高|特高|很高;high:high|高;medium:medium|med|中|中等;low:low|低;minimal:minimal|极低|極低|最小|最低|极简|極簡;max:max|最高|最大|极限|極限;off:off|关闭|關閉|关|關|不推理|无|無|none|disabled;auto:auto|自动|自動;adaptive:adaptive|自适应|自適應;thinking:thinking|深度思考|思考中|思考;fixed:fixed|固定".split(";").forEach(function (g) {
+"ultra:ultra|极致|極致|ультра;xhigh:xhigh|extra|extra high|超高|极高|極高|特高|很高|экстра|сверхвысокий;high:high|高|выс.|выс|высокий;medium:medium|med|中|中等|сред.|сред|средний;low:low|低|низк.|низк|низкий;minimal:minimal|极低|極低|最小|最低|极简|極簡|мин.|мин|минимальный;max:max|最高|最大|极限|極限|макс.|макс|максимальный;off:off|关闭|關閉|关|關|不推理|无|無|none|disabled|выкл.|выкл|выключено;auto:auto|自动|自動;adaptive:adaptive|自适应|自適應;thinking:thinking|深度思考|思考中|思考;fixed:fixed|固定".split(";").forEach(function (g) {
 var p = g.split(":"), k = p[0], vs = p[1].split("|");
 for (var i = 0; i < vs.length; i += 1) _EFF_ALIAS[vs[i]] = k;
 });
@@ -227,7 +227,7 @@ return _F(out);
 function isOffLevel(text) {
 if (text === null || text === undefined) return false;
 if (typeof text === "object") return isOffLevel(text.id || text.name || text.effort || text.label || "");
-return /^(?:off|none|disabled|0|关闭|關閉|关|關|不推理|无|無|オフ|끄기|apag\.?|arrêt|aus|kapalı|tắt|deslig\.?|выкл\.?)$/.test(String(text).trim().toLowerCase());
+return /^(?:off|none|disabled|0|关闭|關閉|关|關|不推理|无|無|オフ|끄기|apag\.?|arrêt|aus|kapalı|tắt|deslig\.?|выкл(?:\.?|ючено))$/.test(String(text).trim().toLowerCase());
 }
 function hash01(a, b, c) {
 var h = (a | 0) * 374761393 + (b | 0) * 668265263 + (c | 0) * 1274126177;
@@ -512,7 +512,17 @@ if (!tp && idx <= first) return lo;
 if (isClaude && n === 3 && idx === 1) return "#a78bfa";
 return mixHex(lo, hi, clamp01((idx - first) / Math.max(1, n - 1 - first)));
 }
-var SLIDER_CSS = "@keyframes ces-sweep{0%{transform:translateX(100%)}100%{transform:translateX(-100%)}}@keyframes ces-star-sweep{0%{transform:translate3d(0,0,0);opacity:0}6%,94%{opacity:1}100%{transform:translate3d(-100%,0,0);opacity:0}}.ces-inline,.ces-root,.ces-track,.ces-ag-section,.ces-ag-effort-row{box-sizing:border-box}.ces-inline,.ces-root,.ces-ag-section{user-select:none!important;-webkit-user-select:none!important;-webkit-tap-highlight-color:transparent!important}.ces-inline{width:100%;padding-top:6px}.ces-root{position:relative;width:100%;outline:none!important;box-shadow:none!important}.ces-track{position:relative;width:100%;height:28px;border-radius:999px;background:rgba(128,128,145,.18);box-shadow:inset 0 1px 2px rgba(0,0,0,.24),inset 0 0 0 1px rgba(255,255,255,.06);cursor:pointer;touch-action:none;transition:opacity .15s,box-shadow .2s}.ces-root[data-energy='1'] .ces-track{box-shadow:0 0 calc(var(--ces-energy,0) * 16px) rgba(168,85,247,.5),inset 0 1px 2px rgba(0,0,0,.24)}.ces-root[data-energy='0'] .ces-star,.ces-root[data-energy='0'] .ces-energy__sweep{animation-play-state:paused}.ces-track.is-locked{opacity:.45;cursor:not-allowed;filter:saturate(.25)}.ces-fill,.ces-energy,.ces-stars{position:absolute;top:0;left:0;bottom:0;width:var(--ces-fill,14px);border-radius:14px 0 0 14px;pointer-events:none}.ces-fill{background:var(--ces-fill-bg,#4d93f8);overflow:hidden}.ces-energy{overflow:hidden;opacity:var(--ces-energy,0);transition:opacity .2s;background:linear-gradient(90deg,#3b1178,#6d28d9 30%,#9333ea 62%,#c084fc)}.ces-energy__sweep{position:absolute;inset:0;background:linear-gradient(100deg,transparent 18%,rgba(255,255,255,.3) 50%,transparent 82%);transform:translateX(100%);animation:ces-sweep 2.4s linear infinite;pointer-events:none}.ces-stars{opacity:var(--ces-star-opacity,0);transition:opacity .2s;overflow:hidden}.ces-star{position:absolute;left:0;right:0;height:3px;margin-top:-1.5px;pointer-events:none;animation:ces-star-sweep linear infinite}.ces-star__dot{position:absolute;left:100%;top:0;width:3px;height:3px;margin-left:-1.5px;border-radius:50%;background:#f5f3ff;box-shadow:0 0 5px rgba(216,180,254,.95);opacity:var(--ces-b,1);transform:scale(var(--ces-b,1))}.ces-ticks{position:absolute;inset:0;pointer-events:none}.ces-tick{position:absolute;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;border-radius:50%;background:rgba(255,255,255,.28);pointer-events:none;transition:background-color .12s}.ces-tick.is-on{background:rgba(255,255,255,.65)}.ces-tick.is-dim{background:rgba(255,255,255,.28)}.ces-knob{position:absolute;top:50%;left:var(--ces-fill,14px);width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.34),0 0 0 .5px rgba(0,0,0,.06);pointer-events:none}.ces-root[data-ces-dragging='1'] .ces-knob{will-change:transform}.ces-root[data-theme='claude'] .ces-stars,.ces-root[data-theme='claude'] .ces-energy{display:none!important}.ces-root[data-theme='claude'] .ces-track{background:rgba(128,128,145,.16);box-shadow:inset 0 1px 2px rgba(0,0,0,.22),inset 0 0 0 1px rgba(255,255,255,.08)}.ces-root[data-theme='claude'][data-energy='1'] .ces-track{box-shadow:0 0 16px rgba(167,139,250,.45),inset 0 1px 2px rgba(0,0,0,.22)}.ces-root[data-theme='claude'] .ces-knob{width:24px;height:30px;margin:-15px 0 0 -12px;border-radius:7px;box-shadow:0 2px 6px rgba(0,0,0,.4),0 0 0 .5px rgba(0,0,0,.12);display:flex;align-items:center;justify-content:center}.ces-knob-notch{display:none;width:2px;height:10px;border-radius:999px;background:rgba(0,0,0,.28)}.ces-root[data-theme='claude'] .ces-knob-notch{display:block}.ces-claude-canvas{position:absolute;left:0;top:0;border-radius:14px 0 0 14px;display:none;pointer-events:none}.ces-root[data-theme='claude'][data-energy='1'] .ces-claude-canvas{display:block}@keyframes ces-claude-rise{0%{transform:translateY(20%) scale(.98);opacity:.15}60%{opacity:1}85%{transform:translateY(-2%) scale(1.01)}100%{transform:none;opacity:1}}.ces-ag-effort-value:is(.is-claude-changing,.ces-text-rise){animation:ces-claude-rise .24s cubic-bezier(.2,.85,.25,1)}html [data-ces-panel-shell='1'],html .agy-overlay[data-ag-cs-model-overlay='1']{width:min(368px,calc(100vw - 24px))!important;min-width:min(368px,calc(100vw - 24px))!important;max-width:min(368px,calc(100vw - 24px))!important;box-sizing:border-box!important}@layer utilities{html[data-ces-slider-ready='1'] [data-ces-panel-host='1']{width:min(410px,var(--available-width,calc(100vw - 16px)))!important}}html[data-ces-slider-ready='1'] .agy-overlay[data-ces-panel-host='1']{min-width:0!important;max-width:revert-layer!important}[data-testid='model-selector-panel'].ces-ag-panel-enhanced{width:min(368px,calc(100vw - 24px))!important;min-width:min(368px,calc(100vw - 24px))!important;max-width:min(368px,calc(100vw - 24px))!important;box-sizing:border-box!important;overflow-x:hidden!important;max-height:26rem!important}html [data-ces-panel-shell='1'] [data-testid='model-selector-panel'].ces-ag-panel-enhanced,html .agy-overlay[data-ag-cs-model-overlay='1'] [data-testid='model-selector-panel'].ces-ag-panel-enhanced{width:100%!important;min-width:0!important;max-width:100%!important}[data-testid='model-selector-panel'] [role='menuitem']{max-width:100%;min-width:0;box-sizing:border-box}[data-testid='model-selector-panel'] [role='menuitem']>:is(div,span):not(.shrink-0):not(.rounded-full):not([data-ces-has-icon='1']),[data-testid='model-selector-panel'] [role='menuitem'] [data-testid='model-selector-effort-group']{min-width:0;overflow-x:clip;overflow-y:visible;text-overflow:ellipsis;text-box:normal}.ces-ag-section,.ces-ag-effort-row,.ces-track{outline:none!important}.ces-ag-section,.ces-ag-effort-row{display:flex;flex-direction:column;width:100%;max-width:100%;min-width:0}.ces-ag-section{flex-shrink:0;pointer-events:auto!important}.ces-ag-effort-row{padding:6px 8px 8px;border-radius:6px;transition:box-shadow .2s,background-color .2s}.ces-ag-effort-row:hover{background:rgba(128,128,145,.08)}.ces-ag-effort-row[data-ces-max='true'],[data-ces-effort-row='true'][data-ces-max='true']{box-shadow:inset 0 0 0 1px rgba(139,92,246,.42),0 0 14px -4px rgba(139,92,246,.45)!important;background:rgba(139,92,246,.06)}.ces-ag-effort-head{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:18px;padding:1px 2px;font-size:12px;line-height:16px;overflow-y:clip;overflow-clip-margin:10px}.ces-ag-effort-title{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit;font-weight:500;opacity:.9}.ces-ag-effort-value{position:relative;z-index:1;display:inline-block;flex-shrink:0;white-space:nowrap;text-align:right;font-size:12px;font-weight:600;transition:color .15s}.ces-ag-effort-value::before,.ces-ag-effort-value::after{content:'';position:absolute;border-radius:999px;pointer-events:none;opacity:0;z-index:-1}.ces-ag-effort-value::before{inset:-4px -8px;background:radial-gradient(ellipse,rgba(255,255,255,.45),var(--ces-glow-color,rgba(192,132,252,.55)) 48%,transparent 76%)}.ces-ag-effort-value::after{top:50%;left:50%;width:74px;height:26px;transform:translate(-50%,-50%) scale(.6);background:radial-gradient(ellipse,var(--ces-glow-color,rgba(168,85,247,.85)),var(--ces-glow-color,rgba(168,85,247,.45)) 45%,transparent 75%);filter:blur(8px)}@keyframes ces-glow-flash{0%{opacity:.95;transform:translate(-50%,-50%) scale(.65)}25%{opacity:1;transform:translate(-50%,-50%) scale(1.18)}100%{opacity:0;transform:translate(-50%,-50%) scale(1.55)}}@keyframes ces-text-bloom{0%{opacity:.85;transform:scale(.92)}30%{opacity:1;transform:scale(1.12)}100%{opacity:0;transform:scale(1.24)}}.ces-ag-effort-value.is-glowing::before{animation:ces-text-bloom .4s cubic-bezier(.16,1,.3,1) forwards}.ces-ag-effort-value.is-glowing::after{animation:ces-glow-flash .4s cubic-bezier(.16,1,.3,1) forwards}@media (prefers-reduced-motion:reduce){:root:not([data-ag-cs-ignore-rm='1']) :is(.ces-panel-shaking,.ces-ag-effort-value.is-glowing,.ces-ag-effort-value.is-glowing::before,.ces-ag-effort-value.is-glowing::after,.ces-ag-effort-value.ces-text-rise,.ces-ag-effort-value.is-claude-changing){animation:none!important}}html[data-ces-slider-ready='1'] [data-ces-hide-panel='1'],html[data-ces-slider-ready='1'] [data-ag-cs-orch-l3='1']{display:none!important;visibility:hidden!important;pointer-events:none!important;opacity:0!important}html[data-ces-slider-ready='1'] :is([role='menuitem'][data-ces-effort-group-item='1'],[data-testid='orchestrator-picker-row'][aria-haspopup='menu'])>span.shrink-0:last-child,html[data-ces-slider-ready='1'] [data-ces-orch-row='1']>svg:last-child:not(:first-child):not(.lucide-check),html[data-ces-slider-ready='1'] [data-ces-orch-row='1']>span[data-ces-has-icon='1']:last-child:not(:first-child),html[data-ces-slider-ready='1'] [data-ces-orch-row='1']>:is(div,span):last-child>svg:last-child:not(.lucide-check){display:none!important}html[data-ces-slider-ready='1'] [role='menuitem'][data-ces-effort-group-item='1']>.group-hover\\:hidden,html[data-ces-slider-ready='1'] :is([data-ces-orch-row='1'],[data-testid='orchestrator-picker-row']) .group-hover\\:hidden,html[data-ces-slider-ready='1'] :is([role='menuitem'][data-ces-effort-group-item='1'],[data-ces-orch-row='1'],[data-testid='orchestrator-picker-row']) .can-hover\\:group-hover\\:hidden{display:flex!important}html[data-ces-slider-ready='1'] :is([role='menuitem'][data-ces-effort-group-item='1'],[data-ces-orch-row='1']):not([data-disabled]):hover{background:var(--secondary,rgba(128,128,145,.12));color:var(--foreground,inherit)}[role='menuitem'][data-ces-model-selected='true'],[data-ces-orch-row='1'][data-ces-model-selected='true']{background:rgba(128,128,145,.14)}.ces-set{position:fixed;z-index:2147483646;width:268px;padding:12px;border-radius:10px;background:rgba(24,24,28,.96);color:#f4f4f6;border:1px solid rgba(255,255,255,.12);box-shadow:0 12px 32px rgba(0,0,0,.55);backdrop-filter:blur(12px);font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:12px;box-sizing:border-box;user-select:none}.ces-set-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.08);font-weight:600;font-size:12.5px}.ces-set-ver{font-size:11px;font-weight:400;opacity:.55}.ces-set-group{margin-bottom:10px}.ces-set-label{margin-bottom:5px;font-size:11px;opacity:.72}.ces-set-opts{display:flex;gap:4px}.ces-set-opt{flex:1;padding:5px 6px;border-radius:6px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);color:#d4d4d8;font-size:11.5px;cursor:pointer;text-align:center;transition:background-color .12s ease,border-color .12s ease,color .12s ease}.ces-set-opt:hover{background:rgba(255,255,255,.1);color:#fff}.ces-set-opt.is-on{background:rgba(139,92,246,.28);border-color:rgba(139,92,246,.75);color:#fff;font-weight:600}.ces-set-actions{display:flex;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.08)}.ces-set-btn{flex:1;padding:5px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#e4e4e7;font-size:11px;cursor:pointer}.ces-set-btn:hover{background:rgba(255,255,255,.14)}[data-testid='model-selector-panel'] .ces-ag-section[data-effort-slot='true']{grid-template-rows:auto auto}[data-testid='model-selector-panel'] .ces-ag-section[data-effort-slot='true']>[role='separator']{grid-row:1;grid-column:1}[data-testid='model-selector-panel'] .ces-ag-section[data-effort-slot='true']>:is(.ces-ag-effort-row,[data-testid='orchestrator-effort-bar']){grid-row:2!important;grid-column:1!important}html[data-ag-cs-style][data-ag-cs-win-blur='1']:is([data-ag-cs-perf-mode='performance'],[data-ag-cs-perf-mode='eco']) :is(.ces-star,.ces-energy__sweep){animation-play-state:paused!important}html[data-ag-cs-style][data-ag-cs-perf-mode='performance'] :is(.ces-star,.ces-energy__sweep){animation-timing-function:steps(24)!important}html[data-ag-cs-style]:is([data-ag-cs-perf-mode='performance'],[data-ag-cs-motion='off']) .ces-set{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:rgba(24,24,28,.99)}";
+var SLIDER_CSS =
+  "@keyframes ces-sweep{0%{transform:translateX(100%)}100%{transform:translateX(-100%)}}@keyframes ces-star-sweep{0%{transform:translate3d(0,0,0);opacity:0}6%,94%{opacity:1}100%{transform:translate3d(-100%,0,0);opacity:0}}.ces-inline,.ces-root,.ces-track,.ces-ag-section,.ces-ag-effort-row{box-sizing:border-box}.ces-inline,.ces-root,.ces-ag-section{user-select:none!important;-webkit-user-select:none!important;-webkit-tap-highlight-color:transparent!important}.ces-inline{width:100%;padding-top:6px}.ces-root{position:relative;width:100%;outline:none!important;box-shadow:none!important}.ces-track{position:relative;width:100%;height:28px;border-radius:999px;background:rgba(128,128,145,.18);box-shadow:inset 0 1px 2px rgba(0,0,0,.24),inset 0 0 0 1px rgba(255,255,255,.06);cursor:pointer;touch-action:none;transition:opacity .15s,box-shadow .2s}.ces-root[data-energy='1'] .ces-track{box-shadow:0 0 calc(var(--ces-energy,0) * 16px) rgba(168,85,247,.5),inset 0 1px 2px rgba(0,0,0,.24)}.ces-root[data-energy='0'] .ces-star,.ces-root[data-energy='0'] .ces-energy__sweep{animation-play-state:paused}" +
+  ".ces-track.is-locked{opacity:.45;cursor:not-allowed;filter:saturate(.25)}.ces-fill,.ces-energy,.ces-stars{position:absolute;top:0;left:0;bottom:0;width:var(--ces-fill,14px);border-radius:14px 0 0 14px;pointer-events:none}.ces-fill{background:var(--ces-fill-bg,#4d93f8);overflow:hidden}.ces-energy{overflow:hidden;opacity:var(--ces-energy,0);transition:opacity .2s;background:linear-gradient(90deg,#3b1178,#6d28d9 30%,#9333ea 62%,#c084fc)}.ces-energy__sweep{position:absolute;inset:0;background:linear-gradient(100deg,transparent 18%,rgba(255,255,255,.3) 50%,transparent 82%);transform:translateX(100%);animation:ces-sweep 2.4s linear infinite;pointer-events:none}.ces-stars{opacity:var(--ces-star-opacity,0);transition:opacity .2s;overflow:hidden}.ces-star{position:absolute;left:0;right:0;height:3px;margin-top:-1.5px;pointer-events:none;animation:ces-star-sweep linear infinite}.ces-star__dot{position:absolute;left:100%;top:0;width:3px;height:3px;margin-left:-1.5px;border-radius:50%;background:#f5f3ff;box-shadow:0 0 5px rgba(216,180,254,.95);opacity:var(--ces-b,1);transform:scale(var(--ces-b,1))}" +
+  ".ces-ticks{position:absolute;inset:0;pointer-events:none}.ces-tick{position:absolute;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;border-radius:50%;background:rgba(255,255,255,.28);pointer-events:none;transition:background-color .12s}.ces-tick.is-on{background:rgba(255,255,255,.65)}.ces-tick.is-dim{background:rgba(255,255,255,.28)}.ces-knob{position:absolute;top:50%;left:var(--ces-fill,14px);width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.34),0 0 0 .5px rgba(0,0,0,.06);pointer-events:none}.ces-root[data-ces-dragging='1'] .ces-knob{will-change:transform}.ces-root[data-theme='claude'] .ces-stars,.ces-root[data-theme='claude'] .ces-energy{display:none!important}.ces-root[data-theme='claude'] .ces-track{background:rgba(128,128,145,.16);box-shadow:inset 0 1px 2px rgba(0,0,0,.22),inset 0 0 0 1px rgba(255,255,255,.08)}.ces-root[data-theme='claude'][data-energy='1'] .ces-track{box-shadow:0 0 16px rgba(167,139,250,.45),inset 0 1px 2px rgba(0,0,0,.22)}.ces-root[data-theme='claude'] .ces-knob{width:24px;height:30px;margin:-15px 0 0 -12px;border-radius:7px;box-shadow:0 2px 6px rgba(0,0,0,.4),0 0 0 .5px rgba(0,0,0,.12);display:flex;align-items:center;justify-content:center}" +
+  ".ces-knob-notch{display:none;width:2px;height:10px;border-radius:999px;background:rgba(0,0,0,.28)}.ces-root[data-theme='claude'] .ces-knob-notch{display:block}.ces-claude-canvas{position:absolute;left:0;top:0;border-radius:14px 0 0 14px;display:none;pointer-events:none}.ces-root[data-theme='claude'][data-energy='1'] .ces-claude-canvas{display:block}@keyframes ces-claude-rise{0%{transform:translateY(20%) scale(.98);opacity:.15}60%{opacity:1}85%{transform:translateY(-2%) scale(1.01)}100%{transform:none;opacity:1}}.ces-ag-effort-value:is(.is-claude-changing,.ces-text-rise){animation:ces-claude-rise .24s cubic-bezier(.2,.85,.25,1)}html [data-ces-panel-shell='1'],html .agy-overlay[data-ag-cs-model-overlay='1']{width:min(368px,calc(100vw - 24px))!important;min-width:min(368px,calc(100vw - 24px))!important;max-width:min(368px,calc(100vw - 24px))!important;box-sizing:border-box!important}@layer utilities{html[data-ces-slider-ready='1'] [data-ces-panel-host='1']{width:min(410px,var(--available-width,calc(100vw - 16px)))!important}}html[data-ces-slider-ready='1'] .agy-overlay[data-ces-panel-host='1']{min-width:0!important;max-width:revert-layer!important}" +
+  "[data-testid='model-selector-panel'].ces-ag-panel-enhanced{width:min(368px,calc(100vw - 24px))!important;min-width:min(368px,calc(100vw - 24px))!important;max-width:min(368px,calc(100vw - 24px))!important;box-sizing:border-box!important;overflow-x:hidden!important;max-height:26rem!important}html [data-ces-panel-shell='1'] [data-testid='model-selector-panel'].ces-ag-panel-enhanced,html .agy-overlay[data-ag-cs-model-overlay='1'] [data-testid='model-selector-panel'].ces-ag-panel-enhanced{width:100%!important;min-width:0!important;max-width:100%!important}[data-testid='model-selector-panel'] [role='menuitem']{max-width:100%;min-width:0;box-sizing:border-box}[data-testid='model-selector-panel'] [role='menuitem']>:is(div,span):not(.shrink-0):not(.rounded-full):not([data-ces-has-icon='1']),[data-testid='model-selector-panel'] [role='menuitem'] [data-testid='model-selector-effort-group']{min-width:0;overflow-x:clip;overflow-y:visible;text-overflow:ellipsis;text-box:normal}.ces-ag-section,.ces-ag-effort-row,.ces-track{outline:none!important}.ces-ag-section,.ces-ag-effort-row{display:flex;flex-direction:column;width:100%;max-width:100%;min-width:0}" +
+  ".ces-ag-section{flex-shrink:0;pointer-events:auto!important}.ces-ag-effort-row{padding:6px 8px 8px;border-radius:6px;transition:box-shadow .2s,background-color .2s}.ces-ag-effort-row:hover{background:rgba(128,128,145,.08)}.ces-ag-effort-row[data-ces-max='true'],[data-ces-effort-row='true'][data-ces-max='true']{box-shadow:inset 0 0 0 1px rgba(139,92,246,.42),0 0 14px -4px rgba(139,92,246,.45)!important;background:rgba(139,92,246,.06)}.ces-ag-effort-head{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:18px;padding:1px 2px;font-size:12px;line-height:16px;overflow-y:clip;overflow-clip-margin:10px}.ces-ag-effort-title{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:inherit;font-weight:500;opacity:.9}.ces-ag-effort-value{position:relative;z-index:1;display:inline-block;flex-shrink:0;white-space:nowrap;text-align:right;font-size:12px;font-weight:600;transition:color .15s}.ces-ag-effort-value::before,.ces-ag-effort-value::after{content:'';position:absolute;border-radius:999px;pointer-events:none;opacity:0;z-index:-1}" +
+  ".ces-ag-effort-value::before{inset:-4px -8px;background:radial-gradient(ellipse,rgba(255,255,255,.45),var(--ces-glow-color,rgba(192,132,252,.55)) 48%,transparent 76%)}.ces-ag-effort-value::after{top:50%;left:50%;width:88px;height:34px;transform:translate(-50%,-50%) scale(.6);background:radial-gradient(ellipse,color-mix(in srgb,var(--ces-glow-color,rgba(168,85,247,.9)) 68%,transparent),color-mix(in srgb,var(--ces-glow-color,rgba(168,85,247,.9)) 34%,transparent) 40%,color-mix(in srgb,var(--ces-glow-color,rgba(168,85,247,.9)) 10%,transparent) 70%,transparent 100%)}@keyframes ces-glow-flash{0%{opacity:.95;transform:translate(-50%,-50%) scale(.65)}25%{opacity:1;transform:translate(-50%,-50%) scale(1.18)}100%{opacity:0;transform:translate(-50%,-50%) scale(1.55)}}@keyframes ces-text-bloom{0%{opacity:.85;transform:scale(.92)}30%{opacity:1;transform:scale(1.12)}100%{opacity:0;transform:scale(1.24)}}.ces-ag-effort-value.is-glowing::before{animation:ces-text-bloom .4s cubic-bezier(.16,1,.3,1) forwards}.ces-ag-effort-value.is-glowing::after{animation:ces-glow-flash .4s cubic-bezier(.16,1,.3,1) forwards}" +
+  "@media (prefers-reduced-motion:reduce){:root:not([data-ag-cs-ignore-rm='1']) :is(.ces-ag-effort-value.is-glowing,.ces-ag-effort-value.is-glowing::before,.ces-ag-effort-value.is-glowing::after,.ces-ag-effort-value.ces-text-rise,.ces-ag-effort-value.is-claude-changing){animation:none!important}}html[data-ces-slider-ready='1'] [data-ces-hide-panel='1'],html[data-ces-slider-ready='1'] [data-ag-cs-orch-l3='1']{display:none!important;visibility:hidden!important;pointer-events:none!important;opacity:0!important}html[data-ces-slider-ready='1'] :is([role='menuitem'][data-ces-effort-group-item='1'],[data-testid='orchestrator-picker-row'][aria-haspopup='menu'])>span.shrink-0:last-child,html[data-ces-slider-ready='1'] [data-ces-orch-row='1']>svg:last-child:not(:first-child):not(.lucide-check),html[data-ces-slider-ready='1'] [data-ces-orch-row='1']>span[data-ces-has-icon='1']:last-child:not(:first-child),html[data-ces-slider-ready='1'] [data-ces-orch-row='1']>:is(div,span):last-child>svg:last-child:not(.lucide-check){display:none!important}" +
+  "html[data-ces-slider-ready='1'] [role='menuitem'][data-ces-effort-group-item='1']>.group-hover\\:hidden,html[data-ces-slider-ready='1'] :is([data-ces-orch-row='1'],[data-testid='orchestrator-picker-row']) .group-hover\\:hidden,html[data-ces-slider-ready='1'] :is([role='menuitem'][data-ces-effort-group-item='1'],[data-ces-orch-row='1'],[data-testid='orchestrator-picker-row']) .can-hover\\:group-hover\\:hidden{display:flex!important}html[data-ces-slider-ready='1'] :is([role='menuitem'][data-ces-effort-group-item='1'],[data-ces-orch-row='1']):not([data-disabled]):hover{background:var(--secondary,rgba(128,128,145,.12));color:var(--foreground,inherit)}[role='menuitem'][data-ces-model-selected='true'],[data-ces-orch-row='1'][data-ces-model-selected='true']{background:rgba(128,128,145,.14)}[data-testid='model-selector-panel'] .ces-ag-section[data-effort-slot='true']{grid-template-rows:auto auto}[data-testid='model-selector-panel'] .ces-ag-section[data-effort-slot='true']>[role='separator']{grid-row:1;grid-column:1}[data-testid='model-selector-panel'] .ces-ag-section[data-effort-slot='true']>:is(.ces-ag-effort-row,[data-testid='orchestrator-effort-bar']){grid-row:2!important;grid-column:1!important}" +
+  "html[data-ag-cs-style][data-ag-cs-win-blur='1']:is([data-ag-cs-perf-mode='performance'],[data-ag-cs-perf-mode='eco']) :is(.ces-star,.ces-energy__sweep){animation-play-state:paused!important}html[data-ag-cs-style][data-ag-cs-perf-mode='performance'] :is(.ces-star,.ces-energy__sweep){animation-timing-function:steps(24)!important}";
 function installStyles(doc) {
 var d = doc || _doc();
 if (!d || !d.head) return null;
@@ -541,6 +551,9 @@ var o = options || {}, d = o.document || _doc();
 var w = o.window || d?.defaultView || _win();
 if (!d?.body) return () => {};
 installStyles(d);
+var SETTINGS_PANEL_CSS = ".ces-set{position:fixed;z-index:2147483646;width:268px;padding:12px;border-radius:10px;background:rgba(24,24,28,.96);color:#f4f4f6;border:1px solid rgba(255,255,255,.12);box-shadow:0 12px 32px rgba(0,0,0,.55);backdrop-filter:blur(12px);font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-size:12px;box-sizing:border-box;user-select:none}.ces-set-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid rgba(255,255,255,.08);font-weight:600;font-size:12.5px}.ces-set-ver{font-size:11px;font-weight:400;opacity:.55}.ces-set-group{margin-bottom:10px}.ces-set-label{margin-bottom:5px;font-size:11px;opacity:.72}" +
+  ".ces-set-opts{display:flex;gap:4px}.ces-set-opt{flex:1;padding:5px 6px;border-radius:6px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);color:#d4d4d8;font-size:11.5px;cursor:pointer;text-align:center;transition:background-color .12s ease,border-color .12s ease,color .12s ease}.ces-set-opt:hover{background:rgba(255,255,255,.1);color:#fff}.ces-set-opt.is-on{background:rgba(139,92,246,.28);border-color:rgba(139,92,246,.75);color:#fff;font-weight:600}.ces-set-actions{display:flex;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.08)}.ces-set-btn{flex:1;padding:5px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#e4e4e7;font-size:11px;cursor:pointer}.ces-set-btn:hover{background:rgba(255,255,255,.14)}html[data-ag-cs-style]:is([data-ag-cs-perf-mode='performance'],[data-ag-cs-motion='off']) .ces-set{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;background:rgba(24,24,28,.99)}";
+if (d.head && !d.getElementById("ces-settings-style")) { var sSet = d.createElement("style"); sSet.id = "ces-settings-style"; sSet.textContent = SETTINGS_PANEL_CSS; d.head.appendChild(sSet); }
 var lk = _normSliderLang(getPrismRootAttr(d, w, "data-ag-cs-lang"), w);
 var zh = lk === "zh-CN" || lk === "zh-TW";
 var sp = _getSlI18n(w, lk);
@@ -931,6 +944,9 @@ levels: [{ effort: sE, label: sL, modelOption: modelObj }],
 currentIndex: 0, currentEffort: sE, currentLabel: sL, modelOption: modelObj
 };
 }
+function _runNoEdFocus(ed, fn, doc) {
+return _MS?.runWithoutEditorFocus ? _MS.runWithoutEditorFocus(ed, fn, doc) : fn();
+}
 function _commitAgOpt(ctx, targetOption, isOrchPlan, keepOpen, triggerEl) {
 if (!ctx || !targetOption?.label) return false;
 var shouldKeep = keepOpen !== false;
@@ -947,19 +963,9 @@ return true;
 }
 if (_isF(ctx.unwrappedSetSelectedModel)) {
 var d = triggerEl?.ownerDocument || (typeof document !== "undefined" ? document : null);
-var pScope = triggerEl && triggerEl.closest ? triggerEl.closest('[data-testid="agent-input-box"],[data-testid="conversation-view"]') : null;
+var pScope = triggerEl && triggerEl.closest ? triggerEl.closest('[data-testid="agent-input-box"],[data-testid="conversation-view"],[data-tiling-pane],.surface-composer-card') : null;
 var ed = pScope?.querySelector?.('[contenteditable="true"]') || d?.querySelector?.('[contenteditable="true"]');
-var prevFocus = d?.activeElement, onFocus = (ev) => { ev?.stopPropagation?.(); try { ed?.blur?.(); } catch {} };
-ed?.addEventListener?.("focus", onFocus, true);
-try {
-ctx.unwrappedSetSelectedModel(targetOption);
-if (ed && d?.activeElement === ed) {
-try { ed.blur?.(); } catch {}
-if (prevFocus && prevFocus !== ed) { try { prevFocus.focus?.(); } catch {} }
-}
-} finally {
-ed?.removeEventListener?.("focus", onFocus, true);
-}
+_runNoEdFocus(ed, () => { ctx.unwrappedSetSelectedModel(targetOption); }, d);
 if (shouldKeep) { try { ctx.setIsOpen?.(true); } catch {} }
 return true;
 }
@@ -994,6 +1000,7 @@ for (var g of r?.querySelectorAll?.(_S_EG) || []) if (g?.nextElementSibling) del
 }
 function _clrAgDom(doc) {
 if (!doc?.querySelectorAll) return;
+_MS?.clearOrchTint?.(doc);
 for (var sp of doc.querySelectorAll('[data-ces-part="trigger-effort"], [data-testid="model-selector-trigger"] span[style]')) {
 if (sp.style) sp.style.color = sp.style.opacity = sp.style.fontWeight = "";
 sp.removeAttribute?.("data-ces-part");
@@ -1490,59 +1497,136 @@ if (_isF(MO) && !(findAntigravityPanel(d) || findAntigravityTrigger(d))) {
 }
 return { stop: () => { obs?.disconnect(); obs = null; detach(); }, rescan: scan, getCurrent: () => cur };
 }
-var EFFORT_MEMORY_KEY = "ag.prism.effortMemory.v1", _EFF_V = Object.create(null), _EFF_CFG_RE = /^(?:low|medium|high|xhigh|ultra|max)$/, _BAD_EFF_KEY = /^(?:__proto__|constructor|prototype)$/, _CTRL_EFF_RE = /[\x00-\x1f\x7f]/, _EFF_CFG_CAP = 32;
+var EFFORT_MEMORY_KEY = "ag.prism.effortMemory.v1", _EFF_V = Object.create(null), _EFF_CFG_RE = /^(?:low|medium|high|xhigh|ultra|max)$/, _BAD_EFF_KEY = /^(?:__proto__|constructor|prototype)$/, _CTRL_EFF_RE = /[\x00-\x1f\x7f]/;
 AG_EFFORT_ORDER.forEach((k) => { _EFF_V[k] = 1; });
-function _okEffKey(k) { return Boolean(k && k.length <= 120 && !_BAD_EFF_KEY.test(k) && !_CTRL_EFF_RE.test(k)); }
-function _readCfgEffMem(w, explicitMap) {
-if (explicitMap && typeof explicitMap === "object" && !Array.isArray(explicitMap)) return explicitMap;
-try { var c = (w?.__agPrism || w?.__agClaudeStyle)?.getState?.()?.cfg?.effortMemoryMap; if (c && typeof c === "object" && !Array.isArray(c)) return c; } catch {}
-return null;
+var _okEffKey = (k) => Boolean(k && k.length <= 120 && !_BAD_EFF_KEY.test(k) && !_CTRL_EFF_RE.test(k));
+var _readLiveCfgEffMem = (w) => { try { var c = (w?.__agPrism || w?.__agClaudeStyle)?.getState?.()?.cfg?.effortMemoryMap; return c && typeof c === "object" && !Array.isArray(c) ? c : null; } catch { return null; } };
+function _toFlatEffMem(m1, m2, recent) {
+  var ent = [], out = {};
+  var push = (m, pfx) => m?.forEach((v, rawK) => { var k = String(rawK || "").trim().replace(/^orch:/i, ""), fk = pfx ? "orch:" + k : k, vv = String(v || "").trim().toLowerCase(); if (_okEffKey(k) && _okEffKey(fk) && _EFF_CFG_RE.test(vv)) ent.push([fk, vv]); });
+  push(m1, false); push(m2, true);
+  if (recent && ent.length > 1) ent.sort(([a], [b]) => (recent.get(a) || 0) - (recent.get(b) || 0));
+  for (var i = Math.max(0, ent.length - 32); i < ent.length; i++) out[ent[i][0]] = ent[i][1];
+  return out;
 }
-function _toFlatEffMem(m1, m2) {
-var ent = [], out = {};
-var push = (m, pfx) => { if (!m) return; m.forEach((v, rawK) => { var k = String(rawK || "").trim().replace(/^orch:/i, ""), fk = pfx ? "orch:" + k : k, vv = String(v || "").trim().toLowerCase(); if (_okEffKey(k) && _okEffKey(fk) && _EFF_CFG_RE.test(vv)) ent.push([fk, vv]); }); };
-push(m1, false); push(m2, true);
-for (var i = Math.max(0, ent.length - _EFF_CFG_CAP); i < ent.length; i++) out[ent[i][0]] = ent[i][1];
-return out;
+function _sameFlatEffMem(a, b) {
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) || Array.isArray(b)) return false;
+  var ak = Object.keys(a);
+  return ak.length === Object.keys(b).length && ak.every((k) => a[k] === b[k]);
 }
-function _loadEffMem(w, explicitCfgMap) {
-var o = { models: new Map(), orch: new Map() };
-var f = (src, dst, flat) => {
-if (!src || typeof src !== "object" || Array.isArray(src)) return;
-var ks = Object.keys(src);
-for (var i = 0; i < ks.length; i++) {
-var rawK = ks[i], kk = String(rawK || "").trim(), v = String(src[rawK] || "").trim().toLowerCase();
-if (!_okEffKey(kk) || !_EFF_V[v]) continue;
-if (flat && kk.indexOf("orch:") === 0) { var ok = kk.slice(5).trim(); if (_okEffKey(ok) && o.orch.size < 64) o.orch.set(ok, v); }
-else if (dst.size < 64) dst.set(kk, v);
-}
-};
-f(_readCfgEffMem(w, explicitCfgMap), o.models, true);
-var s = resolveStorage(w);
-if (!s) return o;
-try {
-var p = JSON.parse(s.getItem(EFFORT_MEMORY_KEY) || "null");
-if (p && typeof p === "object") { f(p.models, o.models, false); f(p.orch, o.orch, false); }
-} catch {}
-return o;
-}
-function _saveEffMem(w, m1, m2, cfgRef) {
-var s = resolveStorage(w);
-if (s) {
-try {
-var d = (m) => { var o = Object.create(null), a = m ? Array.from(m.entries()) : []; for (var i = Math.max(0, a.length - 64); i < a.length; i++) { var k = String(a[i][0] || "").trim(), v = String(a[i][1] || "").trim().toLowerCase(); if (_okEffKey(k) && _EFF_V[v]) o[k] = v; } return o; };
-s.setItem(EFFORT_MEMORY_KEY, JSON.stringify({ v: 1, models: d(m1), orch: d(m2) }));
-} catch {}
-}
-if (!cfgRef) return;
-try {
-var flat = _toFlatEffMem(m1, m2), json = JSON.stringify(flat);
-if (json === cfgRef.j) return;
-var api = w && (w.__agPrism || w.__agClaudeStyle);
-if (api && typeof api.saveSettingsBatch === "function") { api.saveSettingsBatch({ effortMemoryMap: flat }); cfgRef.j = json; return; }
-var send = w && w.__agPrismSetting;
-if (typeof send === "function") { send(JSON.stringify({ id: "em-" + Date.now(), key: "effortMemoryMap", value: flat })); cfgRef.j = json; }
-} catch {}
+function _ensureEffMemCoord(w) {
+  if (w && typeof w === "object" && w.__agPrismEffortMemory?.v === 1) return w.__agPrismEffortMemory;
+  var models = new Map(), orch = new Map(), dirtyKeys = new Set(), recent = new Map(), editOrder = 0;
+  var pending = false, hydratedCfg = false, hasCommittedCfg = false, lastCommittedJson = "", lastLsRaw = null, pagehideBound = false;
+  var lastPrismRef = w ? (w.__agPrism || w.__agClaudeStyle || null) : null;
+  var mapObj = (m) => Object.assign(Object.create(null), Object.fromEntries(Array.from(m.entries()).slice(-32)));
+  var touchRecent = (fk) => { recent.delete(fk); recent.set(fk, ++editOrder); };
+  var enforceSharedCap = () => {
+    var flat = _toFlatEffMem(models, orch, recent);
+    if (models.size + orch.size <= 32) return flat;
+    models.clear(); orch.clear();
+    for (var fk of Object.keys(flat)) { if (fk.startsWith("orch:")) orch.set(fk.slice(5), flat[fk]); else models.set(fk, flat[fk]); }
+    recent.forEach((_v, k) => { if (!Object.prototype.hasOwnProperty.call(flat, k)) recent.delete(k); });
+    dirtyKeys.forEach((k) => { if (!Object.prototype.hasOwnProperty.call(flat, k)) dirtyKeys.delete(k); });
+    return flat;
+  };
+  var writeCache = (flat, committed) => {
+    var s = resolveStorage(w);
+    if (!s || typeof s.setItem !== "function") return;
+    try { var raw = JSON.stringify({ v: 1, models: mapObj(models), orch: mapObj(orch), order: Object.keys(flat), dirty: committed ? [] : Array.from(dirtyKeys) }); s.setItem(EFFORT_MEMORY_KEY, raw); lastLsRaw = raw; } catch {}
+  };
+  var applyBucket = (src, dst, flat, overwrite, maxNewOnly) => {
+    if (!src || typeof src !== "object" || Array.isArray(src)) return;
+    for (var kk of Object.keys(src)) {
+      var k0 = String(kk || "").trim(), v = _normEffTxt(src[kk]);
+      if (!_okEffKey(k0) || !_EFF_V[v]) continue;
+      var isO = flat && k0.startsWith("orch:"), target = isO ? orch : dst, key = isO ? k0.slice(5).trim() : k0;
+      var fk = (target === orch ? "orch:" : "") + key;
+      if (!_okEffKey(key) || dirtyKeys.has(fk) || (!overwrite && target.has(key))) continue;
+      if (!target.has(key) && maxNewOnly && models.size + orch.size >= 32) continue;
+      if (!target.has(key) && target.size >= 64) continue;
+      target.delete(key); target.set(key, v); touchRecent(fk);
+    }
+  };
+  var onHide = () => { coord.flush(w?.document || null); };
+  var bindHide = (on) => {
+    if (!w || Boolean(on) === pagehideBound) return;
+    var fn = on ? w.addEventListener : w.removeEventListener;
+    if (typeof fn === "function") { pagehideBound = Boolean(on); try { fn.call(w, "pagehide", onHide); } catch {} }
+  };
+  var hydrate = (explicitCfgMap) => {
+    var curPrism = w ? (w.__agPrism || w.__agClaudeStyle || null) : null, s = resolveStorage(w), curRaw = null;
+    if (s) { try { curRaw = s.getItem(EFFORT_MEMORY_KEY); } catch {} }
+    if (!pending && ((lastLsRaw !== null && !curRaw) || (lastPrismRef !== null && curPrism !== lastPrismRef))) {
+      hydratedCfg = false; hasCommittedCfg = false; lastCommittedJson = "";
+      if (!curRaw) { models.clear(); orch.clear(); recent.clear(); dirtyKeys.clear(); lastLsRaw = null; }
+    }
+    lastPrismRef = curPrism;
+    var liveCfg = _readLiveCfgEffMem(w);
+    if (liveCfg && !hydratedCfg) {
+      applyBucket(liveCfg, models, true, false, false); hydratedCfg = true; hasCommittedCfg = Object.keys(liveCfg).length > 0;
+      if (!pending) lastCommittedJson = JSON.stringify(_toFlatEffMem(models, orch, recent));
+    } else if (!liveCfg && !hydratedCfg && explicitCfgMap) {
+      applyBucket(explicitCfgMap, models, true, false, false); hasCommittedCfg = Object.keys(explicitCfgMap).length > 0;
+    }
+    if (curRaw && curRaw !== lastLsRaw) {
+      try {
+        var p = JSON.parse(curRaw);
+        if (p && typeof p === "object") {
+          if (hasCommittedCfg && Array.isArray(p.dirty)) {
+            var dm = Object.create(null), dks = [];
+            for (var dfk of p.dirty) {
+              var ck = String(dfk || "").trim(), isO = ck.startsWith("orch:"), dk = isO ? ck.slice(5).trim() : ck, dv = isO ? p.orch?.[dk] : p.models?.[dk];
+              if (ck && dv && !dirtyKeys.has(ck)) { dm[ck] = dv; dks.push(ck); }
+            }
+            if (dks.length) { applyBucket(dm, models, true, true, false); dks.forEach((k) => dirtyKeys.add(k)); pending = true; enforceSharedCap(); }
+          } else { applyBucket(p.models, models, false, true, hasCommittedCfg); applyBucket(p.orch, orch, false, true, hasCommittedCfg); if (!hasCommittedCfg) enforceSharedCap(); }
+        }
+      } catch {}
+      lastLsRaw = curRaw;
+    }
+  };
+  var coord = {
+    v: 1, models, orch, hydrate,
+    isEnabled: (d, opts) => !(opts && (opts.effortMemory === "off" || opts.effortMemory === false || opts.rememberEffort === false)) && d?.documentElement?.getAttribute?.("data-ag-cs-effort-memory") !== "off",
+    record: (keyOrPatch, effort, isOrch, d, opts) => {
+      if (!coord.isEnabled(d, opts)) return false;
+      hydrate(opts?.effortMemoryMap); var changed = false;
+      var put = (dst, pfx, rawK, rawV) => {
+        var kk = String(rawK || "").trim(), v = _normEffTxt(rawV);
+        if (!_okEffKey(kk) || !_EFF_V[v]) return false;
+        if (dst.get(kk) === v) return true;
+        dst.delete(kk); dst.set(kk, v); touchRecent(pfx + kk);
+        dirtyKeys.add(pfx + kk); changed = true; return true;
+      };
+      if (keyOrPatch && typeof keyOrPatch === "object") {
+        ["models", "orch"].forEach((b) => { var src = keyOrPatch[b]; if (src && typeof src === "object") Object.keys(src).forEach((k) => { put(b === "orch" ? orch : models, b === "orch" ? "orch:" : "", k, src[k]); }); });
+      } else if (!put(isOrch ? orch : models, isOrch ? "orch:" : "", keyOrPatch, effort)) return false;
+      if (!changed) return true;
+      writeCache(enforceSharedCap(), false); pending = true;
+      if (findAntigravityPanel(d) || d?.documentElement?.getAttribute?.("data-ag-pp-open") === "1") { bindHide(true); return true; }
+      coord.flush(d); return true;
+    },
+    flush: () => {
+      hydrate(); if (!pending) return false;
+      pending = false; dirtyKeys.clear(); bindHide(false);
+      try {
+        var flat = enforceSharedCap(), json = JSON.stringify(flat);
+        if (json === lastCommittedJson || _sameFlatEffMem(flat, _readLiveCfgEffMem(w))) { lastCommittedJson = json; writeCache(flat, true); return false; }
+        var api = w && (w.__agPrism || w.__agClaudeStyle);
+        if (api && typeof api.saveSettingsBatch === "function") { api.saveSettingsBatch({ effortMemoryMap: flat }); lastCommittedJson = json; hasCommittedCfg = true; writeCache(flat, true); return true; }
+        var send = w && w.__agPrismSetting;
+        if (typeof send === "function") { send(JSON.stringify({ id: "em-" + Date.now(), key: "effortMemoryMap", value: flat })); lastCommittedJson = json; hasCommittedCfg = true; writeCache(flat, true); return true; }
+      } catch {}
+      return false;
+    },
+    snapshot: (d, opts) => {
+      if (!coord.isEnabled(d, opts)) return { v: 1, enabled: false, models: Object.create(null), orch: Object.create(null) };
+      hydrate(opts?.effortMemoryMap); return { v: 1, enabled: true, models: mapObj(models), orch: mapObj(orch) };
+    },
+  };
+  if (w && typeof w === "object") w.__agPrismEffortMemory = coord;
+  return coord;
 }
 function _setTxtNode(el, s, fd) {
 var txt = String(s == null ? "" : s);
@@ -1578,16 +1662,21 @@ var memOnly = Boolean(opts.memoryOnly);
 if (!doc?.body) return { stop: () => {}, rescan: () => {}, setRememberEffort: () => {}, getMemory: () => ({ models: {}, orch: {} }) };
 if (!memOnly) installStyles(doc);
 var rememberEffort = memOnly ? true : opts.rememberEffort !== false;
-var _loadedMem = rememberEffort ? _loadEffMem(win, opts.effortMemoryMap) : { models: new Map(), orch: new Map() };
-var _effMap = _loadedMem.models, _orchEffMap = _loadedMem.orch, _lastHostEff = new Map();
-var _cfgMemRef = { j: JSON.stringify(_toFlatEffMem(_effMap, _orchEffMap)), h: Boolean(_readCfgEffMem(win, opts.effortMemoryMap)) };
-var _curEffMap = () => (rememberEffort ? _effMap : null);
-var _recEff = (m, b, e) => { if (!rememberEffort || !b || !e || !_EFF_V[e] || m.get(b) === e) return; m.delete(b); m.set(b, e); _saveEffMem(win, _effMap, _orchEffMap, _cfgMemRef); };
+var _effCoord = _ensureEffMemCoord(win);
+if (rememberEffort) _effCoord.hydrate(opts.effortMemoryMap);
+var _effMap = _effCoord.models, _orchEffMap = _effCoord.orch, _lastHostEff = new Map();
+var _curEffMap = () => (rememberEffort ? (_effCoord.hydrate(opts.effortMemoryMap), _effMap) : null);
+var _isPanelOpen = () => Boolean(findAntigravityPanel(doc) || doc?.documentElement?.getAttribute?.("data-ag-pp-open") === "1");
+var _flushEffMem = () => { _effCoord.flush(doc); };
+var _recEff = (m, b, e) => {
+  if (!rememberEffort || !b || !e || !_EFF_V[e]) return;
+  _effCoord.record(b, e, m === _orchEffMap, doc, { effortMemoryMap: opts.effortMemoryMap, rememberEffort });
+};
 var _syncHostEff = (isO, b, e, m) => {
-if (!rememberEffort || !b || !e || !_EFF_V[e]) return;
-var sk = (isO ? "orch:" : "") + b;
-if (!_lastHostEff.has(sk)) { _lastHostEff.set(sk, e); if (!m.has(b)) _recEff(m, b, e); return; }
-if (_lastHostEff.get(sk) !== e) { _lastHostEff.set(sk, e); _recEff(m, b, e); }
+  if (!rememberEffort || !b || !e || !_EFF_V[e]) return;
+  var sk = (isO ? "orch:" : "") + b;
+  if (!_lastHostEff.has(sk)) { _effCoord.hydrate(opts.effortMemoryMap); _lastHostEff.set(sk, e); if (!m.has(b)) _recEff(m, b, e); return; }
+  if (_lastHostEff.get(sk) !== e) { _lastHostEff.set(sk, e); _recEff(m, b, e); }
 };
 var lk = null, qM = typeof queueMicrotask === "function" ? queueMicrotask : (fn) => Promise.resolve().then(fn);
 var activeMount = null, activePanel = null, activeShell = null, activeSection = null, activeRow = null, activeValueEl = null, activeHostEl = null, _seatLs = new Set(), activeBaseOverride = null, _actOptOvr = null, _orchPlanOvr = null, _lastHostLbl = "", _ovrTrig = null, _mntTrig = null, _boundSubs = new Set(), _hiddenL3 = new Map(), _hiddenEffSubs = new Set(), observer = null, _intMutDepth = 0, trackedTrigger = null, trackedPane = null;
@@ -1645,6 +1734,19 @@ c.orchRowOpt = _parseOrchText(_orchTxt(p?.querySelector?.(_S_MO)), oi);
 return c;
 }
 var _resP = (c, m, p) => resolveModelEffortProfile(c, m, _curEffMap(), p, doc, win);
+function _orchTintHelper(c, prof) {
+return {
+order: AG_EFFORT_ORDER,
+norm: _normEffTxt,
+markNoTr: markNoTranslate,
+parse: (s) => AG_MODEL_LABEL_RE.exec(s) || _AG_BARE_EFF_RE.exec(s),
+color: (base, eff, useP) => {
+var oi = AG_EFFORT_ORDER.indexOf(eff), rp = (useP && prof?.isOrchestrator ? prof : null) || (c && base ? _resP(c, base) : null), idx = Math.max(0, Math.min(3, oi - 2)), cnt = 4;
+if (rp?.levels?.length > 1) { var ri = rp.levels.findIndex((x) => _normEffTxt(x.effort || x.label) === eff); if (ri >= 0) { idx = ri; cnt = rp.levels.length; } }
+return valueColorFor(AG_EFFORT_LABELS[eff] || eff, idx, cnt, cnt > 1 && idx === cnt - 1, false, false, resolvePrismAccentTone(doc, win)) || "";
+},
+};
+}
 function getActiveProfile(ctx) {
 return ctx ? _resP(ctx, _actOptOvr || activeBaseOverride || ctx.selectedModel, _orchPlanOvr) : null;
 }
@@ -1679,6 +1781,7 @@ for (var oRow of panel.querySelectorAll(_S_MO)) {
 var oM = oRow.closest?.('[role^="menuitem"]') || oRow;
 _mkSel(oM, Boolean(profile.isOrchestrator));
 if (oM !== oRow) _sa(oRow, _A_SEL, String(Boolean(profile.isOrchestrator)));
+_MS?.tintOrchL1?.(doc, oRow, _orchTintHelper(ctx, profile));
 }
 for (var gSpan of panel.querySelectorAll(_S_EG)) {
 var gMenuItem = gSpan.closest?.('[role="menuitem"]');
@@ -1699,7 +1802,7 @@ _mkSel(sItem, !profile.isOrchestrator && (profile.modelOption?.label === sLabel 
 }
 }
 function _curProf() { return getActiveProfile(getLiveContext()); }
-function _syP() { try { win?.__agPrism?.sync?.(); win?.__agPrismPeriodicPicker?.onHostTriggerChanged?.(); } catch {} }
+function _syP() { try { var api = win?.__agPrism; if (_isF(api?.syncModelState)) { api.syncModelState(); return; } api?.sync?.(); win?.__agPrismPeriodicPicker?.onHostTriggerChanged?.(); } catch {} }
 var agSeatAdapter = {
 _read: function () { var p = _curProf(); return p && _isTrigLocked(doc, _resolveCurTrigger()) ? Object.assign({}, p, { locked: true }) : p; },
 get effortLevels() { return _curProf()?.levels || []; },
@@ -1863,6 +1966,7 @@ lch = lc.children || [];
 ok = lch.length === 1 && /^svg$/i.test(lch[0].tagName) && !lch[0].classList?.contains("lucide-check");
 ok ? _sa(lc, _A_HI, "1") : _ra(lc, _A_HI);
 }
+_MS?.tintOrchL2?.(its[i], h.base, _orchTintHelper(c, p));
 }
 }
 function _bdSub(m) {
@@ -1909,6 +2013,7 @@ try {
 m.removeAttribute(_A_SUB); m.removeAttribute(_A_L2);
 for (var w of ovs) if (w && w !== m) w.removeAttribute(_A_SUB);
 for (var r of m.querySelectorAll?.("[" + _A_OR + "]") || []) { r.removeAttribute(_A_OR); r.removeAttribute(_A_SEL); }
+_MS?.clearOrchTint?.(m);
 for (var hi of m.querySelectorAll?.("[" + _A_HI + "]") || []) hi.removeAttribute(_A_HI);
 } catch (e) {}
 delete m.__cesSubUb; delete m.__cesSubBd;
@@ -2117,19 +2222,11 @@ _withMut(() => { var liveCtx = getLiveContext(); if (liveCtx) _syncAgDom(liveCtx
 }
 function scan() {
 if (_intMutDepth > 0) return;
-if (rememberEffort && !_cfgMemRef.h) {
-var _lateC = _readCfgEffMem(win, opts.effortMemoryMap);
-if (_lateC) {
-var _lateLd = _loadEffMem(null, _lateC);
-_lateLd.models.forEach((v, k) => { if (!_effMap.has(k)) _effMap.set(k, v); });
-_lateLd.orch.forEach((v, k) => { if (!_orchEffMap.has(k)) _orchEffMap.set(k, v); });
-_cfgMemRef.j = JSON.stringify(_toFlatEffMem(_lateLd.models, _lateLd.orch)); _cfgMemRef.h = true;
-}
-}
+if (rememberEffort) _effCoord.hydrate(opts.effortMemoryMap);
 _withMut(() => {
 var ctx = getLiveContext();
 if (memOnly) {
-if (!ctx) return;
+if (!ctx) { if (!_isPanelOpen()) _flushEffMem(); return; }
 var sel = ctx.selectedModel, isO = _isOrch(sel);
 if (lk && Date.now() > lk.u) lk = null;
 var pi = isO ? _resOrch(ctx) : null, mp = isO ? (pi?.opt && parseModelLabel(pi.opt.label)) : (sel?.label && parseModelLabel(sel.label)), lbl = isO ? pi?.opt?.label : sel?.label;
@@ -2139,7 +2236,7 @@ if (lk && lk.o === isO && lk.b === mp.base) { if (lbl === lk.t.label) { lk = nul
 else _syncHostEff(isO, mp.base, mp.effort, dst);
 }
 var p0 = findAntigravityPanel(doc);
-if (!p0) return;
+if (!p0) { if (!_isPanelOpen()) _flushEffMem(); return; }
 var sB = !isO && sel?.label ? (parseModelLabel(sel.label)?.base || sel.label) : "";
 for (var g of p0.querySelectorAll(_S_EG)) {
 var gb = g.getAttribute("data-model-base") || (g.textContent || "").trim(); gb = parseModelLabel(gb)?.base || gb;
@@ -2170,6 +2267,7 @@ var panel = findAntigravityPanel(doc);
 if (!panel) {
 activeSection || activePanel ? _unmntSec() : _setReady(false);
 if (ctx) _syncAgDom(ctx, getActiveProfile(ctx));
+if (!_isPanelOpen()) _flushEffMem();
 return;
 }
 if (!_hasValidCtx(ctx)) { activeSection || activePanel ? _unmntSec() : _setReady(false); return; }
@@ -2190,97 +2288,234 @@ _syncAgDom(ctx, liveProf); _sySubs(panel, ctx, liveProf); panel.__cesAgSyncUsage
 if ((didMount || !wasOt) && activeSection && panel.getAttribute(_A_OT) === "true") _syP();
 });
 }
-var onMC=null;
-if(memOnly){
-var qO=(c,ob)=>{
-var or=ob?_orchEffMap.get(ob):"",oi=c?(c.orchIdx instanceof Map&&c.orchIdx.size?c.orchIdx:c.effortIndex):null,oy=oi&&or?_luEff(oi,ob):null,ot=oy?.get(or);
-var rd=_orchDef(c),dp=rd&&parseModelLabel(rd.label),dE=dp&&_slug(dp.base)===_slug(ob)&&oy?.has(dp.effort)?dp.effort:"";
-if(ot&&_okOpt(ot)&&or!==dE){lk={o:true,b:ob,t:ot,u:Date.now()+300};qM(()=>{if(!_isTrigLocked(doc))_commitAgOpt(c,ot,true,false);});}
+  var onMemClick = null;
+  if (memOnly) {
+    var queueOrchRestore = (ctx, orchBase) => {
+      var remembered = orchBase ? _orchEffMap.get(orchBase) : "";
+      var orchIndex = ctx ? (ctx.orchIdx instanceof Map && ctx.orchIdx.size ? ctx.orchIdx : ctx.effortIndex) : null;
+      var byEffort = orchIndex && remembered ? _luEff(orchIndex, orchBase) : null;
+      var targetOpt = byEffort?.get(remembered);
+      var rawDef = _orchDef(ctx);
+      var defParsed = rawDef && parseModelLabel(rawDef.label);
+      var defEffort = defParsed && _slug(defParsed.base) === _slug(orchBase) && byEffort?.has(defParsed.effort) ? defParsed.effort : "";
+      if (targetOpt && _okOpt(targetOpt) && remembered !== defEffort) {
+        lk = { o: true, b: orchBase, t: targetOpt, u: Date.now() + 300 };
+        qM(() => {
+          if (!_isTrigLocked(doc)) _commitAgOpt(ctx, targetOpt, true, false);
+        });
+      }
+    };
+
+    onMemClick = (ev) => {
+      var target = ev?.target;
+      var curTrig = _resolveCurTrigger();
+      if (!target?.closest || _isTrigLocked(doc, curTrig) || _isDis(target)) return;
+      if (target.closest(_S_EOPT + "," + _S_OE)) { lk = null; return; }
+      if (target.closest(_S_EDIT + ",a[href]")) return;
+
+      var orchRow = target.closest(_S_OR + "[data-model-base]");
+      if (orchRow) {
+        queueOrchRestore(getLiveContext(), (orchRow.getAttribute("data-model-base") || "").trim());
+        return;
+      }
+
+      var pnl = findAntigravityPanel(doc);
+      if (pnl && !pnl.contains(target)) {
+        var subMenu = target.closest(_SUB_BOX);
+        var subCtx = subMenu && subMenu !== pnl ? (getLiveContext() || _rdAgFiber(subMenu)) : null;
+        if (subCtx && _hasOrch(subCtx)) {
+          var subItem = target.closest(_SUB_IT) || target.closest("button,[tabindex]");
+          if (subItem && _isL3Lbl(subItem.textContent)) { lk = null; return; }
+          if (subItem && !_isBox(subItem) && !_isDis(target, subItem)) {
+            var planHit = _mPlan(subItem, subCtx);
+            if (planHit) {
+              if (planHit.fam && planHit.base) queueOrchRestore(subCtx, planHit.base);
+              else lk = null;
+              return;
+            }
+          }
+        }
+      }
+
+      var menuItem = pnl?.contains(target) && target.closest('[role^="menuitem"]');
+      if (!menuItem || !pnl.contains(menuItem) || target.closest(_S_MI + "," + _S_MO)) return;
+      var groupSpan = menuItem.querySelector(_S_EG);
+      if (!groupSpan) return;
+
+      var rawBase = (groupSpan.getAttribute("data-model-base") || groupSpan.textContent || "").trim();
+      var base = parseModelLabel(rawBase)?.base || rawBase;
+      var remembered = base ? _effMap.get(base) : "";
+      var ctx = remembered ? getLiveContext() : null;
+      if (!ctx) return;
+
+      var curParsed = ctx.selectedModel && !_isOrch(ctx.selectedModel) ? parseModelLabel(ctx.selectedModel.label) : null;
+      if (curParsed?.base === base) return;
+      var targetOpt = _luEff(ctx.effortIndex, base)?.get(remembered);
+      if (targetOpt && _okOpt(targetOpt)) {
+        lk = { o: false, b: base, t: targetOpt, u: Date.now() + 300 };
+        qM(() => {
+          var liveTrig = _resolveCurTrigger();
+          if (_isTrigLocked(doc, liveTrig)) { lk = null; return; }
+          var liveCtx = getLiveContext() || ctx;
+          if (liveCtx?.selectedModel?.label === targetOpt.label) { lk = null; return; }
+          _commitAgOpt(liveCtx, targetOpt, false, false, liveTrig);
+        });
+      }
+    };
+    doc.addEventListener?.("click", onMemClick, true);
+  }
+
+  scan();
+
+  var MO = opts.MutationObserver || win?.MutationObserver || (typeof MutationObserver === "function" ? MutationObserver : null);
+  var bindPanelObservers = () => {};
+  if (_isF(MO)) {
+    var ctrlSel = _AG_TRIG_SEL + "," + _S_MP + ',[role="menu"]';
+    var noiseSel = '[data-testid="autoscroll-viewport"],.toast-viewport,[data-testid="sidebar-split"]>div:first-child,aside,[data-hover-card-popup]';
+    var seatRootSel = '[data-testid="composer"],.surface-composer-card,[data-ag-cs-conv-seat="1"],form';
+    var obsCfg = {
+      childList: true,
+      subtree: true,
+      characterData: false,
+      attributes: true,
+      attributeFilter: ["aria-expanded", "data-state", "hidden", "data-selected", "disabled", "aria-disabled", "data-disabled"],
+    };
+    var findSeatRoot = () => trackedTrigger?.closest?.(seatRootSel) || doc.querySelector?.(".surface-composer-card") || findAntigravityTrigger(doc)?.closest?.(seatRootSel) || null;
+    var observedPanel = null;
+    var observedSeats = new Set();
+    var seatRoot = findSeatRoot();
+    var usingBodyFallback = false;
+
+    bindPanelObservers = () => {
+      if (!observer) return;
+      if (usingBodyFallback) {
+        var nextRoot = findSeatRoot();
+        if (nextRoot && nextRoot.isConnected !== false) {
+          seatRoot = nextRoot;
+          usingBodyFallback = false;
+          observedPanel = null;
+          observedSeats.clear();
+          try { observer.disconnect(); } catch {}
+          observer.observe(seatRoot, obsCfg);
+          observer.observe(doc.body, { childList: true, subtree: false });
+        }
+      }
+      if (seatRoot && activePanel && activePanel !== observedPanel && !seatRoot.contains?.(activePanel)) {
+        observedPanel = activePanel;
+        try { observer.observe(activePanel, obsCfg); } catch {}
+      }
+      _MS?.observeMultiSeats?.(doc, observer, obsCfg, seatRoot, observedSeats, _mainTrigs);
+    };
+
+    observer = new MO((recs) => {
+      if (_intMutDepth > 0) return;
+      if (Array.isArray(recs) && recs.length) {
+        if (!memOnly && activeSection && activePanel?.contains(activeSection) && recs.every((sr) => {
+          var st = sr?.target;
+          var sel = st && (st.nodeType === 1 ? st : st.parentElement);
+          return sel && activeSection.contains(sel);
+        })) return;
+        if (!recs.some((r) => {
+          var t = r?.target;
+          var el = t && (t.nodeType === 1 ? t : t.parentElement);
+          return !el?.closest || (r.type === "characterData" || r.type === "attributes" ? Boolean(el.closest(ctrlSel)) : Boolean(el.closest(ctrlSel) || !el.closest(noiseSel)));
+        })) return;
+      }
+      scan();
+      bindPanelObservers();
+    });
+
+    if (seatRoot && seatRoot.isConnected !== false) {
+      observer.observe(seatRoot, obsCfg);
+      observer.observe(doc.body, { childList: true, subtree: false });
+      bindPanelObservers();
+    } else {
+      usingBodyFallback = true;
+      observer.observe(doc.body, obsCfg);
+    }
+  }
+
+  return {
+    stop: () => {
+      observer?.disconnect(); observer = null; observedSeats?.clear?.();
+      doc.removeEventListener?.("pointerdown", _trackTarget, _trackOpts);
+      doc.removeEventListener?.("focusin", _trackTarget, _trackOpts);
+      _flushEffMem();
+      trackedTrigger = trackedPane = _ovrTrig = _mntTrig = null;
+      _lastTrigStateByDoc?.delete?.(doc);
+      if (memOnly) { if (onMemClick) doc.removeEventListener?.("click", onMemClick, true); lk = null; _clrSibs(doc); }
+      else { _unmntSec(); _clrAgDom(doc); }
+    },
+    rescan: () => { scan(); bindPanelObservers(); },
+    setRememberEffort: (on) => {
+      var nextOn = on !== false;
+      if (nextOn === rememberEffort) return;
+      rememberEffort = nextOn; _lastHostEff.clear();
+      if (nextOn) _effCoord.hydrate(opts.effortMemoryMap);
+      scan();
+    },
+    getMemory: () => (rememberEffort ? (_effCoord.hydrate(opts.effortMemoryMap), { models: Object.fromEntries(_effMap), orch: Object.fromEntries(_orchEffMap) }) : { models: {}, orch: {} }),
+    _bindPnl,
+  };
+}
+
+function installEffortMemoryGuard(options) {
+  return installAntigravityObserver(Object.assign({}, options, { memoryOnly: true, rememberEffort: true }));
+}
+
+function installCodexEffortSlider(options = {}) {
+  var doc = options.document || _doc();
+  var win = options.window || doc?.defaultView || _win();
+  if (!doc?.body) return null;
+  try { win?.__agCodexEffortSliderInstance?.stop?.(); } catch {}
+  installStyles(doc);
+  var onSettingsChange = (ev) => { if (!ev || ev.key === SETTINGS_KEY || ev.key === LEGACY_SETTINGS_KEY) _invCfg(); };
+  var noop = { stop: () => {}, rescan: () => {} };
+  win?.addEventListener?.("storage", onSettingsChange);
+  win?.addEventListener?.(SETTINGS_EVENT, onSettingsChange);
+  var settingsUi = options.disableContextMenuSettings ? noop : installSettingsUi({ document: doc, window: win });
+  var agObs = installAntigravityObserver({ document: doc, window: win, MutationObserver: options.MutationObserver, rememberEffort: options.rememberEffort, effortMemoryMap: options.effortMemoryMap });
+  var activeGenericMount = null;
+  var menuObs = options.skipGenericMenuObserver ? noop : installMenuObserver({
+    document: doc,
+    window: win,
+    MutationObserver: options.MutationObserver,
+    onChange: (cur) => {
+      activeGenericMount?.unmount();
+      activeGenericMount = null;
+      var seat = cur?.container && (options.seat || findSeatEffort(win));
+      if (seat) activeGenericMount = mountCodexEffortSlider({ container: cur.container, row: cur.row, seat, document: doc, window: win });
+    },
+  });
+  var inst = {
+    stop: () => {
+      activeGenericMount?.unmount();
+      activeGenericMount = null;
+      menuObs.stop();
+      agObs.stop();
+      settingsUi.stop();
+      win?.removeEventListener?.("storage", onSettingsChange);
+      win?.removeEventListener?.(SETTINGS_EVENT, onSettingsChange);
+      _invCfg();
+      if (win?.__agCodexEffortSliderInstance === inst) delete win.__agCodexEffortSliderInstance;
+    },
+    rescan: () => { agObs.rescan(); menuObs.rescan(); },
+    setRememberEffort: (on) => { agObs.setRememberEffort?.(on); },
+  };
+  if (win) win.__agCodexEffortSliderInstance = inst;
+  return inst;
+}
+
+if (typeof window !== "undefined" && typeof document !== "undefined" && !window.__agCodexEffortSliderDisableAutoBoot && !(globalRoot && globalRoot.__agCodexEffortSliderDisableAutoBoot)) {
+  var boot = () => { if (document.body) installCodexEffortSlider({ document, window }); };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
+  else boot();
+}
+
+return {
+  mountCodexEffortSlider, installMenuObserver, installAntigravityObserver, installEffortMemoryGuard, installCodexEffortSlider,
+  findAntigravityTrigger, findAntigravityPanel, resolveModelEffortProfile, normalizeEffortIndex, normalizeEffortToken: _normEffTxt,
+  _labelRx: { strip: _stripModelChrome, pm: AG_MODEL_LABEL_RE, bare: _AG_BARE_EFF_RE, brand: _AG_PURE_BRAND_RE },
+  motionMode, openSettingsPanel, fillColorFor, fillBackgroundFor, valueColorFor, paintDither, surfaceIsDark, markNoTranslate,
 };
-onMC=(ev)=>{
-var t=ev?.target,cTr=_resolveCurTrigger();if(!t?.closest||_isTrigLocked(doc,cTr)||_isDis(t))return;
-if(t.closest(_S_EOPT+","+_S_OE)){lk=null;return;}
-if(t.closest(_S_EDIT+",a[href]"))return;
-var oR=t.closest(_S_OR+"[data-model-base]");if(oR){qO(getLiveContext(),(oR.getAttribute("data-model-base")||"").trim());return;}
-var pnl=findAntigravityPanel(doc);
-if(pnl&&!pnl.contains(t)){
-var sm=t.closest(_SUB_BOX),sc=sm&&sm!==pnl?(getLiveContext()||_rdAgFiber(sm)):null;
-if(sc&&_hasOrch(sc)){
-var it3=t.closest(_SUB_IT)||t.closest("button,[tabindex]");
-if(it3&&_isL3Lbl(it3.textContent)){lk=null;return;}
-if(it3&&!_isBox(it3)&&!_isDis(t,it3)){var hm=_mPlan(it3,sc);if(hm){if(hm.fam&&hm.base)qO(sc,hm.base);else lk=null;return;}}
-}
-}
-var mi=pnl?.contains(t)&&t.closest('[role^="menuitem"]');if(!mi||!pnl.contains(mi)||t.closest(_S_MI+","+_S_MO))return;
-var g=mi.querySelector(_S_EG);if(!g)return;
-var b=(g.getAttribute("data-model-base")||g.textContent||"").trim();b=parseModelLabel(b)?.base||b;
-var r=b?_effMap.get(b):"",c=r?getLiveContext():null;if(!c)return;
-var cP=c.selectedModel&&!_isOrch(c.selectedModel)?parseModelLabel(c.selectedModel.label):null;if(cP?.base===b)return;
-var tgt=_luEff(c.effortIndex,b)?.get(r);
-if(tgt&&_okOpt(tgt)){lk={o:false,b,t:tgt,u:Date.now()+300};qM(()=>{var tr2=_resolveCurTrigger();if(_isTrigLocked(doc,tr2)){lk=null;return;}var lv=getLiveContext()||c;if(lv?.selectedModel?.label===tgt.label){lk=null;return;}_commitAgOpt(lv,tgt,false,false,tr2);});}
-};
-doc.addEventListener?.("click",onMC,true);
-}
-scan();
-var MO=opts.MutationObserver||win?.MutationObserver||(typeof MutationObserver==="function"?MutationObserver:null);
-var bP=()=>{};
-if(_isF(MO)){
-var cS=_AG_TRIG_SEL+","+_S_MP+',[role="menu"]',nS='[data-testid="autoscroll-viewport"],.toast-viewport,[data-testid="sidebar-split"]>div:first-child,aside,[data-hover-card-popup]',srSel='[data-testid="composer"],.surface-composer-card,[data-ag-cs-conv-seat="1"],form';
-var oCfg={childList:true,subtree:true,characterData:false,attributes:true,attributeFilter:["aria-expanded","data-state","hidden","data-selected","disabled","aria-disabled","data-disabled"]};
-var findSr=()=>trackedTrigger?.closest?.(srSel)||doc.querySelector?.('.surface-composer-card')||findAntigravityTrigger(doc)?.closest?.(srSel)||null;
-var oP=null,oS=new Set(),sR=findSr(),bodyFb=false;
-bP=()=>{
-if(!observer)return;
-if(bodyFb){var nxSr=findSr();if(nxSr&&nxSr.isConnected!==false){sR=nxSr;bodyFb=false;oP=null;oS.clear();try{observer.disconnect();}catch{}observer.observe(sR,oCfg);observer.observe(doc.body,{childList:true,subtree:false});}}
-if(sR&&activePanel&&activePanel!==oP&&!sR.contains?.(activePanel)){oP=activePanel;try{observer.observe(activePanel,oCfg);}catch{}}
-_MS?.observeMultiSeats?.(doc,observer,oCfg,sR,oS,_mainTrigs);
-};
-observer=new MO((recs)=>{
-if(_intMutDepth>0)return;
-if(Array.isArray(recs)&&recs.length){
-if(!memOnly&&activeSection&&activePanel?.contains(activeSection)&&recs.every((sr)=>{var st=sr?.target,sel=st&&(st.nodeType===1?st:st.parentElement);return sel&&activeSection.contains(sel);}))return;
-if(!recs.some((r)=>{var t=r?.target,el=t&&(t.nodeType===1?t:t.parentElement);return!el?.closest||((r.type==="characterData"||r.type==="attributes")?Boolean(el.closest(cS)):Boolean(el.closest(cS)||!el.closest(nS)));}))return;
-}
-scan();bP();
-});
-if(sR&&sR.isConnected!==false){observer.observe(sR,oCfg);observer.observe(doc.body,{childList:true,subtree:false});bP();}
-else{bodyFb=true;observer.observe(doc.body,oCfg);}
-}
-return{
-stop:()=>{
-observer?.disconnect();observer=null;oS?.clear?.();doc.removeEventListener?.("pointerdown",_trackTarget,_trackOpts);doc.removeEventListener?.("focusin",_trackTarget,_trackOpts);
-trackedTrigger=trackedPane=_ovrTrig=_mntTrig=null;if(_lastTrigStateByDoc)_lastTrigStateByDoc.delete(doc);
-if(memOnly){if(onMC)doc.removeEventListener?.("click",onMC,true);lk=null;_clrSibs(doc);}else{_unmntSec();_clrAgDom(doc);}
-},
-rescan:()=>{scan();bP();},
-setRememberEffort:(on)=>{
-var nx=on!==false;if(nx===rememberEffort)return;rememberEffort=nx;_lastHostEff.clear();
-if(nx){var ld=_loadEffMem(win,opts.effortMemoryMap);ld.models.forEach((v,k)=>{if(!_effMap.has(k))_effMap.set(k,v);});ld.orch.forEach((v,k)=>{if(!_orchEffMap.has(k))_orchEffMap.set(k,v);});_cfgMemRef.j=JSON.stringify(_toFlatEffMem(_effMap,_orchEffMap));}
-else{_effMap.clear();_orchEffMap.clear();_cfgMemRef.j="{}";}
-scan();
-},
-getMemory:()=>({models:Object.fromEntries(_effMap),orch:Object.fromEntries(_orchEffMap)}),
-_bindPnl
-};
-}
-function installEffortMemoryGuard(o){return installAntigravityObserver(Object.assign({},o,{memoryOnly:true,rememberEffort:true}));}
-function installCodexEffortSlider(o={}){
-var d=o.document||_doc(),w=o.window||d?.defaultView||_win();if(!d?.body)return null;
-try{w?.__agCodexEffortSliderInstance?.stop?.();}catch{}
-installStyles(d);
-var _onS=(ev)=>{if(!ev||ev.key===SETTINGS_KEY||ev.key===LEGACY_SETTINGS_KEY)_invCfg();},noop={stop:()=>{},rescan:()=>{}};
-w?.addEventListener?.("storage",_onS);w?.addEventListener?.(SETTINGS_EVENT,_onS);
-var sUi=o.disableContextMenuSettings?noop:installSettingsUi({document:d,window:w}),agObs=installAntigravityObserver({document:d,window:w,MutationObserver:o.MutationObserver,rememberEffort:o.rememberEffort,effortMemoryMap:o.effortMemoryMap}),_act=null;
-var menuObs=o.skipGenericMenuObserver?noop:installMenuObserver({document:d,window:w,MutationObserver:o.MutationObserver,onChange:(cur)=>{_act?.unmount();_act=null;var seat=cur?.container&&(o.seat||findSeatEffort(w));if(seat)_act=mountCodexEffortSlider({container:cur.container,row:cur.row,seat,document:d,window:w});}});
-var inst={
-stop:()=>{_act?.unmount();_act=null;menuObs.stop();agObs.stop();sUi.stop();w?.removeEventListener?.("storage",_onS);w?.removeEventListener?.(SETTINGS_EVENT,_onS);_invCfg();if(w?.__agCodexEffortSliderInstance===inst)delete w.__agCodexEffortSliderInstance;},
-rescan:()=>{agObs.rescan();menuObs.rescan();},setRememberEffort:(on)=>{agObs.setRememberEffort?.(on);}
-};
-if(w)w.__agCodexEffortSliderInstance=inst;return inst;
-}
-if(typeof window!=="undefined"&&typeof document!=="undefined"&&!window.__agCodexEffortSliderDisableAutoBoot&&!(globalRoot&&globalRoot.__agCodexEffortSliderDisableAutoBoot)){
-var boot=()=>{if(document.body)installCodexEffortSlider({document:document,window:window});};
-if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",boot,{once:true});else boot();
-}
-return{mountCodexEffortSlider,installMenuObserver,installAntigravityObserver,installEffortMemoryGuard,installCodexEffortSlider,findAntigravityTrigger,findAntigravityPanel,resolveModelEffortProfile,normalizeEffortIndex,motionMode,openSettingsPanel,fillColorFor,fillBackgroundFor,valueColorFor,paintDither,surfaceIsDark,markNoTranslate};
 });

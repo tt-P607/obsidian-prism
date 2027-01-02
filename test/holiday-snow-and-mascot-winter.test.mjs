@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -574,14 +575,145 @@ test('W1/W3: tightened isSnowRafCallback and overlay unmount / pane-isolation sa
 });
 
 test('W1/W3: ui-runtime wires composer="off" & motion="off" SnowEnhancer, domBus busy signal, IME compositionend & interaction marks', () => {
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const scSrc = fs.readFileSync(path.join(ROOT, 'smooth-caret.js'), 'utf8');
-  assert.ok(uiSrc.includes('if (destroyed) return cur && (dstr(cur), delete W.__agPrismSnowEnhancer);'));
-  assert.ok(uiSrc.includes('getDomBus: () => getDomBus()'));
-  assert.ok(uiSrc.includes("if ((type === 'input' || type === 'compositionend') && cl(tg, S_IB)) queueMascotUserType(ev, tg);"));
-  assert.ok(uiSrc.includes('createTypingShedBridge'));
   assert.ok(scSrc.includes('triggerTypingShed'));
-  assert.ok(uiSrc.includes('markInteraction'));
+
+  const { doc } = createMiniDom();
+  const ib = doc.createElement('div');
+  ib.setAttribute('data-testid', 'agent-input-box');
+  const ed = doc.createElement('div');
+  ed.setAttribute('contenteditable', 'true');
+  ib.appendChild(ed);
+  doc.body.appendChild(ib);
+  // Provide minimal matches/closest for ui-runtime input-box event delegation
+  const attachClosest = (node) => {
+    node.matches = (sel) => String(sel || '').split(',').some((part) => {
+      const s = part.trim();
+      if (!s) return false;
+      const m = /^\[([^\]=]+)(?:="([^"]*)")?\]$/.exec(s);
+      if (m) return m[2] !== undefined ? node.getAttribute(m[1]) === m[2] : node.hasAttribute(m[1]);
+      if (s.startsWith('.')) return String(node.className || '').split(/\s+/).includes(s.slice(1));
+      if (s.startsWith('#')) return node.id === s.slice(1);
+      return node.tagName === s.toUpperCase();
+    });
+    node.closest = (sel) => {
+      let cur = node;
+      while (cur && cur.nodeType === 1) {
+        if (cur.matches?.(sel)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    };
+  };
+  attachClosest(doc.documentElement);
+  attachClosest(doc.body);
+  attachClosest(ib);
+  attachClosest(ed);
+
+  const docListeners = new Map();
+  const origDocAdd = typeof doc.addEventListener === 'function' ? doc.addEventListener.bind(doc) : null;
+  const origDocRm = typeof doc.removeEventListener === 'function' ? doc.removeEventListener.bind(doc) : null;
+  doc.addEventListener = (type, fn, opts) => {
+    if (!docListeners.has(type)) docListeners.set(type, new Set());
+    docListeners.get(type).add(fn);
+    return origDocAdd?.(type, fn, opts);
+  };
+  doc.removeEventListener = (type, fn, opts) => {
+    docListeners.get(type)?.delete(fn);
+    return origDocRm?.(type, fn, opts);
+  };
+  const emitDoc = (type, ev) => {
+    for (const fn of [...(docListeners.get(type) || [])]) fn({ type, preventDefault() {}, stopPropagation() {}, ...ev });
+  };
+
+  const mockBus = {
+    subscribe: () => () => {},
+    scheduleTask: () => {},
+    cancelGroup() {},
+    cancelTask() {},
+    measure: (_k, fn) => fn?.(),
+    mutate: (_k, fn) => fn?.(),
+    isBusy: () => false,
+    isStreaming: () => false,
+  };
+  let mountedOpts = null;
+  let snowDestroyed = 0;
+  let interactionMarks = 0;
+  const shedQueued = [];
+  let shedBridgeOpts = null;
+
+  const win = {
+    document: doc,
+    location: { href: 'vscode-file://host/workbench.html' },
+    performance: { now: () => 1000 },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    requestAnimationFrame: () => 1,
+    cancelAnimationFrame: () => {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    addEventListener() {},
+    removeEventListener() {},
+    __agDomBus: mockBus,
+    __agPrismDomBus: mockBus,
+    __agPrismSnowEnhancerFactory: {
+      mountHolidaySnowEnhancer: (opts) => {
+        mountedOpts = opts;
+        return {
+          getStatus: () => ({ status: snowDestroyed ? 'destroyed' : 'active' }),
+          syncState() {},
+          markInteraction: () => { interactionMarks++; },
+          invalidateRects() {},
+          destroy: () => { snowDestroyed++; },
+        };
+      },
+    },
+    __agPrismSmoothCaret: {
+      createTypingShedBridge: (opts) => {
+        shedBridgeOpts = opts;
+        return { queue: (ev, tgt) => shedQueued.push({ type: ev?.type, tgt }), dispose() {} };
+      },
+      createSmoothCaretController: () => ({
+        measureSnapshot: () => [],
+        applyMutations() {},
+        sync() {},
+        queue() {},
+        invalidateLayout() {},
+        teardown() {},
+      }),
+    },
+  };
+  win.window = win;
+  win.globalThis = win;
+
+  const sb = {
+    window: win, globalThis: win, document: doc,
+    performance: win.performance, matchMedia: win.matchMedia, getComputedStyle: win.getComputedStyle,
+    requestAnimationFrame: win.requestAnimationFrame, cancelAnimationFrame: win.cancelAnimationFrame,
+    setTimeout: win.setTimeout, clearTimeout: win.clearTimeout,
+    setInterval: win.setInterval, clearInterval: win.clearInterval, console,
+  };
+  vm.runInNewContext(uiSrc, sb, { filename: 'ui-runtime.js' });
+  win.__agCsUiMain({ theme: 'dark', composerRestyle: false, motionLevel: 'off', smoothCaret: true });
+
+  assert.ok(mountedOpts, 'SnowEnhancer must mount even with composerRestyle=false & motionLevel=off');
+  assert.equal(mountedOpts.getDomBus?.(), mockBus, 'SnowEnhancer must receive live getDomBus() reference');
+  assert.ok(shedBridgeOpts && typeof shedBridgeOpts.getSnowEnhancer === 'function', 'TypingShedBridge must wire getSnowEnhancer');
+  assert.equal(shedBridgeOpts.getSnowEnhancer(), win.__agPrismSnowEnhancer);
+
+  doc.activeElement = ed;
+  emitDoc('input', { target: ed });
+  emitDoc('compositionend', { target: ed });
+  emitDoc('pointerdown', { target: ed });
+  assert.deepEqual(shedQueued.map((q) => q.type), ['input', 'compositionend'], 'Both input & compositionend inside input-box must trigger typing shed bridge');
+  assert.ok(interactionMarks >= 1, 'Interaction inside input-box must invoke SnowEnhancer.markInteraction()');
+
+  win.__agPrism.destroy();
+  assert.equal(snowDestroyed, 1, 'destroy() must tear down SnowEnhancer');
+  assert.equal('__agPrismSnowEnhancer' in win, false, 'destroy() must delete window.__agPrismSnowEnhancer');
 });
 
 test('W2: Clawd winter pixel decor aligns to PX=3 grid, preserves winter=false baseline, adapts poses, clears 0-residue on winter=false, and adds 0 config keys', () => {

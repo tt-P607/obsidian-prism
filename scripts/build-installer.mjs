@@ -18,6 +18,7 @@ import {
   VALIDATORS,
   createManifest,
   resolveActiveConfigPayload,
+  readCompiledCssForInstaller,
   collectOptionalOmniTopEntries,
   collectNativePluginEntries,
   assembleInstallerPayload,
@@ -49,7 +50,7 @@ function resolveBuildVersion(overrideVersion = null) {
       }
     } catch {}
   }
-  const parsed = parseSemver(raw || cdp.PLUGIN_VERSION || '1.1.7-beta.2');
+  const parsed = parseSemver(raw || cdp.PLUGIN_VERSION || '1.1.7-beta.6');
   if (!parsed) {
     throw new Error(`Invalid package version for PE metadata: "${raw}"`);
   }
@@ -81,6 +82,21 @@ function generateAssemblyInfoCs({ title, description, version, windows4 }) {
   ].join('\n');
 }
 
+function collectCsSources(dirRel, { exclude = [] } = {}) {
+  const absDir = path.join(ROOT_DIR, dirRel);
+  const excluded = new Set(exclude.map((name) => name.toLowerCase()));
+  const files = fs
+    .readdirSync(absDir, { withFileTypes: true })
+    .filter((ent) => ent.isFile() && ent.name.endsWith('.cs') && !excluded.has(ent.name.toLowerCase()))
+    .map((ent) => ent.name)
+    .sort((a, b) => (a < b ? -1 : (a > b ? 1 : 0)))
+    .map((name) => path.join(absDir, name));
+  if (files.length === 0) {
+    throw new Error(`No C# source files found in ${dirRel}`);
+  }
+  return files;
+}
+
 function compileWatcherBinary({ csc, icoPath, stageDir, watcherOut, verInfo }) {
   const watcherAsmInfoPath = path.join(stageDir, 'WatcherAssemblyInfo.cs');
   fs.writeFileSync(
@@ -98,14 +114,8 @@ function compileWatcherBinary({ csc, icoPath, stageDir, watcherOut, verInfo }) {
   if (!fs.existsSync(watcherManifest)) {
     throw new Error(`Missing watcher application manifest: ${watcherManifest}`);
   }
-  const commonGeneratedSsot = path.join(ROOT_DIR, 'installer', 'common', 'GeneratedSsot.g.cs');
-  const commonMiniJson = path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs');
-  const commonCdpClient = path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs');
-  const commonWindowsShortcut = path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs');
-  const commonRuntimeChannels = path.join(ROOT_DIR, 'installer', 'common', 'RuntimeChannels.cs');
-  const watcherMain = path.join(ROOT_DIR, 'installer', 'watcher', 'Program.cs');
-  const watcherOneShot = path.join(ROOT_DIR, 'installer', 'watcher', 'OneShotRelaunch.cs');
-  const watcherPicker = path.join(ROOT_DIR, 'installer', 'watcher', 'FilePicker.cs');
+  const commonCsFiles = collectCsSources('installer/common', { exclude: ['InstallManifest.cs'] });
+  const watcherCsFiles = collectCsSources('installer/watcher');
 
   execFileSync(csc, [
     '/nologo',
@@ -123,14 +133,8 @@ function compileWatcherBinary({ csc, icoPath, stageDir, watcherOut, verInfo }) {
     '/r:System.Net.Http.dll',
     '/r:System.Windows.Forms.dll',
     watcherAsmInfoPath,
-    commonGeneratedSsot,
-    commonMiniJson,
-    commonCdpClient,
-    commonWindowsShortcut,
-    commonRuntimeChannels,
-    watcherMain,
-    watcherOneShot,
-    watcherPicker,
+    ...commonCsFiles,
+    ...watcherCsFiles,
   ], { stdio: 'inherit' });
 }
 
@@ -180,6 +184,7 @@ function buildInstaller({
   watcherOnly = false,
   prebuiltWatcherPath = null,
   version = null,
+  useEsbuild = true,
 } = {}) {
   if (watcherOnly) {
     return buildWatcher({ outputPath, version });
@@ -206,13 +211,19 @@ function buildInstaller({
     }
 
     const activeConfigPayload = resolveActiveConfigPayload(configPath);
-    const optionalOmniTopEntries = collectOptionalOmniTopEntries();
+    const compiledCss = readCompiledCssForInstaller({ useEsbuild });
+    const optionalOmniTopEntries = collectOptionalOmniTopEntries({ useEsbuild });
+    const esbuildSavedBytes =
+      compiledCss.savedBytes +
+      optionalOmniTopEntries.reduce((acc, item) => acc + (Number(item.savedBytes) || 0), 0);
+    const usedEsbuild =
+      compiledCss.usedEsbuild || optionalOmniTopEntries.some((item) => Boolean(item.usedEsbuild));
     const watcherBytes = fs.readFileSync(watcherPath);
 
     const topEntries = [
       { name: 'obsidian-prism-watcher.exe', data: watcherBytes },
       { name: 'manifest.json', data: Buffer.from(manifestJson, 'utf8') },
-      { name: 'style.css', data: Buffer.from(cdp.readCss(), 'utf8') },
+      { name: 'style.css', data: compiledCss.data },
       { name: 'config.json', data: activeConfigPayload },
       { name: 'config.example.json', data: fs.readFileSync(path.join(ROOT_DIR, 'config.example.json')) },
       ...manifest.parts.map((part) => ({
@@ -240,13 +251,8 @@ function buildInstaller({
     );
 
     const setupManifest = path.join(ROOT_DIR, 'installer', 'setup', 'app.manifest');
-    const commonGeneratedSsot = path.join(ROOT_DIR, 'installer', 'common', 'GeneratedSsot.g.cs');
-    const commonMiniJson = path.join(ROOT_DIR, 'installer', 'common', 'MiniJson.cs');
-    const commonCdpClient = path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs');
-    const commonWindowsShortcut = path.join(ROOT_DIR, 'installer', 'common', 'WindowsShortcut.cs');
-    const commonRuntimeChannels = path.join(ROOT_DIR, 'installer', 'common', 'RuntimeChannels.cs');
-    const commonInstallManifest = path.join(ROOT_DIR, 'installer', 'common', 'InstallManifest.cs');
-    const setupMain = path.join(ROOT_DIR, 'installer', 'setup', 'Program.cs');
+    const commonCsFiles = collectCsSources('installer/common');
+    const setupCsFiles = collectCsSources('installer/setup');
     const tempOut = path.join(stageDir, 'installer.exe');
 
     execFileSync(csc, [
@@ -268,13 +274,8 @@ function buildInstaller({
       '/r:System.Net.Http.dll',
       '/r:System.Windows.Forms.dll',
       installerAsmInfoPath,
-      commonGeneratedSsot,
-      commonMiniJson,
-      commonCdpClient,
-      commonWindowsShortcut,
-      commonRuntimeChannels,
-      commonInstallManifest,
-      setupMain,
+      ...commonCsFiles,
+      ...setupCsFiles,
     ], { stdio: 'inherit' });
 
     fs.mkdirSync(path.dirname(outputPath), { recursive: true });
@@ -290,6 +291,8 @@ function buildInstaller({
       version: verInfo.version,
       windows4: verInfo.windows4,
       usedPrebuiltWatcher: Boolean(prebuiltWatcherPath),
+      usedEsbuild,
+      esbuildSavedBytes,
     };
   } finally {
     fs.rmSync(stageDir, { recursive: true, force: true });
@@ -302,6 +305,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   let watcherOnly = false;
   let prebuiltWatcherPath = null;
   let version = null;
+  let useEsbuild = true;
   for (let i = 0; i < args.length; i++) {
     if ((args[i] === '--out' || args[i] === '-o') && i + 1 < args.length) {
       outputPath = path.resolve(args[++i]);
@@ -311,6 +315,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
       prebuiltWatcherPath = path.resolve(args[++i]);
     } else if (args[i] === '--version' && i + 1 < args.length) {
       version = args[++i];
+    } else if (args[i] === '--no-esbuild') {
+      useEsbuild = false;
     }
   }
   if (watcherOnly && prebuiltWatcherPath) {
@@ -321,22 +327,24 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
       ? path.join(ROOT_DIR, 'dist', 'obsidian-prism-watcher.exe')
       : path.join(ROOT_DIR, 'installer.exe')
   );
-  const res = buildInstaller({ outputPath: finalOut, watcherOnly, prebuiltWatcherPath, version });
+  const res = buildInstaller({ outputPath: finalOut, watcherOnly, prebuiltWatcherPath, version, useEsbuild });
   if (watcherOnly) {
     console.log(
       `[✓] Built watcher ${res.outputPath} (${(res.sizeBytes / 1024).toFixed(1)} KB; v${res.version} / PE ${res.windows4})`
     );
   } else {
+    const esbuildMsg = res.usedEsbuild ? `, esbuild+B91 -${res.esbuildSavedBytes} B` : ', native zero-dep';
     console.log(
       `[✓] Built ${res.outputPath} (${(res.sizeBytes / 1024).toFixed(1)} KB; ` +
       `payload ${(res.payloadZipBytes / 1024).toFixed(1)} KB, ${res.fileCount} files; ` +
-      `v${res.version} / PE ${res.windows4}${res.usedPrebuiltWatcher ? ', prebuilt watcher' : ''})`
+      `v${res.version} / PE ${res.windows4}${res.usedPrebuiltWatcher ? ', prebuilt watcher' : ''}${esbuildMsg})`
     );
   }
 }
 
 export {
   VALIDATORS,
+  collectCsSources,
   generateAssemblyInfoCs,
   buildWatcher,
   buildInstaller,

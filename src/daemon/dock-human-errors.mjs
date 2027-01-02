@@ -3,6 +3,7 @@ import { DLC_ACTION_IDS, DLC_COPY } from './dock-dlc-errors.mjs';
 
 const CORE_ACTION_IDS = Object.freeze({
   "auth_invalid": "review-key",
+  "waf_blocked": "open-proxy",
   "rate_limited": "retry",
   "network_unreachable": "open-proxy",
   "proxy_error": "open-proxy",
@@ -30,6 +31,7 @@ const ERROR_CODES = Object.keys(ACTION_IDS);
 const CORE_COPY = {
   "en": [
     ["Credentials rejected.","The API key is invalid or lacks permission.","Check the API key and its permissions."],
+    ["Blocked by provider firewall.","The endpoint returned an HTML 403 security page (WAF/Cloudflare) instead of an API response.","Check your proxy or exit IP, or verify the provider's firewall rules."],
     ["Requests are limited.","The service reached its request or quota limit.","Wait a moment and retry."],
     ["Cannot reach the service.","The connection failed or was interrupted.","Check the proxy settings and retry."],
     ["Proxy request failed.","The proxy could not forward the request.","Check the proxy settings."],
@@ -50,6 +52,7 @@ const CORE_COPY = {
   ],
   "zh-CN": [
     ["认证失败。","API 密钥无效或权限不足。","检查密钥和权限。"],
+    ["请求被服务商防火墙拦截。","目标接口返回了 HTTP 403 HTML 拦截页（如 Cloudflare/WAF），并非 API 密钥校验响应。","请检查代理节点或出口 IP，或确认服务商防火墙限制后重试。"],
     ["请求受限。","请求次数或额度已达上限。","稍等片刻再试。"],
     ["无法连接服务。","连接失败或已中断。","检查代理设置后重试。"],
     ["代理请求失败。","代理无法转发请求。","检查代理设置。"],
@@ -70,6 +73,7 @@ const CORE_COPY = {
   ],
   "zh-TW": [
     ["驗證失敗。","API 金鑰無效或權限不足。","檢查金鑰與權限。"],
+    ["請求遭服務商防火牆封鎖。","目標端點傳回 HTTP 403 HTML 攔截頁（如 Cloudflare/WAF），並非 API 金鑰驗證回應。","請檢查代理伺服器或出口 IP，或確認服務商防火牆限制後再試。"],
     ["請求受限。","請求次數或用量已達上限。","稍候再試。"],
     ["無法連線至服務。","連線失敗或已中斷。","檢查代理伺服器設定後再試。"],
     ["代理伺服器請求失敗。","代理伺服器無法轉送請求。","檢查代理伺服器設定。"],
@@ -90,6 +94,7 @@ const CORE_COPY = {
   ],
   "ja": [
     ["認証に失敗しました。","API キーが無効か、権限が不足しています。","キーと権限を確認してください。"],
+    ["プロバイダーのファイアウォールにより遮断されました。","API 応答ではなく HTTP 403 の HTML 保護ページ（Cloudflare/WAF 等）が返されました。","プロキシ設定や出口 IP、またはプロバイダー側のアクセス制限を確認して再試行してください。"],
     ["リクエストが制限されました。","リクエスト数または利用枠の上限に達しました。","しばらく待ってから再試行してください。"],
     ["サービスに接続できません。","接続に失敗したか、切断されました。","プロキシ設定を確認して再試行してください。"],
     ["プロキシ経由の通信に失敗しました。","プロキシがリクエストを転送できませんでした。","プロキシ設定を確認してください。"],
@@ -110,6 +115,7 @@ const CORE_COPY = {
   ],
   "ko": [
     ["인증에 실패했습니다.","API 키가 잘못되었거나 권한이 부족합니다.","키와 권한을 확인하세요."],
+    ["서비스 방화벽에 의해 차단되었습니다.","API 응답 대신 HTTP 403 HTML 보안 페이지(Cloudflare/WAF 등)가 반환되었습니다.","프록시 설정이나 출구 IP, 또는 제공업체의 방화벽 제한을 확인한 뒤 다시 시도하세요."],
     ["요청이 제한되었습니다.","요청 횟수 또는 사용량 한도에 도달했습니다.","잠시 뒤 다시 시도하세요."],
     ["서비스에 연결할 수 없습니다.","연결이 실패했거나 끊겼습니다.","프록시 설정을 확인하고 다시 시도하세요."],
     ["프록시 요청에 실패했습니다.","프록시가 요청을 전달하지 못했습니다.","프록시 설정을 확인하세요."],
@@ -130,6 +136,7 @@ const CORE_COPY = {
   ],
   "es": [
     ["Credenciales rechazadas.","La clave de API no es válida o le faltan permisos.","Revisa la clave y sus permisos."],
+    ["Bloqueado por el cortafuegos del proveedor.","El servicio devolvió una página HTML 403 (Cloudflare/WAF) en lugar de una respuesta de API.","Revisa el proxy o tu IP de salida y verifica las reglas del cortafuegos del proveedor."],
     ["Solicitudes limitadas.","Se alcanzó el límite de solicitudes o de uso.","Espera un momento y vuelve a intentarlo."],
     ["No se pudo conectar con el servicio.","La conexión falló o se interrumpió.","Revisa los ajustes del proxy y vuelve a intentarlo."],
     ["Falló la solicitud al proxy.","El proxy no pudo reenviar la solicitud.","Revisa los ajustes del proxy."],
@@ -150,6 +157,7 @@ const CORE_COPY = {
   ],
   "fr": [
     ["Identifiants refusés.","La clé API est invalide ou les autorisations sont insuffisantes.","Vérifiez la clé et ses autorisations."],
+    ["Requête bloquée par le pare-feu du fournisseur.","Le service a renvoyé une page HTML 403 (Cloudflare/WAF) au lieu d’une réponse API.","Vérifiez les paramètres du proxy ou l’IP de sortie, puis réessayez."],
     ["Requêtes limitées.","La limite de requêtes ou le quota est atteint.","Patientez un instant et réessayez."],
     ["Impossible de joindre le service.","La connexion a échoué ou a été interrompue.","Vérifiez les paramètres du proxy et réessayez."],
     ["Échec de la requête via le proxy.","Le proxy n’a pas pu transmettre la requête.","Vérifiez les paramètres du proxy."],
@@ -170,6 +178,7 @@ const CORE_COPY = {
   ],
   "de": [
     ["Anmeldedaten abgelehnt.","Der API-Schlüssel ist ungültig oder hat zu wenige Berechtigungen.","Prüfen Sie den Schlüssel und seine Berechtigungen."],
+    ["Von der Anbieter-Firewall blockiert.","Der Endpunkt hat eine HTML-403-Schutzseite (Cloudflare/WAF) statt einer API-Antwort geliefert.","Prüfen Sie Proxy-Einstellungen oder Ausgangs-IP und versuchen Sie es erneut."],
     ["Anfragen werden begrenzt.","Das Anfrage- oder Nutzungslimit wurde erreicht.","Warten Sie kurz und versuchen Sie es erneut."],
     ["Der Dienst ist nicht erreichbar.","Die Verbindung ist fehlgeschlagen oder wurde unterbrochen.","Prüfen Sie die Proxy-Einstellungen und versuchen Sie es erneut."],
     ["Die Proxy-Anfrage ist fehlgeschlagen.","Der Proxy konnte die Anfrage nicht weiterleiten.","Prüfen Sie die Proxy-Einstellungen."],
@@ -190,6 +199,7 @@ const CORE_COPY = {
   ],
   "tr": [
     ["Kimlik bilgileri reddedildi.","API anahtarı geçersiz veya izinleri yetersiz.","Anahtarı ve izinlerini kontrol edin."],
+    ["Sağlayıcı güvenlik duvarı tarafından engellendi.","Uç nokta bir API yanıtı yerine HTTP 403 HTML koruma sayfası (Cloudflare/WAF) döndürdü.","Proxy ayarlarınızı veya çıkış IP'nizi kontrol edip tekrar deneyin."],
     ["İstekler sınırlandı.","İstek veya kullanım sınırına ulaşıldı.","Biraz bekleyip tekrar deneyin."],
     ["Hizmete ulaşılamadı.","Bağlantı kurulamadı veya kesildi.","Proxy ayarlarını kontrol edip tekrar deneyin."],
     ["Proxy isteği başarısız oldu.","Proxy isteği iletemedi.","Proxy ayarlarını kontrol edin."],
@@ -210,6 +220,7 @@ const CORE_COPY = {
   ],
   "vi": [
     ["Thông tin xác thực bị từ chối.","API key không hợp lệ hoặc thiếu quyền truy cập.","Kiểm tra lại API key và quyền của khóa."],
+    ["Bị tường lửa của nhà cung cấp chặn.","Máy chủ trả về trang HTML 403 (Cloudflare/WAF) thay vì phản hồi API.","Kiểm tra cài đặt proxy hoặc IP đầu ra rồi thử lại."],
     ["Yêu cầu bị giới hạn.","Dịch vụ đã chạm giới hạn lượt gọi hoặc quota.","Chờ một lát rồi thử lại."],
     ["Không thể kết nối dịch vụ.","Kết nối thất bại hoặc bị gián đoạn.","Kiểm tra cài đặt proxy rồi thử lại."],
     ["Yêu cầu qua proxy thất bại.","Proxy không thể chuyển tiếp yêu cầu.","Kiểm tra lại cài đặt proxy."],
@@ -230,6 +241,7 @@ const CORE_COPY = {
   ],
   "pt-BR": [
     ["Credenciais rejeitadas.","A chave de API é inválida ou não tem permissão.","Verifique a chave de API e suas permissões."],
+    ["Bloqueado pelo firewall do provedor.","O endpoint retornou uma página HTML 403 (Cloudflare/WAF) em vez de uma resposta da API.","Verifique o proxy ou o IP de saída e tente novamente."],
     ["Solicitação limitada.","O serviço atingiu o limite de requisições ou cota.","Aguarde um momento e tente novamente."],
     ["Não foi possível conectar ao serviço.","A conexão falhou ou foi interrompida.","Verifique as configurações de proxy e tente novamente."],
     ["Falha na solicitação via proxy.","O proxy não conseguiu encaminhar a solicitação.","Verifique as configurações de proxy."],
@@ -250,6 +262,7 @@ const CORE_COPY = {
   ],
   ru: [
     ["Учётные данные отклонены.","API-ключ недействителен или не хватает прав.","Проверьте API-ключ и его разрешения."],
+    ["Запрос заблокирован межсетевым экраном провайдера.","Сервер вернул HTML-страницу 403 (Cloudflare/WAF) вместо ответа API.","Проверьте настройки прокси или выходной IP и повторите попытку."],
     ["Превышен лимит запросов.","Сервис достиг лимита запросов или квоты.","Подождите немного и повторите попытку."],
     ["Не удалось подключиться к сервису.","Соединение не установлено или прервано.","Проверьте настройки прокси и повторите."],
     ["Ошибка запроса через прокси.","Прокси-сервер не смог переслать запрос.","Проверьте настройки прокси."],

@@ -86,10 +86,6 @@
         rest = rest.replace(/\//g, '\\');
       }
       pathStr = rest;
-    } else {
-      try {
-        if (/%[0-9A-Fa-f]{2}/.test(pathStr)) pathStr = decodeURIComponent(pathStr);
-      } catch (_) {}
     }
     const post = splitPathAndLineRange(pathStr);
     return {

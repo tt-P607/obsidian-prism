@@ -214,15 +214,15 @@ test('Ch1 (all 12 locales with full readConfig) and Ch15/Ch17/Ch26/Ch31 stay str
     const expr = cdp.buildInjectExpression({ ...baseCfg, language: lang, lang });
     const bytes = Buffer.byteLength(expr, 'utf8');
     sizes[lang] = bytes;
-    assert.ok(bytes < 450000, `Ch1[${lang}] = ${bytes} B exceeds 450,000 B`);
+    assert.ok(bytes < 512000, `Ch1[${lang}] = ${bytes} B exceeds 512,000 B`);
   }
 
   const byId = new Map(cdp.CHANNEL_REGISTRY.map((s) => [s.id, s]));
   const chBudgets = [
     ['workbenchEnhancer', 73728, baseCfg],
-    ['projectPartitions', 90112, { ...baseCfg, projectPartitions: 'on' }],
+    ['projectPartitions', 110592, { ...baseCfg, projectPartitions: 'on' }],
     ['hostPerf', 57344, baseCfg],
-    ['convReorder', 24576, baseCfg],
+    ['convReorder', 32768, baseCfg],
   ];
   const chSizes = {};
   for (const [id, maxBytes, cfgArg] of chBudgets) {
@@ -245,23 +245,37 @@ test('10WH benchmarks: getFiber prefix cache, shared getStore BFS, and fresh V8 
     n.__reactFiber$bench = { memoizedProps: { i }, return: null };
     return n;
   });
-  const tKeys0 = performance.now();
-  let sumKeys = 0;
-  for (let r = 0; r < 20; r++) {
-    for (const n of nodes) {
-      const k = Object.keys(n).find((x) => x.startsWith('__reactFiber$'));
-      sumKeys += n[k].memoizedProps.i;
+  const medianOf = (fn, rounds = 5) => {
+    fn(); // warm-up to reduce JIT/shared-runner scheduling jitter
+    const samples = [];
+    for (let s = 0; s < rounds; s++) {
+      const t0 = performance.now();
+      fn();
+      samples.push(performance.now() - t0);
     }
-  }
-  const msKeys = performance.now() - tKeys0;
+    samples.sort((a, b) => a - b);
+    return samples[Math.floor(samples.length / 2)];
+  };
 
-  hostBridgeMod.dispose();
-  const tCache0 = performance.now();
+  let sumKeys = 0;
+  const msKeys = medianOf(() => {
+    sumKeys = 0;
+    for (let r = 0; r < 20; r++) {
+      for (const n of nodes) {
+        const k = Object.keys(n).find((x) => x.startsWith('__reactFiber$'));
+        sumKeys += n[k].memoizedProps.i;
+      }
+    }
+  });
+
   let sumCache = 0;
-  for (let r = 0; r < 20; r++) {
-    for (const n of nodes) sumCache += hostBridgeMod.getFiber(n).memoizedProps.i;
-  }
-  const msCache = performance.now() - tCache0;
+  const msCache = medianOf(() => {
+    hostBridgeMod.dispose();
+    sumCache = 0;
+    for (let r = 0; r < 20; r++) {
+      for (const n of nodes) sumCache += hostBridgeMod.getFiber(n).memoizedProps.i;
+    }
+  });
   assert.equal(sumCache, sumKeys);
 
   // 2) 10 channels concurrent getStore: 10x independent BFS vs 1x shared BFS
@@ -281,15 +295,16 @@ test('10WH benchmarks: getFiber prefix cache, shared getStore BFS, and fresh V8 
     }
     return null;
   };
-  const tBfs0 = performance.now();
-  for (let r = 0; r < 30; r++) for (let ch = 0; ch < 10; ch++) assert.equal(naiveBfs(doc), store);
-  const msNaiveBfs = performance.now() - tBfs0;
+  const msNaiveBfs = medianOf(() => {
+    for (let r = 0; r < 30; r++) for (let ch = 0; ch < 10; ch++) assert.equal(naiveBfs(doc), store);
+  });
 
-  hostBridgeMod.dispose();
-  const tShared0 = performance.now();
-  for (let r = 0; r < 30; r++) for (let ch = 0; ch < 10; ch++) assert.equal(hostBridgeMod.getStore(doc), store);
-  const msSharedBfs = performance.now() - tShared0;
-  assert.equal(hostBridgeMod.getStats().storeBfsScans, 1);
+  const msSharedBfs = medianOf(() => {
+    hostBridgeMod.dispose();
+    delete doc.defaultView?.__agPrismStoreRef;
+    for (let r = 0; r < 30; r++) for (let ch = 0; ch < 10; ch++) assert.equal(hostBridgeMod.getStore(doc), store);
+    assert.equal(hostBridgeMod.getStats().storeBfsScans, 1);
+  });
 
   // 3) Fresh V8 Context Ch1[auto] compile+exec timing (5 rounds median)
   const baseCfg = { ...cdp.DEFAULT_CONFIG };

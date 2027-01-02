@@ -21,7 +21,7 @@ import {
 } from '../security/net-guard.mjs';
 import {
   applyProviderCompatHeaders, changeProfileAvailability, cleanProfileInput, clearAllProfileApiKeys, commitBindings, fetchModels,
-  maskApiKey, PAUSED_NEEDS_PROFILE, pinnedProbeRequest, reconcileProfileModelOverrides,
+  isHtmlFirewallBlock, maskApiKey, PAUSED_NEEDS_PROFILE, pinnedProbeRequest, reconcileProfileModelOverrides,
   redactProfileSecrets, requestModelsViaProxy, resolveConfiguredProxy, resolveConfiguredProxyMode, undoDeleteProfile, validateAndSaveProfile,
 } from './llm-profiles-ops.mjs';
 import {
@@ -730,10 +730,14 @@ export class LlmProfilesService {
       if (!res.ok) {
         let rawBody = '';
         try { if (typeof res.text === 'function') rawBody = (await res.text()).slice(0, 4096); } catch {}
+        const contentType = typeof res.headers?.get === 'function'
+          ? String(res.headers.get('content-type') || '')
+          : String(res.headers?.['content-type'] || '');
+        const wafBlocked = isHtmlFirewallBlock(res.status, rawBody, contentType);
         const snippet = redactProfileSecrets(rawBody, secrets).slice(0, MAX_ERROR_BODY_BYTES).trim();
         const safeErr = snippet ? `HTTP ${res.status}: ${snippet}` : `HTTP ${res.status}`;
         this._logError('test-http', safeErr, target.apiKey);
-        return { ok: false, status: res.status, latencyMs, error: safeErr };
+        return { ok: false, ...(wafBlocked ? { code: 'waf_blocked' } : {}), status: res.status, latencyMs, error: safeErr };
       }
       let models;
       if (opts.readModels) {

@@ -5,6 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -302,7 +303,7 @@ test('Issue #57: ui-runtime marks .md-table-host turns & collapsible bodies with
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
 
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   vm.runInNewContext(uiSrc, sandbox);
   sandbox.__agCsUiMain({ language: 'en', motionLevel: 'standard' });
 
@@ -518,7 +519,7 @@ test('Channel 10 hot-reload: updating window.__agDualMascotRig and calling sync(
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
 
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   vm.runInNewContext(uiSrc, sandbox);
   sandbox.__agCsUiMain({ language: 'en', mascot: 'crab', motionLevel: 'standard' });
 

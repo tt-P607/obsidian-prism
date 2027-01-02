@@ -242,7 +242,8 @@ function makeFakeElement(tag, docRef, opts = {}) {
 
 // ── 1 & 2: Issue #97 主页闪烁修复 + 原地 resize 不销毁重建 WebGL2 + 0fps 休眠 ──
 test('Performance Fitness 1 & 2: home-ripple-host 120ms resize debounce, in-place WebGL2 resize (0 program rebuild), sync wake(true) anti-flicker, and strict 0fps sleep', () => {
-  const rippleCoreSrc = fs.readFileSync(path.join(ROOT, 'ripple-core.js'), 'utf8');
+const { assembleRippleCoreSource } = require(path.join(ROOT, 'src', 'utils', 'ripple-core-assembler.cjs'));
+  const rippleCoreSrc = assembleRippleCoreSource(ROOT);
   const hostSrc = fs.readFileSync(path.join(ROOT, 'home-ripple-host.js'), 'utf8');
   const workerSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'ripple-worker.js'), 'utf8');
   const clock = makeClock(1000);
@@ -789,7 +790,7 @@ test('Performance Fitness 5: ripple-core fbm3/mediump/ign, vial-core layered zer
   assert.ok(hFrag.includes('glow * topFeather < 0.0008'), 'Must include PR #103 transparent fragment early-out');
   assert.ok(hFrag.includes('dotMsk > 0.001 ? halftone('), 'Must guard halftone() with dotMsk > 0.001');
 
-  const rawRipple = fs.readFileSync(path.join(ROOT, 'ripple-core.js'), 'utf8');
+  const rawRipple = require(path.join(ROOT, 'src', 'utils', 'ripple-core-assembler.cjs')).assembleRippleCoreSource(ROOT);
   assert.ok(rawRipple.includes('const FRAGMENT_SHADER = `#version 300 es\nprecision mediump float;'), 'ASCII FRAGMENT_SHADER must use precision mediump float');
   assert.ok(rawRipple.includes('uniform highp vec2 size;'), 'ASCII FRAGMENT_SHADER must keep highp vec2 coords');
 
@@ -1014,8 +1015,8 @@ test('Performance Fitness 7: ui-runtime resolveHomeStudioCtl disposes and recrea
   api.destroy();
 });
 
-// ── 8: R2 永久性能红线门禁（V8 .prop IC / 0 preserveDrawingBuffer:true / 暗色 CSS <180KB + wallpaper 不写 html.style / Canvas 瘦身 + stub <2KB）──
-test('Performance Fitness 8 (R2 Permanent Redlines): V8 .prop IC lock, 0 preserveDrawingBuffer:true, dark CSS <180KB + wallpaper no html.style, lazy miniCrabs + single-canvas vial + stub <2KB', () => {
+// ── 8: R2 永久性能红线门禁（V8 .prop IC / 0 preserveDrawingBuffer:true / 暗色 CSS <180KB + wallpaper 不写 html.style / Canvas 瘦身 + stub <4KB (ADR-008)）──
+test('Performance Fitness 8 (R2 Permanent Redlines): V8 .prop IC lock, 0 preserveDrawingBuffer:true, dark CSS <180KB + wallpaper no html.style, lazy miniCrabs + single-canvas vial + stub <4KB', () => {
   const cdp = require(path.join(ROOT, 'cdp.js'));
   const cssPack = require(path.join(ROOT, 'src', 'compiler', 'css-pack.cjs'));
   const cssFlatten = require(path.join(ROOT, 'src', 'compiler', 'css-flatten.cjs'));
@@ -1038,10 +1039,12 @@ test('Performance Fitness 8 (R2 Permanent Redlines): V8 .prop IC lock, 0 preserv
     'src/runtime/ripple-worker.js',
     'crystal-prism-core.js',
     'vial-core.js',
-    'vendor/periodic-picker/keyboard-3d-gl.js',
+    'vendor/periodic-picker/gl/14-renderer-state-and-bounds.js',
   ];
   for (const rel of webglRuntimeFiles) {
-    const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    const src = rel === 'ripple-core.js'
+      ? require(path.join(ROOT, 'src', 'utils', 'ripple-core-assembler.cjs')).assembleRippleCoreSource(ROOT)
+      : fs.readFileSync(path.join(ROOT, rel), 'utf8');
     assert.equal(/preserveDrawingBuffer\s*:\s*true/.test(src), false, `${rel} must NEVER use preserveDrawingBuffer: true`);
     assert.ok(/preserveDrawingBuffer\s*:\s*false/.test(src), `${rel} must explicitly specify preserveDrawingBuffer: false`);
   }
@@ -1095,7 +1098,7 @@ test('Performance Fitness 8 (R2 Permanent Redlines): V8 .prop IC lock, 0 preserv
   assert.ok(wpRoot && wpRoot.style['--ag-prism-wp-opacity'] === '0.4', 'wallpaper-client.js must sink --ag-prism-wp-* onto #ag-prism-wallpaper-root');
   wp.destroy();
 
-  // 8d) dual-mascot-rig miniCrabs 惰性 0 Canvas + vial-core 单 Canvas 纹理叠加 0 drawImage + periodic-picker-stub.js < 2048 B
+  // 8d) dual-mascot-rig miniCrabs 惰性 0 Canvas + vial-core 单 Canvas 纹理叠加 0 drawImage + periodic-picker-stub.js < 4096 B (ADR-008)
   const rig = require(path.join(ROOT, 'dual-mascot-rig.js'));
   const mDoc = { hidden: false };
   const mHtml = makeFakeElement('html', mDoc);

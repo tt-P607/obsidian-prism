@@ -20,6 +20,7 @@ struct BareLaunchRelaunchPolicy {
     static let defaultBurstWindowSeconds: TimeInterval = 60.0
     static let defaultMaxRelaunchesPerWindow = 5
     static let defaultMaxColdStartUptimeMs: Int64 = 5000
+    static let defaultStartupSweepMaxUptimeMs: Int64 = 45000
 
     let unconfirmedCooldownSeconds: TimeInterval
     let burstWindowSeconds: TimeInterval
@@ -94,21 +95,24 @@ extension CdpHelper {
         }
     }
 
-    static func processElapsedMsForPid(_ pid: Int32) -> Int64? {
-        guard pid > 0 else { return nil }
-        let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/bin/ps")
-        proc.arguments = ["-p", String(pid), "-o", "etime="]
-        do {
-            let data = try CdpHelper.readProcessOutput(proc)
-            guard proc.terminationStatus == 0,
-                  let out = String(data: data, encoding: .utf8) else { return nil }
-            let trimmed = out.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { return nil }
-            return max(0, parseBsdElapsedSeconds(trimmed) * 1000)
-        } catch {
-            return nil
-        }
+    static func isCurrentBareInstance(_ host: BareHostAppInfo) -> Bool {
+        #if canImport(AppKit)
+        guard let app = NSRunningApplication(processIdentifier: host.pid),
+              !app.isTerminated, app.bundleIdentifier == antigravityBundleId,
+              let started = app.launchDate,
+              Int64(started.timeIntervalSince1970 * 1000) == host.startTimeMs,
+              let cmd = commandLineForPid(host.pid),
+              !hasRemoteDebuggingPortFlag(cmd), !hasRemoteDebuggingPipeFlag(cmd)
+        else { return false }
+        let age = -started.timeIntervalSinceNow
+        guard age >= 0, age * 1000 <= Double(BareLaunchRelaunchPolicy.defaultStartupSweepMaxUptimeMs),
+              !app.isActive || age * 1000 <= Double(BareLaunchRelaunchPolicy.defaultMaxColdStartUptimeMs)
+        else { return false }
+        if let port = readPort(overridePort: nil), (try? listPages(port: port)) != nil { return false }
+        return !app.isTerminated && app.launchDate == started
+        #else
+        return false
+        #endif
     }
 
     static func isHostPluginExplicitlyDisabled(pluginDir: String) -> Bool {
@@ -307,6 +311,29 @@ enum LaunchGuard {
         return true
     }
 
+    // WatcherApp holds .watch.lock for this baseDir. Keep the ledger separate from
+    // prompt decisions, which Setup and the Node daemon can replace independently.
+    static func reserveSilentAttempt(in baseDir: String, at now: Date) -> Bool {
+        guard !baseDir.isEmpty else { return false }
+        let url = URL(fileURLWithPath: baseDir).appendingPathComponent(".watch-relaunch-attempts.json")
+        let stamp = now.timeIntervalSince1970
+        do {
+            var history: [Double] = []
+            if FileManager.default.fileExists(atPath: url.path) {
+                let info = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+                guard info.isRegularFile == true, info.isSymbolicLink != true, (info.fileSize ?? 4097) <= 4096 else { return false }
+                history = try JSONDecoder().decode([Double].self, from: Data(contentsOf: url))
+            }
+            history = history.filter { stamp - $0 < 600 }
+            guard history.count < 3, history.allSatisfy({ stamp - $0 >= 60 }) else { return false }
+            history.append(stamp)
+            try JSONEncoder().encode(history).write(to: url, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
+    }
+
     static func runWatchWithOptionalObserver(
         baseDir: String,
         pluginDir: String,
@@ -333,13 +360,21 @@ enum LaunchGuard {
             let nsApp = NSApplication.shared
             nsApp.setActivationPolicy(.prohibited)
 
-            let workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
-                forName: NSWorkspace.didLaunchApplicationNotification,
-                object: nil,
-                queue: nil
-            ) { notification in
-                guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                      app.bundleIdentifier == CdpHelper.antigravityBundleId else {
+            let hasPromptedState: (Int32, Int64) -> Bool = { pid, startTimeMs in
+                var dirs: [String] = []
+                if !pluginDir.isEmpty { dirs.append(pluginDir) }
+                if !baseDir.isEmpty && baseDir != pluginDir { dirs.append(baseDir) }
+                for dir in dirs {
+                    let statePath = (dir as NSString).appendingPathComponent(".relaunch-prompt-state.json")
+                    if CdpHelper.stateFileMatchesHost(filePath: statePath, hostPid: pid, startTimeMs: startTimeMs) {
+                        return true
+                    }
+                }
+                return false
+            }
+
+            let evaluateAntigravityApp: (NSRunningApplication, Bool) -> Void = { app, isStartupSweep in
+                guard app.bundleIdentifier == CdpHelper.antigravityBundleId else {
                     return
                 }
                 let pid = app.processIdentifier
@@ -392,14 +427,24 @@ enum LaunchGuard {
                         return
                     }
 
-                    let uptimeMs = CdpHelper.processElapsedMsForPid(pid) ?? 0
-                    if uptimeMs > BareLaunchRelaunchPolicy.defaultMaxColdStartUptimeMs {
+                    guard let started = app.launchDate, !app.isTerminated else { return }
+                    let uptimeMs = Int64(-started.timeIntervalSinceNow * 1000)
+                    guard uptimeMs >= 0 else { return }
+                    let maxUptimeMs = isStartupSweep
+                        ? BareLaunchRelaunchPolicy.defaultStartupSweepMaxUptimeMs
+                        : BareLaunchRelaunchPolicy.defaultMaxColdStartUptimeMs
+                    if uptimeMs > maxUptimeMs {
                         log(InstallerI18n.tr(
                             "[~] Antigravity (PID \(pid)) 运行时长已超出冷启动窗口，跳过静默重开",
                             "[~] Antigravity (PID \(pid)) exceeded cold-start window; skipping silent auto-relaunch"
                         ))
                         return
                     }
+
+                    let estimatedStartMs = Int64(started.timeIntervalSince1970 * 1000)
+                    guard !hasPromptedState(pid, estimatedStartMs),
+                          !app.isActive || uptimeMs <= BareLaunchRelaunchPolicy.defaultMaxColdStartUptimeMs
+                    else { return }
 
                     let now = Date()
                     switch launchGuardPolicy.evaluateBareLaunch(at: now) {
@@ -420,6 +465,10 @@ enum LaunchGuard {
                         return
                     }
 
+                    guard !isExiting(), reserveSilentAttempt(in: baseDir, at: now) else {
+                        log("[~] Silent relaunch skipped (cooldown or unavailable ledger)")
+                        return
+                    }
                     launchGuardPolicy.recordRelaunchAttempt(at: now)
                     setAutoRelaunchInFlight(true)
                     defer { setAutoRelaunchInFlight(false) }
@@ -428,16 +477,33 @@ enum LaunchGuard {
                         "[↻] 检测到 Antigravity 无参冷启动 (PID \(pid))，正在自动以 --remote-debugging-port=0 温和重开",
                         "[↻] Detected bare Antigravity cold launch (PID \(pid)); gracefully relaunching with --remote-debugging-port=0"
                     ))
-                    let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
                     let bareHost = BareHostAppInfo(
                         pid: pid,
                         appPath: CdpHelper.normalizeAntigravityAppPath(bundlePath),
-                        startTimeMs: nowMs - uptimeMs,
+                        startTimeMs: estimatedStartMs,
                         uptimeMs: uptimeMs
                     )
                     _ = CdpHelper.relaunchAntigravityWithCdp(host: bareHost, waitExitMs: 8000, abortIfStillAlive: true) { m in
                         log("[+] \(m)")
                     }
+                }
+            }
+
+            let workspaceObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didLaunchApplicationNotification,
+                object: nil,
+                queue: nil
+            ) { notification in
+                guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {
+                    return
+                }
+                evaluateAntigravityApp(app, false)
+            }
+
+            // One-time startup sweep for login/Session Restore races where Antigravity booted before LaunchAgent.
+            for runningApp in NSWorkspace.shared.runningApplications {
+                if runningApp.bundleIdentifier == CdpHelper.antigravityBundleId {
+                    evaluateAntigravityApp(runningApp, true)
                 }
             }
 
@@ -515,6 +581,17 @@ enum LaunchGuard {
             return 1
         }
         guard verify(p3.evaluateBareLaunch(at: t0.addingTimeInterval(61.0)) == .allow, "burst limit recovers once oldest attempt ages out") else { return 1 }
+
+        let testDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        do { try FileManager.default.createDirectory(at: testDir, withIntermediateDirectories: false) }
+        catch { return 1 }
+        defer { try? FileManager.default.removeItem(at: testDir) }
+        for (offset, allowed) in [(0, true), (59, false), (60, true), (120, true), (240, false), (600, true)] {
+            guard verify(reserveSilentAttempt(in: testDir.path, at: t0.addingTimeInterval(Double(offset))) == allowed,
+                         "persistent relaunch budget at \(offset)s") else { return 1 }
+        }
+        guard verify(!reserveSilentAttempt(in: testDir.appendingPathComponent("missing").path, at: t0),
+                     "no reservation if ledger cannot be persisted") else { return 1 }
 
         // 4. CDP command-line flag matching boundary checks
         guard verify(CdpHelper.hasRemoteDebuggingPortFlag("/Applications/Antigravity.app/Contents/MacOS/Antigravity --remote-debugging-port=0"), "detects =0") else { return 1 }

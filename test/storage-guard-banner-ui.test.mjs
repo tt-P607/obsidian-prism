@@ -622,3 +622,79 @@ test('P1-5 regression: concurrent saveCatalogIndexAsync + scanConversationStorag
   assert.equal(scan.archivableOldMain.some((x) => x.id === idMainProt || x.id === idRunning), false, 'scan must wait for queued catalog writes and protect both protectedMain and RUNNING conversations');
   assert.equal(scan.archivableSubagents.some((x) => x.id === idSubOld), true);
 });
+
+test('storage-guard-ui: online archive renders localized dict.onlineArchivedMsg/onlineSkippedMsg and honors allowBusyOnlineFallback on busy DOM', async () => {
+  // 1) Non-English locales must use dict.onlineArchivedMsg & dict.onlineSkippedMsg instead of raw English fallback
+  for (const [loc, expectedArchiveSub, expectedSkipSub] of [
+    ['zh-CN', '已免关窗在线归档 12 项（释放 397 MB）', '跳过占用 2 项'],
+    ['ja', '再起動せずオンラインで 12 件退避しました（397 MB）', '使用中 2 件スキップ'],
+    ['de', '12 Chats online archiviert (397 MB), ohne Neustart.', '2 belegte übersprungen'],
+  ]) {
+    const { doc } = createMiniDom();
+    const calls = [];
+    const sandbox = {
+      document: doc,
+      window: {
+        __agPrismRepoBridge: async (payload) => {
+          calls.push({ ...payload });
+          return { ok: true, onlineArchive: true, movedCount: 12, movedMb: 397, skippedLockedCount: 2 };
+        },
+      },
+    };
+    const expr = buildStorageGuardBannerExpression({ lang: loc, memoryPressureLevel: 1, copy: {} });
+    vm.runInNewContext(expr, sandbox);
+    const root = doc.getElementById(STORAGE_GUARD_ROOT_ID);
+    root.querySelector('[data-ag-sg-action="open-confirm"]').click();
+    root.querySelector('[data-ag-sg-action="confirm-archive-restart"]').click();
+    await flushMicrotasks();
+    assert.equal(calls.length, 1);
+    const statusEl = root.querySelector('.ag-sg-status');
+    assert.equal(statusEl.getAttribute('data-tone'), 'ok');
+    assert.ok(statusEl.textContent.includes(expectedArchiveSub), `${loc} should render localized onlineArchivedMsg (got: ${statusEl.textContent})`);
+    assert.ok(statusEl.textContent.includes(expectedSkipSub), `${loc} should render localized onlineSkippedMsg (got: ${statusEl.textContent})`);
+    assert.equal(statusEl.textContent.includes('without restarting'), false, `${loc} must not fall back to raw English`);
+  }
+
+  // 2) Busy DOM: default (allowBusyOnlineFallback=false) stays blocked client-side; allowBusyOnlineFallback=true forwards to backend while /compact still blocks
+  for (const allowBusyOnlineFallback of [false, true]) {
+    const { doc, mkEl } = createMiniDom();
+    const calls = [];
+    const sandbox = {
+      document: doc,
+      window: {
+        __agPrismRepoBridge: async (payload) => {
+          calls.push({ ...payload });
+          return { ok: true, onlineArchive: true, movedCount: 5, movedMb: 120, skippedLockedCount: 0 };
+        },
+      },
+    };
+    const expr = buildStorageGuardBannerExpression({
+      lang: 'zh-CN',
+      memoryPressureLevel: 1,
+      actions: { showCompactAction: true, allowBusyOnlineFallback },
+      copy: {},
+    });
+    vm.runInNewContext(expr, sandbox);
+    const root = doc.getElementById(STORAGE_GUARD_ROOT_ID);
+    const stopBtn = mkEl('button');
+    stopBtn.setAttribute('data-testid', 'stop-generation-button');
+    doc.body.appendChild(stopBtn);
+
+    root.querySelector('[data-ag-sg-action="open-confirm"]').click();
+    root.querySelector('[data-ag-sg-action="confirm-archive-restart"]').click();
+    await flushMicrotasks();
+    const statusEl = root.querySelector('.ag-sg-status');
+    if (allowBusyOnlineFallback) {
+      assert.equal(calls.length, 1, 'allowBusyOnlineFallback=true must forward archive-and-restart to backend even when DOM shows busy');
+      assert.equal(statusEl.getAttribute('data-tone'), 'ok');
+      assert.ok(statusEl.textContent.includes('已免关窗在线归档 5 项（释放 120 MB）'));
+    } else {
+      assert.equal(calls.length, 0, 'allowBusyOnlineFallback=false must keep client-side busy block');
+      assert.equal(statusEl.getAttribute('data-tone'), 'err');
+    }
+
+    // /compact MUST still stay blocked when DOM is busy regardless of allowBusyOnlineFallback
+    root.querySelector('[data-ag-sg-action="guide-compact"]').click();
+    assert.equal(statusEl.getAttribute('data-tone'), 'err');
+  }
+});

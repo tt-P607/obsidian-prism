@@ -60,7 +60,7 @@ const lblBlk=(x,o)=>{
   if(o.overrideHint)wk.push(mk(x,'div',{class:'ctrl-override-hint',text:o.overrideHint,attrs:{'data-override-hint':'1'}}));
   return mk(x,'div',{class:o.labelWrapClass||'ctrl-label-wrap'},wk);
 };
-const wrapRow=(x,p,cls,ch)=>mk(x,'div',{class:cls,attrs:{'data-prism-control':p.controlAttr||p.key||null,'data-prism-key':p.prismKey||null,'data-field-id':p.fieldId||null,...(isO(p.attrs)?p.attrs:null)}},ch);
+const wrapRow=(x,p,cls,ch)=>mk(x,'div',{class:cls,attrs:{'data-prism-control':p.controlAttr||p.key||null,'data-prism-key':p.prismKey||null,'data-field-id':p.fieldId||null,'data-theme-yield':p.themeYield?'1':null,...(isO(p.attrs)?p.attrs:null)}},ch);
 function section(x,o={}){
   const p=isO(o)?o:{},ks=[];
   if(p.title){const hk=[mk(x,'h3',{class:p.titleClass||'group-title',text:p.title})];if(p.meta)hk.push(mk(x,'span',{class:'group-meta',text:p.meta}));ks.push(mk(x,'div',{class:'group-head'},hk));}
@@ -146,14 +146,112 @@ function loadErrCard(x,err,onRty,tid,rTid){
 const el=(d)=>(tg,cl,s,at,ks)=>{const aS=Array.isArray(s),aA=Array.isArray(at);return mk(d,tg,{...(cl?{class:cl}:0),...(!aS&&s!=null&&s!==''?{text:s}:0),...(aS||aA?0:at)},aS?s:(aA?at:ks));};
 const seg=(ux,t,k,tk,lc,os,v,fn)=>segmentRow(ux,{key:k,reset:false,title:t(tk),value:v,options:os.split(' ').map((p)=>{const[a,b]=p.split(':');return[a,t(b)];}),rowClass:'dock-row',labelWrapClass:'dock-row-info',labelClass:lc,segClass:'dock-segment',btnClass:'dock-seg-btn',role:'radiogroup',itemRole:'radio',settingAttr:k,skipSame:1,onChange:fn});
 const sw=(ux,t,rc,tk,ck,act,fn)=>{const r=toggleRow(ux,{reset:false,title:t(tk),checked:ck,rowClass:rc,labelWrapClass:'dock-row-info',labelClass:'dock-row-title',switchClass:'dock-switch',onChange:fn});r.querySelector?.('[role="switch"]')?.setAttribute?.('data-dock-action',act);return r;};
+// One pending manifest per Dock state. Only the current theme may publish it.
+const manifestRequests = new WeakMap();
+const manifestId = m => String(m?.themeId || m?.id || '').trim().toLowerCase();
+function loadThemeManifest(x, state, tid) {
+  if (!x?.state || !isF(x.callDock)) return;
+  const epoch = state.dlcEpoch;
+  const pending = manifestRequests.get(state);
+  if (pending?.tid === tid && pending.epoch === epoch) return;
+  const request = { tid, epoch };
+  manifestRequests.set(state, request);
+  const finish = reply => {
+    if (manifestRequests.get(state) !== request) return;
+    manifestRequests.delete(state);
+    if (!reply?.ok || !isO(reply.manifest) || state.dlcEpoch !== epoch || x.isDestroyed?.()) return;
+    const live = gB(x)?.gCfg?.(x) || state.config || state.cfg || {};
+    if (String(live.themeId || state.themeId || 'classic').trim().toLowerCase() !== tid) return;
+    const id = manifestId(reply.manifest);
+    if (id && id !== tid) return;
+    state.themeManifest = id ? reply.manifest : { ...reply.manifest, id: tid };
+    x.refresh?.({ skipHydrate: true });
+  };
+  try {
+    void Promise.resolve(x.callDock('dlc-theme-manifest', { themeId: tid })).then(finish, () => finish(null));
+  } catch { finish(null); }
+}
 function themeCaps(x){
-  const st=x?.state||{},c=gB(x)?.gCfg?.(x)||st.config||st.cfg||{},tid=String(c.themeId||st.themeId||'classic').trim().toLowerCase()||'classic',m=st.themeManifest;
-  const mf=tid==='classic'?{id:tid,capabilities:{supportsWallpaper:true,supportsMascot:true}}:(tid==='borealis'?{id:tid,name:'Borealis',capabilities:{supportsWallpaper:false,supportsMascot:false}}:(isO(m)&&(!m.id||String(m.id).trim().toLowerCase()===tid)?m:{id:tid,name:tid,capabilities:{}}));
-  const cp=mf?.capabilities,wp=tid==='classic'||cp?.supportsWallpaper===true,mas=tid==='classic'||cp?.supportsMascot===true;
-  const ov=String(c.themeOverride||'').toLowerCase(),th=ov==='light'||ov==='dark'?ov:String(st.resolvedTheme||st.hostTheme||st.theme||'').toLowerCase();
+  const st=x?.state||{};
+  const cfg=gB(x)?.gCfg?.(x)||st.config||st.cfg||{};
+  const tid=String(cfg.themeId||st.themeId||'classic').trim().toLowerCase()||'classic';
+  const isExt=tid!=='classic';
+  const stateMf=st.themeManifest;
+  const mfId=manifestId(stateMf);
+  const matchedMf=isO(stateMf)&&(!mfId||mfId===tid)?stateMf:null;
+  if (!matchedMf && isExt && tid !== 'borealis') loadThemeManifest(x, st, tid);
+  else manifestRequests.delete(st);
+  const mf=!isExt
+    ? {id:tid,name:'Classic',capabilities:{supportsWallpaper:true,supportsMascot:true}}
+    : (matchedMf||{id:tid,name:tid==='borealis'?'Borealis':tid,capabilities:{}});
+  const cp=isO(mf?.capabilities)?mf.capabilities:{};
+  const capOptIn=(name)=>!isExt||cp[name]===true;
+  const capOnDef=(name)=>!isExt||cp[name]!==false;
+  const wp=capOptIn('supportsWallpaper');
+  const mas=capOptIn('supportsMascot');
+  // Classic-only visual chrome capabilities stay aligned with theme-capabilities.cjs & Ch12/Ch22 gating.
+  const homeStudio=!isExt;
+  const homeEffects=!isExt;
+  const convEffects=!isExt;
+  const composerVisual=!isExt;
+  const sidebarVisual=!isExt;
+  const visualAccents=!isExt;
+  const effortCrystal=!isExt;
+  const motionAndPerf=capOnDef('motionAndPerf');
+  const themeOverride=capOnDef('themeOverride');
+  const themePrefs=capOnDef('themePrefs');
+  const themeName=(typeof mf?.name==='string'&&mf.name.trim())
+    ? mf.name.trim()
+    : (!isExt?'Classic':(tid==='borealis'?'Borealis':tid.charAt(0).toUpperCase()+tid.slice(1)));
+  const ov=String(cfg.themeOverride||'').toLowerCase();
+  const th=ov==='light'||ov==='dark'?ov:String(st.resolvedTheme||st.hostTheme||st.theme||'').toLowerCase();
   let hostLight=th==='light';
   if(!hostLight&&th!=='dark')try{hostLight=gD(x)?.documentElement?.getAttribute?.('data-ag-cs-theme')==='light';}catch{}
-  return{tid,mf,wp,mas,hostLight,sig:`${tid}:${+wp}:${+mas}`};
+  return{
+    tid,
+    mf,
+    isExt,
+    themeName,
+    wp,
+    mas,
+    homeStudio,
+    homeEffects,
+    convEffects,
+    composerVisual,
+    sidebarVisual,
+    visualAccents,
+    effortCrystal,
+    motionAndPerf,
+    themeOverride,
+    themePrefs,
+    hostLight,
+    sig:`${tid}:${+wp}:${+mas}:${+homeStudio}:${+visualAccents}:${+composerVisual}:${+sidebarVisual}`,
+  };
+}
+function themeYieldBanner(x,opts={}){
+  const o=isO(opts)?opts:{};
+  const themeId=String(o.themeId||'borealis');
+  const themeName=String(o.themeName||themeId);
+  const msg=String(o.message||tx(x,'themeYieldStrip',{theme:themeName}));
+  const cta=String(o.cta||tx(x,'themeYieldGoThemes'));
+  return mk(x,'div',{
+    class:'prism-theme-yield-strip',
+    attrs:{
+      role:'note',
+      'data-theme-yield-banner':'1',
+      'data-theme-id':themeId,
+      'data-testid':o.testId||null,
+    },
+  },[
+    mk(x,'span',{class:'prism-theme-yield-text',text:msg}),
+    mk(x,'button',{
+      type:'button',
+      class:'prism-theme-yield-link',
+      text:cta,
+      attrs:{'data-dock-action':'go-theme-settings','data-theme-id':themeId},
+      on:{click(ev){ev?.stopPropagation?.();x?.switchTab?.('themes',themeId);}},
+    }),
+  ]);
 }
 function unsupportedStage(x,o={}){
   const p=o.prefix||'wp',tid=String(o.themeId||'borealis'),uT=String(o.title||''),lt=o.hostLight?' is-light':'',dt=(s)=>({'data-testid':`prism-${p}-unsupported-${s}`});
@@ -168,5 +266,5 @@ function unsupportedStage(x,o={}){
   const stage=mk(x,'div',{class:`dock-unsup-stage ${p}-unsupported-stage`,attrs:{'data-theme-id':tid,...dt('stage')}},[underlay,scrim]);
   return{stage,underlay,scrim,card};
 }
-return Object.freeze({section,toggleRow,segmentRow,sliderRow,selectRow,actionRow,resetButton,shouldStackSegment,createSubTabs,createHumanErrorCard,loadErrCard,themeCaps,unsupportedStage,mk,clr,el,seg,sw});
+return Object.freeze({section,toggleRow,segmentRow,sliderRow,selectRow,actionRow,resetButton,shouldStackSegment,createSubTabs,createHumanErrorCard,loadErrCard,themeCaps,themeYieldBanner,unsupportedStage,mk,clr,el,seg,sw});
 });

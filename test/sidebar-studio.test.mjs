@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { listJsFilesSorted, readSidebarClientSource } from './helpers/read-bundle-sources.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -2039,7 +2040,7 @@ test('a rejected host reservation is resumable without wedging the service queue
 });
 
 test('sidebar-studio modules enforce local source hygiene, zero global writes, and 7 performance CSS laws', () => {
-  const files = [SERVICE_FILE, STATE_MACHINE_FILE, LIVE_ADAPTER_FILE, CLIENT_FILE];
+  const files = [SERVICE_FILE, STATE_MACHINE_FILE, LIVE_ADAPTER_FILE, ...listJsFilesSorted(path.resolve(__dirname, '../vendor/sidebar-studio/modules')), CLIENT_FILE];
   const banned = [
     new RegExp(['work', 'space_', 'program'].join(''), 'i'),
     new RegExp(['Users', 'Administrator'].join('\\\\'), 'i'),
@@ -2056,7 +2057,7 @@ test('sidebar-studio modules enforce local source hygiene, zero global writes, a
       assert.equal(re.test(src), false, `${path.basename(filePath)} 不得包含本机隐私路径或凭据 (${re})`);
     }
   }
-  const clientSrc = fs.readFileSync(CLIENT_FILE, 'utf8');
+  const clientSrc = readSidebarClientSource(path.resolve(__dirname, '..'));
   assert.ok(clientSrc.includes('SIDEBAR_STUDIO_CLIENT_V2'), 'v2 客户端必须携带 SIDEBAR_STUDIO_CLIENT_V2 标记');
   assert.equal(/\bsetPrefValues?\s*\(/.test(clientSrc), false, 'v2 客户端严禁出现 setPrefValue/setPrefValues');
   assert.equal(/:has\s*\(/.test(clientSrc), false, 'v2 客户端 CSS 严禁使用 :has()');
@@ -2250,7 +2251,7 @@ test('sidebar-service rejects v2-shaped persisted JSON missing explicit schemaVe
 });
 
 test('v2 sidebar-client enforces zero-empty-screen circuit breaker, honest non-fake session reservation, PSP proxy, and clean destroy', async () => {
-  const clientSrc = fs.readFileSync(CLIENT_FILE, 'utf8');
+  const clientSrc = readSidebarClientSource(path.resolve(__dirname, '..'));
   assert.doesNotThrow(() => new vm.Script(clientSrc));
 
   // 最小化 DOM 模拟环境以验证熔断器、PSP 代理与原子 destroy()
@@ -2582,7 +2583,7 @@ test('cdp.buildSidebarStudioExpression builds clean v2 bridge without legacy v1 
 });
 
 test('v2 sidebar-client bridges real native 4-getter PSP protobuf enums and lsClient startCascade/sendUserCascadeMessage', async () => {
-  const clientCode = fs.readFileSync(CLIENT_FILE, 'utf8');
+  const clientCode = readSidebarClientSource(path.resolve(__dirname, '..'));
   const startCalls = [];
   const sendCalls = [];
   const dispatched = [];
@@ -2940,7 +2941,7 @@ test('Chat sidebar full CRUD: pin/rename/archive/restore/delete sessions and fol
 });
 
 test('v2 sidebar-client enforces web-like Knowledge/Spark MCP+hooks+tools isolation and guards follow-up Chat sends without touching Code', async () => {
-  const clientCode = fs.readFileSync(CLIENT_FILE, 'utf8');
+  const clientCode = readSidebarClientSource(path.resolve(__dirname, '..'));
   const startCalls = [];
   const rawSendCalls = [];
   const wrapperSendCalls = [];
@@ -3199,7 +3200,7 @@ test('prefs.chatPolicy persists Pure/Spark whitelist toggles atomically with san
 });
 
 test('v2 sidebar-client dynamically resolves plugin/MCP whitelists and honors Pure zeroTools without hardcoded private names', async () => {
-  const clientCode = fs.readFileSync(CLIENT_FILE, 'utf8');
+  const clientCode = readSidebarClientSource(path.resolve(__dirname, '..'));
   const startCalls = [];
   const fakeLsClient = {
     getAllPlugins: async () => ({
@@ -3971,7 +3972,7 @@ test('live-host-adapter enforces isScopeIsolated shared-path linkage, UNC/drive-
 });
 
 test('Issue #78 + PR #77: sidebar-client matches data-ag-cs-theme=light, body.theme-light, alabaster lightPreset & offloads heavy GPU blur', async () => {
-  const clientSrc = fs.readFileSync(CLIENT_FILE, 'utf8');
+  const clientSrc = readSidebarClientSource(path.resolve(__dirname, '..'));
 
   // 1) PR #77 GPU blur offload invariants
   assert.equal(clientSrc.includes('feGaussianBlur'), false, 'sidebar-client.js must not ship 11-filter feGaussianBlur SVG');
@@ -3991,16 +3992,15 @@ test('Issue #78 + PR #77: sidebar-client matches data-ag-cs-theme=light, body.th
 
   const baseLightRule = rules.find((r) => r.includes('--ag-sb-canvas:#ffffff'));
   assert.ok(baseLightRule, 'light base token rule must exist');
-  for (const sel of ['html.light', 'html[data-theme="light"]', 'html[data-ag-cs-theme="light"]', 'body:is(.theme-light,.light-theme,.light)']) {
-    assert.ok(baseLightRule.includes(sel), `light base tokens must match ${sel}`);
-  }
+  assert.ok(baseLightRule.startsWith('html[data-ag-cs-theme="light"]{'), 'light base tokens must use html[data-ag-cs-theme="light"] single source');
+  assert.equal(baseLightRule.includes('body:is(.theme-light'), false, 'light base tokens must not use body OR tear selector');
   assert.ok(baseLightRule.includes('--ag-sb-focus-shadow:'), 'light base tokens must override focus shadow');
 
   const warmLightRule = rules.find((r) => r.includes('--ag-sb-canvas:#faf8f5'));
   assert.ok(warmLightRule, 'warm/alabaster light token rule must exist');
-  assert.ok(warmLightRule.includes('[data-ag-cs-theme="light"]'), 'warm/alabaster rule must match data-ag-cs-theme="light"');
+  assert.ok(warmLightRule.includes('html[data-ag-cs-theme="light"]'), 'warm/alabaster rule must match html[data-ag-cs-theme="light"]');
   assert.ok(warmLightRule.includes('[data-ag-cs-palette="obsidian"][data-ag-cs-light-preset="alabaster"]'), 'warm/alabaster rule must cover obsidian + alabaster lightPreset');
-  assert.ok(warmLightRule.includes('body:is(.theme-light,.light-theme,.light)'), 'warm/alabaster rule must also cover body.theme-light');
+  assert.equal(warmLightRule.includes('body:is(.theme-light'), false, 'warm/alabaster rule must not use body OR tear selector');
 
   const lightOnlyFragments = [
     '.ag-prism-chat-aura[data-kind="knowledge"] .ag-prism-orb-a',
@@ -4014,10 +4014,10 @@ test('Issue #78 + PR #77: sidebar-client matches data-ag-cs-theme=light, body.th
     '.ag-prism-switch[data-checked="1"]::after',
   ];
   for (const frag of lightOnlyFragments) {
-    const line = rules.find((r) => r.includes(frag) && (r.includes('html.light') || r.includes('[data-ag-cs-theme="light"]')));
+    const line = rules.find((r) => r.includes(frag) && r.includes('html[data-ag-cs-theme="light"]'));
     assert.ok(line, `light override rule for ${frag} must exist`);
     assert.ok(line.includes('html[data-ag-cs-theme="light"]'), `${frag} light rule must match html[data-ag-cs-theme="light"]`);
-    assert.ok(line.includes('body:is(.theme-light,.light-theme,.light)'), `${frag} light rule must match body.theme-light`);
+    assert.equal(line.includes('body:is(.theme-light'), false, `${frag} light rule must not use body OR tear selector`);
   }
 
   const focusRule = rules.find((r) => r.includes('.surface-composer-card:focus-within'));
@@ -4211,7 +4211,7 @@ test('Issue #78 + PR #77: sidebar-client matches data-ag-cs-theme=light, body.th
 });
 
 test('PR #154: lock unavailable/zero-quota models, auto-pick first available, toggle model menu closed on second click, locale toast & stopPropagation on sidebar contextmenu', async () => {
-  const clientSrc = fs.readFileSync(CLIENT_FILE, 'utf8');
+  const clientSrc = readSidebarClientSource(path.resolve(__dirname, '..'));
 
   const makeInteractiveNode = (tagName = 'DIV') => {
     const attrs = new Map();
@@ -4567,7 +4567,7 @@ test('PR #154: lock unavailable/zero-quota models, auto-pick first available, to
 });
 
 test('[TH-003] sidebar-client discovers agentMgr via Fiber and overrides stale cloud notFullyIdle to idle when live agent is IDLE', async () => {
-  const clientSrc = fs.readFileSync(CLIENT_FILE, 'utf8');
+  const clientSrc = readSidebarClientSource(path.resolve(__dirname, '..'));
   let storeSub = null;
   const rootEl = {
     id: 'root',
@@ -4640,6 +4640,632 @@ test('[TH-003] sidebar-client discovers agentMgr via Fiber and overrides stale c
     assert.ok(staleItem && liveItem, 'Both cloud summaries must be synced to catalog');
     assert.equal(staleItem.status, 'idle', 'Stale notFullyIdle cloud chat must resolve to idle when agentMgr.peek reports IDLE');
     assert.equal(liveItem.status, 'running', 'Actively running cloud chat must remain running');
+  } finally {
+    sandbox.__agPrismSidebar?.destroy?.();
+  }
+});
+
+test('Issue #585: passive host-route tolerates brand-new draft chats, flushes live catalog ahead of navigate, and silences spurious NOT_FOUND/STALE toasts while preserving strict explicit navigate', async () => {
+  // 1) Service + state-machine contract: explicit navigate stays strict NOT_FOUND, passive host-route tolerates unindexed draft (unless hidden/wrong-mode)
+  const env = makeTempEnv('ag-prism-i585-');
+  const service = new SidebarStudioService({
+    statePath: env.statePath,
+    sparkRoot: env.sparkRoot,
+    knowledgeRoot: env.knowledgeRoot,
+    hostAdapter: createLiveHostAdapter(),
+  });
+  try {
+    const syncRes = await service.handleRpc({
+      version: 2,
+      action: 'sync-catalog',
+      payload: {
+        catalog: {
+          health: 'ready',
+          items: [
+            { cascadeId: 'code-existing-1', title: 'Existing Code', updatedAt: 1000 },
+            { cascadeId: 'code-hidden-1', title: 'Hidden Code', hidden: true, updatedAt: 900 },
+          ],
+        },
+      },
+    });
+    assert.equal(syncRes.ok, true);
+    const st0 = await service.handleRpc({ version: 2, action: 'get-state', payload: {} });
+    assert.equal(st0.ok, true);
+    assert.equal(st0.snapshot.activeMode, 'code');
+
+    // Explicit navigate to unindexed conversation MUST still reject NOT_FOUND
+    const explicitMiss = await service.handleRpc({
+      version: 2,
+      action: 'navigate',
+      payload: { mode: 'code', view: '/c/brand-new-draft', navRev: st0.snapshot.navRev },
+    });
+    assert.equal(explicitMiss.ok, false);
+    assert.equal(explicitMiss.error.code, ERROR_CODES.NOT_FOUND);
+    assert.equal(explicitMiss.error.message, 'Conversation not found in host catalog');
+
+    // Passive host-route navigate to unindexed brand-new draft MUST succeed with pendingCatalog=true
+    const passiveDraft = await service.handleRpc({
+      version: 2,
+      action: 'navigate',
+      payload: { mode: 'code', view: '/c/brand-new-draft', navRev: st0.snapshot.navRev, source: 'host-route' },
+    });
+    assert.equal(passiveDraft.ok, true);
+    assert.equal(passiveDraft.result.pendingCatalog, true);
+    assert.equal(passiveDraft.result.view, '/c/brand-new-draft');
+    assert.equal(passiveDraft.snapshot.modeLastView.code, '/c/brand-new-draft');
+
+    // Once the draft appears in host catalog, currentView resolves cleanly to /c/brand-new-draft
+    const syncAfter = await service.handleRpc({
+      version: 2,
+      action: 'sync-catalog',
+      payload: {
+        catalog: {
+          health: 'ready',
+          items: [
+            { cascadeId: 'code-existing-1', title: 'Existing Code', updatedAt: 1000 },
+            { cascadeId: 'code-hidden-1', title: 'Hidden Code', hidden: true, updatedAt: 900 },
+            { cascadeId: 'brand-new-draft', title: 'New Draft', updatedAt: 1100 },
+          ],
+        },
+      },
+    });
+    assert.equal(syncAfter.ok, true);
+    assert.equal(syncAfter.snapshot.currentView, '/c/brand-new-draft');
+
+    // Passive host-route navigate to explicitly hidden conversation MUST still reject NOT_FOUND
+    const passiveHidden = await service.handleRpc({
+      version: 2,
+      action: 'navigate',
+      payload: { mode: 'code', view: '/c/code-hidden-1', navRev: passiveDraft.snapshot.navRev, source: 'host-route' },
+    });
+    assert.equal(passiveHidden.ok, false);
+    assert.equal(passiveHidden.error.code, ERROR_CODES.NOT_FOUND);
+  } finally {
+    service.dispose?.();
+    fs.rmSync(env.root, { recursive: true, force: true });
+  }
+
+  // 2) Client-side race elimination (sync-catalog before navigate when live store has cid) & 0 white toast on passive host-route NOT_FOUND/STALE_NAVIGATION
+  const clientSrc = readSidebarClientSource(path.resolve(__dirname, '..'));
+  let summariesState = {
+    'code-old-1': { cascadeId: 'code-old-1', summary: 'Old Chat', lastModifiedTime: { seconds: 1700000100 } },
+  };
+  let routerPathname = '/';
+  let onResolvedCb = null;
+  const rootEl = {
+    id: 'root',
+    __reactFiber$i585: {
+      tag: 10,
+      memoizedProps: {
+        value: {
+          store: {
+            getState: () => ({ trajectorySummaries: { summaries: summariesState } }),
+            subscribe: () => () => {},
+          },
+        },
+      },
+      child: {
+        tag: 10,
+        memoizedProps: {
+          value: {
+            navigate: () => {},
+            state: { get location() { return { pathname: routerPathname }; } },
+            subscribe: (ev, cb) => {
+              if (ev === 'onResolved') onResolvedCb = cb;
+              return () => { onResolvedCb = null; };
+            },
+          },
+        },
+      },
+    },
+  };
+
+  const rpcCalls = [];
+  const toastNodes = [];
+  let forceHostRouteReject = null;
+  const makeEl = (tag) => {
+    const node = {
+      tagName: String(tag || 'DIV').toUpperCase(),
+      className: '',
+      textContent: '',
+      style: {},
+      children: [],
+      setAttribute() {},
+      getAttribute() { return null; },
+      removeAttribute() {},
+      appendChild(c) { this.children.push(c); return c; },
+      remove() {},
+      addEventListener() {},
+      removeEventListener() {},
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      classList: { contains: () => false, add: () => {}, remove: () => {} },
+    };
+    return node;
+  };
+  const bodyNode = makeEl('body');
+  bodyNode.appendChild = (c) => {
+    bodyNode.children.push(c);
+    if (String(c.className || '').includes('ag-prism-sidebar-toast')) toastNodes.push(c);
+    return c;
+  };
+  const doc = {
+    hidden: false,
+    documentElement: makeEl('html'),
+    body: bodyNode,
+    head: makeEl('head'),
+    getElementById: (id) => (id === 'root' ? rootEl : null),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    createElement: makeEl,
+    createElementNS: (_ns, tag) => makeEl(tag),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+  let curNavRev = 1;
+  let curView = '/';
+  const baseSnap = () => ({
+    schemaVersion: 2,
+    storeId: 's585',
+    rev: curNavRev,
+    navRev: curNavRev,
+    draftRev: 1,
+    activeMode: 'code',
+    currentView: curView === '/c/draft-pending' ? '/' : curView,
+    modeLastView: { code: curView, chat: '/' },
+    catalogHealth: 'ready',
+    capabilities: { projectPermissions: false, perCascadeIsolation: false },
+    assignments: {},
+    knowledgeFolders: [],
+    sparkProjects: [],
+    chatSidebar: { knowledge: { rootItems: [], folders: [] }, spark: { projects: [] }, archived: { items: [], totalCount: 0 } },
+  });
+  const sandbox = {
+    window: null,
+    globalThis: null,
+    document: doc,
+    navigator: { language: 'en' },
+    location: { href: 'http://127.0.0.1:8686/', pathname: '/' },
+    MutationObserver: class { observe() {} disconnect() {} },
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: (fn) => setTimeout(fn, 0),
+    cancelAnimationFrame: (t) => clearTimeout(t),
+    __agPrismSidebarBridge: {
+      isOnline: () => true,
+      call: async (req) => {
+        rpcCalls.push({ action: req.action, payload: req.payload });
+        if (req.action === 'navigate' && forceHostRouteReject) {
+          return { ok: false, error: forceHostRouteReject, snapshot: baseSnap() };
+        }
+        if (req.action === 'navigate') {
+          curView = req.payload.view;
+          curNavRev += 1;
+        }
+        return { ok: true, snapshot: baseSnap() };
+      },
+    },
+    __agPrism: { getState: () => ({ cfg: { sidebarStudio: 'on' } }) },
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(clientSrc, sandbox);
+  try {
+    for (let i = 0; i < 40 && !onResolvedCb; i += 1) await new Promise((r) => setTimeout(r, 15));
+    assert.ok(typeof onResolvedCb === 'function', 'sidebar-client must subscribe to router onResolved');
+    await new Promise((r) => setTimeout(r, 40));
+    rpcCalls.length = 0;
+
+    // Case A: new conversation is already in live Redux store before 280ms debounce -> sync-catalog MUST queue before navigate
+    summariesState = {
+      ...summariesState,
+      'code-fresh-1': { cascadeId: 'code-fresh-1', summary: 'Fresh Chat', lastModifiedTime: { seconds: 1700000200 } },
+    };
+    routerPathname = '/c/code-fresh-1';
+    onResolvedCb();
+    for (let i = 0; i < 40 && rpcCalls.length < 2; i += 1) await new Promise((r) => setTimeout(r, 15));
+    assert.equal(rpcCalls[0]?.action, 'sync-catalog', 'sync-catalog must flush ahead of navigate when live catalog already has the new cid');
+    assert.equal(rpcCalls[1]?.action, 'navigate');
+    assert.equal(rpcCalls[1]?.payload?.source, 'host-route');
+    assert.equal(toastNodes.length, 0);
+
+    // Return home before the host indexes a draft. The pending view must be cleared.
+    rpcCalls.length = 0;
+    routerPathname = '/c/draft-pending';
+    onResolvedCb();
+    for (let i = 0; i < 40 && curView !== routerPathname; i++) await new Promise(r => setTimeout(r, 10));
+    assert.equal(curView, routerPathname);
+    routerPathname = '/';
+    onResolvedCb();
+    for (let i = 0; i < 40 && curView !== '/'; i++) await new Promise(r => setTimeout(r, 10));
+    assert.equal(curView, '/');
+
+    // Case B: empty draft route not yet in live store AND daemon returns NOT_FOUND / STALE_NAVIGATION -> 0 white toast
+    rpcCalls.length = 0;
+    forceHostRouteReject = { code: 'NOT_FOUND', message: 'Conversation not found in host catalog' };
+    routerPathname = '/c/code-draft-2';
+    onResolvedCb();
+    for (let i = 0; i < 40 && rpcCalls.length < 1; i += 1) await new Promise((r) => setTimeout(r, 15));
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(rpcCalls[0]?.action, 'navigate');
+    assert.equal(rpcCalls[0]?.payload?.source, 'host-route');
+    assert.equal(toastNodes.length, 0, 'Passive host-route NOT_FOUND must NOT pop white toast');
+
+    rpcCalls.length = 0;
+    forceHostRouteReject = { code: 'STALE_NAVIGATION', message: 'Stale navRev on navigate' };
+    routerPathname = '/c/code-draft-3';
+    onResolvedCb();
+    for (let i = 0; i < 40 && rpcCalls.length < 1; i += 1) await new Promise((r) => setTimeout(r, 15));
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(toastNodes.length, 0, 'Passive host-route STALE_NAVIGATION must NOT pop white toast');
+  } finally {
+    sandbox.__agPrismSidebar?.destroy?.();
+  }
+});
+
+test('Issue #618: Code-mode zero-flash chat-row filter CSS, incremental virtual-scroll observer, malformed ID rejection & zero-residual cleanup', async () => {
+  const clientSrc = readSidebarClientSource(path.resolve(__dirname, '..'));
+  const byId = new Map();
+  const makeNode = (tagName = 'DIV') => {
+    const attrs = new Map();
+    const classes = new Set();
+    const listeners = new Map();
+    const node = {
+      nodeType: 1,
+      tagName: tagName.toUpperCase(),
+      nodeName: tagName.toUpperCase(),
+      id: '',
+      textContent: '',
+      children: [],
+      parentElement: null,
+      get firstChild() { return this.children[0] || null; },
+      get firstElementChild() { return this.children[0] || null; },
+      get lastElementChild() { return this.children[this.children.length - 1] || null; },
+      get childElementCount() { return this.children.length; },
+      get nextSibling() {
+        if (!this.parentElement) return null;
+        const idx = this.parentElement.children.indexOf(this);
+        return idx >= 0 ? this.parentElement.children[idx + 1] || null : null;
+      },
+      get className() { return [...classes].join(' '); },
+      set className(v) {
+        classes.clear();
+        for (const c of String(v || '').split(/\s+/).filter(Boolean)) classes.add(c);
+      },
+      classList: {
+        add: (...xs) => xs.forEach((x) => classes.add(x)),
+        remove: (...xs) => xs.forEach((x) => classes.delete(x)),
+        contains: (x) => classes.has(x),
+      },
+      style: { setProperty() {}, removeProperty() {}, getPropertyValue: () => '' },
+      setAttribute: (k, v) => {
+        attrs.set(String(k), String(v));
+        if (k === 'id') {
+          if (node.id) byId.delete(node.id);
+          node.id = String(v);
+          byId.set(node.id, node);
+        }
+      },
+      getAttribute: (k) => (attrs.has(String(k)) ? attrs.get(String(k)) : null),
+      hasAttribute: (k) => attrs.has(String(k)),
+      removeAttribute: (k) => attrs.delete(String(k)),
+      appendChild: (ch) => {
+        if (ch.parentElement) ch.parentElement.removeChild(ch);
+        ch.parentElement = node;
+        node.children.push(ch);
+        if (ch.id) byId.set(ch.id, ch);
+        return ch;
+      },
+      insertBefore: (ch, ref) => {
+        if (ch.parentElement) ch.parentElement.removeChild(ch);
+        ch.parentElement = node;
+        const idx = node.children.indexOf(ref);
+        if (idx >= 0) node.children.splice(idx, 0, ch);
+        else node.children.push(ch);
+        if (ch.id) byId.set(ch.id, ch);
+        return ch;
+      },
+      removeChild: (ch) => {
+        const idx = node.children.indexOf(ch);
+        if (idx >= 0) node.children.splice(idx, 1);
+        ch.parentElement = null;
+        if (ch.id && byId.get(ch.id) === ch) byId.delete(ch.id);
+        return ch;
+      },
+      remove: () => { if (node.parentElement) node.parentElement.removeChild(node); },
+      contains: (other) => {
+        let cur = other;
+        while (cur) { if (cur === node) return true; cur = cur.parentElement; }
+        return false;
+      },
+      addEventListener(ev, fn) {
+        if (!listeners.has(ev)) listeners.set(ev, new Set());
+        listeners.get(ev).add(fn);
+      },
+      removeEventListener(ev, fn) {
+        listeners.get(ev)?.delete(fn);
+      },
+      click() {
+        for (const fn of [...(listeners.get('click') || [])]) fn({ stopPropagation() {}, preventDefault() {} });
+      },
+      querySelector: () => null,
+      querySelectorAll: (sel) => {
+        const res = [];
+        const walk = (el) => {
+          for (const ch of el.children || []) {
+            if (sel === '[data-testid="conversation-row-sidebar"]' && ch.getAttribute('data-testid') === 'conversation-row-sidebar') res.push(ch);
+            else if (sel === '.ag-prism-chat-row-hidden' && ch.classList.contains('ag-prism-chat-row-hidden')) res.push(ch);
+            else if (sel.includes('conversation-row-sidebar') && ch.getAttribute('data-testid') === 'conversation-row-sidebar') res.push(ch);
+            walk(ch);
+          }
+        };
+        walk(node);
+        return res;
+      },
+      closest: () => null,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 256, bottom: 720, right: 256, height: 720 }),
+    };
+    return node;
+  };
+
+  const makeRow = (cid) => {
+    const r = makeNode('DIV');
+    r.setAttribute('data-testid', 'conversation-row-sidebar');
+    r.setAttribute('data-cascade-id', cid);
+    return r;
+  };
+
+  const htmlEl = makeNode('HTML');
+  const headEl = makeNode('HEAD');
+  const bodyEl = makeNode('BODY');
+  const rootEl = makeNode('DIV');
+  rootEl.setAttribute('id', 'root');
+  const navEl = makeNode('DIV');
+  navEl.setAttribute('role', 'navigation');
+  navEl.setAttribute('aria-label', 'Sidebar');
+  const nativeListEl = makeNode('ASIDE');
+  nativeListEl.setAttribute('data-testid', 'conversation-list-sidebar');
+  const mainEl = makeNode('MAIN');
+  navEl.appendChild(nativeListEl);
+  rootEl.appendChild(navEl);
+  rootEl.appendChild(mainEl);
+  bodyEl.appendChild(rootEl);
+
+  const rowChat1 = makeRow('chat_row-1');
+  const rowCode1 = makeRow('code_row-1');
+  nativeListEl.appendChild(rowChat1);
+  nativeListEl.appendChild(rowCode1);
+
+  let nativeListQsaCount = 0;
+  const origNativeQsa = nativeListEl.querySelectorAll;
+  nativeListEl.querySelectorAll = (sel) => {
+    nativeListQsaCount += 1;
+    return origNativeQsa(sel);
+  };
+
+  const observers = [];
+  class TrackingMO {
+    constructor(cb) {
+      this.cb = cb;
+      this.target = null;
+      this.opts = null;
+      this.connected = false;
+      observers.push(this);
+    }
+    observe(target, opts) {
+      this.target = target;
+      this.opts = opts;
+      this.connected = true;
+    }
+    disconnect() {
+      this.connected = false;
+    }
+    trigger(mutations) {
+      if (this.connected) this.cb(mutations, this);
+    }
+  }
+
+  const fakeStore = {
+    getState: () => ({
+      trajectorySummaries: {
+        summaries: {
+          'chat_row-1': { summary: 'Chat 1', lastModifiedTime: Date.now() },
+          'chat_row-2': { summary: 'Chat 2', lastModifiedTime: Date.now() },
+          'chat_row-3': { summary: 'Chat 3', lastModifiedTime: Date.now() },
+          'code_row-1': { summary: 'Code 1', lastModifiedTime: Date.now() },
+          'code_row-2': { summary: 'Code 2', lastModifiedTime: Date.now() },
+        },
+      },
+      models: { visibleModelConfigs: [] },
+    }),
+    subscribe: () => () => {},
+  };
+  const fakeRouter = {
+    state: { location: { pathname: '/' } },
+    navigate: () => {},
+    subscribe: () => () => {},
+  };
+  rootEl.__reactFiber$test = {
+    tag: 10,
+    memoizedProps: { value: { store: fakeStore } },
+    child: { tag: 10, memoizedProps: { value: fakeRouter } },
+  };
+
+  const doc = {
+    hidden: false,
+    documentElement: htmlEl,
+    head: headEl,
+    body: bodyEl,
+    activeElement: null,
+    createElement: (tag) => makeNode(tag),
+    createElementNS: (_ns, tag) => makeNode(tag),
+    importNode: (n) => n,
+    getElementById: (id) => byId.get(id) || null,
+    querySelector: (sel) => {
+      if (sel === '[data-testid="conversation-list-sidebar"]') return nativeListEl;
+      if (sel === 'div[role="navigation"][aria-label="Sidebar"]') return navEl;
+      if (sel === 'main') return mainEl;
+      return null;
+    },
+    querySelectorAll: (sel) => bodyEl.querySelectorAll(sel),
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  const badInjectionId = 'bad"]{}body{display:none}[data-cascade-id="x';
+  const badSpaceId = 'chat with space';
+  const badLongId = 'a'.repeat(129);
+  let snap = {
+    schemaVersion: 2,
+    storeId: 'store-618',
+    rev: 1,
+    activeMode: 'code',
+    currentView: '/',
+    chatDraft: { kind: 'knowledge', folderId: null, sparkProjectId: null },
+    chatPolicy: {},
+    knowledgeFolders: [],
+    sparkProjects: [],
+    assignments: {
+      'chat_row-1': { mode: 'chat' },
+      'chat_row-2': { mode: 'chat' },
+      'chat_row-3': { mode: 'chat' },
+      [badInjectionId]: { mode: 'chat' },
+      [badSpaceId]: { mode: 'chat' },
+      [badLongId]: { mode: 'chat' },
+      '': { mode: 'chat' },
+    },
+    chatSidebar: { knowledge: { rootItems: [], folders: [] }, spark: { projects: [] }, archived: [] },
+    navRev: 1,
+    draftRev: 1,
+  };
+
+  const sandbox = {
+    window: null,
+    globalThis: null,
+    document: doc,
+    navigator: { language: 'en' },
+    location: { href: 'https://127.0.0.1:8686/', pathname: '/' },
+    MutationObserver: TrackingMO,
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: (fn) => setTimeout(fn, 0),
+    cancelAnimationFrame: (t) => clearTimeout(t),
+    getComputedStyle: () => ({ position: 'static' }),
+    __agPrismSidebarBridge: {
+      isOnline: () => true,
+      call: async () => ({ ok: true, snapshot: snap }),
+    },
+    __agPrism: { getState: () => ({ cfg: { sidebarStudio: 'on' } }), runGuardedMut: (fn) => fn() },
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  try {
+    vm.runInNewContext(clientSrc, sandbox);
+    await new Promise((r) => setTimeout(r, 120));
+
+    // 1) Declarative zero-flash CSS rule injected with strict ID allowlist and 0 :has()
+    const filterSt = doc.getElementById('ag-prism-chat-row-filter-css');
+    assert.ok(filterSt, 'Code mode with non-empty assignments must inject #ag-prism-chat-row-filter-css');
+    assert.equal(filterSt.getAttribute('data-ag-prism-sidebar-owned'), '1');
+    assert.equal(filterSt.textContent.includes(':has('), false, 'Filter CSS must contain 0 :has()');
+    assert.ok(filterSt.textContent.includes('[data-testid="conversation-row-sidebar"][data-cascade-id="chat_row-1"]'));
+    assert.ok(filterSt.textContent.includes('[data-testid="conversation-row-sidebar"][data-cascade-id="chat_row-2"]'));
+    assert.ok(filterSt.textContent.includes('[data-testid="conversation-row-sidebar"][data-cascade-id="chat_row-3"]'));
+    assert.ok(filterSt.textContent.endsWith('{display:none!important}'));
+    assert.equal(filterSt.textContent.includes('body{display:none}'), false, 'Malformed CSS-injection ID must be rejected');
+    assert.equal(filterSt.textContent.includes(badSpaceId), false, 'ID with spaces must be rejected');
+    assert.equal(filterSt.textContent.includes(badLongId), false, 'Overlong (>128) ID must be rejected');
+    assert.equal(filterSt.textContent.includes('[data-cascade-id=""]'), false, 'Empty ID must be rejected');
+
+    // Initial mounted rows synced
+    assert.equal(rowChat1.classList.contains('ag-prism-chat-row-hidden'), true);
+    assert.equal(rowCode1.classList.contains('ag-prism-chat-row-hidden'), false);
+
+    // 2) Lightweight childList-only observer attached to host.nativeListEl (NO attributes!)
+    const activeObs = observers.filter((o) => o.connected && o.target === nativeListEl);
+    assert.equal(activeObs.length, 1, 'Exactly 1 chat-row filter observer must watch host.nativeListEl');
+    assert.deepEqual({ ...activeObs[0].opts }, { childList: true, subtree: true }, 'Observer must only watch childList+subtree (no attributes)');
+
+    // 3) Virtual-scroll mounts new rows (direct row + wrapper container) -> incremental sync with 0 full-list rescan
+    const rowChat2 = makeRow('chat_row-2');
+    const virtualWrap = makeNode('DIV');
+    const rowChat3 = makeRow('chat_row-3');
+    const rowCode2 = makeRow('code_row-2');
+    const rowMalformed = makeRow(badInjectionId);
+    virtualWrap.appendChild(rowChat3);
+    virtualWrap.appendChild(rowCode2);
+    virtualWrap.appendChild(rowMalformed);
+    nativeListEl.appendChild(rowChat2);
+    nativeListEl.appendChild(virtualWrap);
+
+    const qsaBefore = nativeListQsaCount;
+    activeObs[0].trigger([{ type: 'childList', addedNodes: [{ nodeType: 3 }, rowChat2, virtualWrap] }]);
+    assert.equal(nativeListQsaCount, qsaBefore, 'Observer callback must NEVER rescan full host.nativeListEl');
+    assert.equal(rowChat2.classList.contains('ag-prism-chat-row-hidden'), true, 'Direct newly-mounted chat row must get .ag-prism-chat-row-hidden');
+    assert.equal(rowChat3.classList.contains('ag-prism-chat-row-hidden'), true, 'Nested newly-mounted chat row must get .ag-prism-chat-row-hidden');
+    assert.equal(rowCode2.classList.contains('ag-prism-chat-row-hidden'), false, 'Newly-mounted code row must stay visible');
+    assert.equal(rowMalformed.classList.contains('ag-prism-chat-row-hidden'), false, 'Malformed ID row must not be hidden');
+
+    // 4) Direct Code -> Chat mode switch (while staying engaged) removes #ag-prism-chat-row-filter-css and disconnects observer
+    const dockEl = navEl.children.find((c) => c.getAttribute('data-testid') === 'prism-bipolar-mode-dock');
+    const segBtns = dockEl?.children?.[0]?.children || [];
+    const codeBtn = segBtns.find((b) => b.getAttribute?.('data-mode-btn') === 'code');
+    const chatBtn = segBtns.find((b) => b.getAttribute?.('data-mode-btn') === 'chat');
+    assert.ok(codeBtn && chatBtn, 'Mode dock must render both code and chat buttons');
+
+    snap = { ...snap, rev: 2, activeMode: 'chat' };
+    chatBtn.click();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(doc.getElementById('ag-prism-chat-row-filter-css'), null, 'Direct Code -> Chat switch must remove #ag-prism-chat-row-filter-css');
+    assert.equal(observers.filter((o) => o.connected && o.target === nativeListEl).length, 0, 'Direct Code -> Chat switch must disconnect observer');
+    assert.equal(rowChat1.classList.contains('ag-prism-chat-row-hidden'), false, 'Direct Code -> Chat switch must clear hidden classes');
+
+    // Direct Chat -> Code switch restores filter CSS + observer cleanly
+    snap = { ...snap, rev: 3, activeMode: 'code' };
+    codeBtn.click();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.ok(doc.getElementById('ag-prism-chat-row-filter-css'), 'Direct Chat -> Code switch must restore #ag-prism-chat-row-filter-css');
+    assert.equal(observers.filter((o) => o.connected && o.target === nativeListEl).length, 1);
+    assert.equal(rowChat1.classList.contains('ag-prism-chat-row-hidden'), true);
+
+    // 5) Direct Code -> Code empty assignments removes filter CSS & observer without disengaging
+    snap = { ...snap, rev: 4, activeMode: 'code', assignments: {} };
+    sandbox.__agPrismSidebarBridge = {
+      isOnline: () => true,
+      call: async () => ({ ok: true, snapshot: snap }),
+    };
+    // Trigger render with updated snapshot via Chat -> Code roundtrip
+    snap = { ...snap, rev: 5, activeMode: 'chat', assignments: {} };
+    chatBtn.click();
+    await new Promise((r) => setTimeout(r, 40));
+    snap = { ...snap, rev: 6, activeMode: 'code', assignments: {} };
+    codeBtn.click();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(doc.getElementById('ag-prism-chat-row-filter-css'), null, 'Empty assignments in Code mode must not leave #ag-prism-chat-row-filter-css');
+    assert.equal(observers.filter((o) => o.connected && o.target === nativeListEl).length, 0, 'Empty assignments must not keep observer connected');
+    assert.equal(rowChat1.classList.contains('ag-prism-chat-row-hidden'), false);
+
+    // 6) Disengage (sidebarStudio=off) & destroy() both leave 0 style, 0 observers, 0 hidden classes
+    snap = { ...snap, rev: 7, activeMode: 'chat', assignments: { 'chat_row-1': { mode: 'chat' } } };
+    chatBtn.click();
+    await new Promise((r) => setTimeout(r, 40));
+    snap = { ...snap, rev: 8, activeMode: 'code', assignments: { 'chat_row-1': { mode: 'chat' } } };
+    codeBtn.click();
+    await new Promise((r) => setTimeout(r, 40));
+    assert.ok(doc.getElementById('ag-prism-chat-row-filter-css'));
+    sandbox.__agPrismSidebar.sync({ sidebarStudio: 'off' });
+    assert.equal(doc.getElementById('ag-prism-chat-row-filter-css'), null, 'Disengaging must remove #ag-prism-chat-row-filter-css');
+    assert.equal(observers.filter((o) => o.connected && o.target === nativeListEl).length, 0, 'Disengaging must disconnect observer');
+    assert.equal(rowChat1.classList.contains('ag-prism-chat-row-hidden'), false, 'Disengaging must clear .ag-prism-chat-row-hidden');
+
+    sandbox.__agPrismSidebar.sync({ sidebarStudio: 'on' });
+    await new Promise((r) => setTimeout(r, 80));
+    assert.ok(doc.getElementById('ag-prism-chat-row-filter-css'));
+    sandbox.__agPrismSidebar.destroy();
+    assert.equal(doc.getElementById('ag-prism-chat-row-filter-css'), null, 'destroy() must remove #ag-prism-chat-row-filter-css');
+    assert.equal(observers.filter((o) => o.connected).length, 0, 'destroy() must leave 0 active observers');
+    assert.equal(rowChat1.classList.contains('ag-prism-chat-row-hidden'), false, 'destroy() must leave 0 hidden classes');
   } finally {
     sandbox.__agPrismSidebar?.destroy?.();
   }

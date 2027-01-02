@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 import {
   PrismDaemon,
   INLINE_DIFF_BINDING,
@@ -478,7 +479,7 @@ test('Redteam P0-1 & P1-1 & P1-4: zombie singleton prevention, no-RPC native fal
 test('Redteam P1-2 & P1-3 & P0-1(ui-runtime): style.css exclusions/contrasts, sidebarNavFold collapsed & parent-gate, and bidirectional hostSleep', () => {
   const styleCss = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
   const replicaCss = fs.readFileSync(path.join(ROOT, 'workbench', 'replica.css'), 'utf8');
-  const uiRuntimeSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiRuntimeSrc = readUiRuntimeSource();
 
   // 1) style.css PR #10 & /btw & Issue #15 contrast guards
   assert.ok(styleCss.includes(':not(.ag-cs-ctx-menu):not(.ag-cs-diff-ctx-menu)'), 'style.css [role="menu"] must exclude both prism context menus');

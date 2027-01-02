@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { listCommonCsFiles, listWatcherCsFiles, readCommonCs, readWatcherCs } from './helpers/read-cs-sources.mjs';
 
 import * as arch from '../sidecars/daemon/conversation-archive.mjs';
 import {
@@ -487,8 +488,8 @@ test('Exit auto-archive Win32 Watcher handoff + Watcher Claim ACK & WATCHER_HAND
 });
 
 test('C# CdpClient.cs & Watcher Program.cs anti-dual-boot, <8s .daemon.pid grace, windowless sidecar tolerance & /warnaserror compile', () => {
-  const cdpCs = fs.readFileSync(path.join(ROOT, 'installer/common/CdpClient.cs'), 'utf8');
-  const watcherCs = fs.readFileSync(path.join(ROOT, 'installer/watcher/Program.cs'), 'utf8');
+  const cdpCs = readCommonCs();
+  const watcherCs = readWatcherCs();
 
   const nodeIdx = cdpCs.indexOf('string nodeExe = FindFallbackNodeExecutable();');
   const agyIdx = cdpCs.indexOf('string agExe = FindAntigravityExecutable(preferredAgExe);');
@@ -512,13 +513,8 @@ test('C# CdpClient.cs & Watcher Program.cs anti-dual-boot, <8s .daemon.pid grace
             '/nologo', '/warnaserror', '/target:library',
             '/r:System.dll', '/r:System.Core.dll', '/r:System.Net.Http.dll', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
             `/out:${tmpOut}`,
-            path.join(ROOT, 'installer/common/MiniJson.cs'),
-            path.join(ROOT, 'installer/common/CdpClient.cs'),
-            path.join(ROOT, 'installer/common/WindowsShortcut.cs'),
-            path.join(ROOT, 'installer/common/RuntimeChannels.cs'),
-            path.join(ROOT, 'installer/watcher/Program.cs'),
-            path.join(ROOT, 'installer/watcher/OneShotRelaunch.cs'),
-            path.join(ROOT, 'installer/watcher/FilePicker.cs'),
+            ...listCommonCsFiles({ root: ROOT }),
+            ...listWatcherCsFiles({ root: ROOT }),
           ],
           { windowsHide: true, stdio: 'pipe' }
         );
@@ -3429,10 +3425,26 @@ test('Campaign C: exit auto-archive immediate wake, detached dispatch, watcher-o
       true,
       'Linux antigravity-app host process must block archive while running'
     );
+    // PR #564 same-source parity: host-relaunch.cjs, archive-lock-guard.mjs, and update-storage-subsystem.mjs also recognize antigravity-app
+    const hostRelaunchMod = require(path.join(ROOT, 'src/platform/host-relaunch.cjs'));
+    assert.equal(hostRelaunchMod.isElectronHostBinaryPath('/opt/Antigravity/antigravity-app'), true, 'host-relaunch.cjs must treat Linux antigravity-app as Electron host binary');
+    assert.equal(hostRelaunchMod.isElectronHostBinaryPath('/usr/bin/node'), false, 'host-relaunch.cjs must not misclassify system node');
+    const { isArchiveOwnerProcessAlive } = await import('../sidecars/daemon/archive-lock-guard.mjs');
+    assert.equal(
+      isArchiveOwnerProcessAlive(43210, {
+        platform: 'linux',
+        isPidAliveFn: () => true,
+        queryPosixCommandFn: () => '/opt/Antigravity/antigravity-app --no-sandbox',
+      }),
+      true,
+      'archive-lock-guard.mjs POSIX owner check must recognize Linux antigravity-app'
+    );
+    const updateSubSrc = fs.readFileSync(path.join(ROOT, 'src/daemon/update-storage-subsystem.mjs'), 'utf8');
+    assert.match(updateSubSrc, /ELECTRON_HOST_BIN_RE\s*=\s*\/\^\(\?:[^/]*antigravity-app[^/]*\)/, 'update-storage-subsystem.mjs ELECTRON_HOST_BIN_RE must include antigravity-app');
 
     // 6) Win Junction trusted slot & macOS Antigravity-scoped language_server check
-    const cdpCs = fs.readFileSync(path.join(ROOT, 'installer/common/CdpClient.cs'), 'utf8');
-    const progCs = fs.readFileSync(path.join(ROOT, 'installer/watcher/Program.cs'), 'utf8');
+    const cdpCs = readCommonCs();
+    const progCs = readWatcherCs();
     const swiftSrc = fs.readFileSync(path.join(ROOT, 'installer/macos/Watcher/main.swift'), 'utf8');
     assert.ok(cdpCs.includes('"conversations_archive"'), 'CdpClient.cs trustedDirs must allow conversations_archive NTFS Junction');
     assert.ok(cdpCs.includes('IsUnsafeDirectoryChain'), 'CdpClient.cs must expose IsUnsafeDirectoryChain');

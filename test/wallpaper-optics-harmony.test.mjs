@@ -619,7 +619,7 @@ test('conv-aura & ripple-core: unlock achromatic-silver for Moonlight Opal 4-sto
   // 4) ripple-core.js: WebGL horizon lifts prism floor >= 0.36 for 4-stop breathing + 2D fallback blends all 4 stops
   const rcSb = { window: {}, document: {}, Math, Number, String, Boolean, Array, Object, Float32Array, Uint8Array, performance: { now: () => 100 } };
   rcSb.globalThis = rcSb;
-  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'ripple-core.js'), 'utf8'), rcSb);
+  vm.runInNewContext(require('../src/utils/ripple-core-assembler.cjs').assembleRippleCoreSource(ROOT), rcSb);
   const rc = rcSb.__agCsRippleCore;
   const u = rc.computeHorizonUniforms(true, 0.5, 0.14, 0, 0.72, 5, 0, { colors: ['#e2e6ee', '#b6cde2', '#cbbce0', '#e4dcca'] });
   assert.ok(u.pre1[2] >= 0.36, `Wallpaper 4-stop horizon must lift prism breathing floor >= 0.36 even in mono/idle (got ${u.pre1[2]})`);

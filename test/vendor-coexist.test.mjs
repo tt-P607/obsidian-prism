@@ -9,6 +9,7 @@ import vm from 'node:vm';
 import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 import {
   PrismDaemon,
   REPO_BINDING,
@@ -3054,7 +3055,7 @@ test('Usage & Speed Monitor coexistence: container & body-mounted #ag-usage-moni
   assert.ok(omniSrc.includes("'#ag-usage-monitor-portal'"), 'omni-client STATIC_EXCLUDED_SELECTOR must exempt #ag-usage-monitor-portal');
   assert.ok(omniSrc.includes("id === 'ag-usage-monitor-capsule' || id === 'ag-usage-monitor-portal'"), 'omni-client mutation fast-path must exempt usage-monitor capsule/portal');
 
-  const uiRtSrc = fs.readFileSync(path.join(ROOT_DIR, 'ui-runtime.js'), 'utf8');
+  const uiRtSrc = readUiRuntimeSource();
   const aiSrc = fs.readFileSync(path.join(ROOT_DIR, 'animated-icons.js'), 'utf8');
   assert.ok(aiSrc.includes('#antigravity-translation-audit, #ag-usage-monitor-capsule, #ag-usage-monitor-portal'), 'animated-icons EXT_ZH_UI_SEL must exempt usage-monitor capsule/portal');
   assert.ok(uiRtSrc.includes('animatedIcons?.EXT_ZH_UI_SEL'), 'ui-runtime OWN_PLUGIN_SELECTOR must include EXT_ZH_UI_SEL from animated-icons');

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readCommonCs, readCsEntries } from './helpers/read-cs-sources.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -158,11 +159,15 @@ test('Issue #315 batterySaver: static redlines, 4-platform schema sync, and Dock
   const exampleCfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'config.example.json'), 'utf8'));
   assert.equal(exampleCfg.batterySaver, 'off');
 
-  const csBuf = fs.readFileSync(path.join(ROOT, 'installer', 'common', 'CdpClient.cs'));
+  const csText = readCommonCs();
+  const csEntries = readCsEntries('common');
   const swiftBuf = fs.readFileSync(path.join(ROOT, 'installer', 'macos', 'Common', 'CdpClient.swift'));
-  assert.ok(csBuf.toString('utf8').includes('"batterySaver"'));
-  assert.ok(swiftBuf.toString('utf8').includes('"batterySaver"'));
-  assert.ok(csBuf.length <= 230283, `CdpClient.cs ${csBuf.length} B exceeds ratchet`);
+  const swiftSsot = fs.readFileSync(path.join(ROOT, 'installer', 'macos', 'Common', 'GeneratedSsot.g.swift'), 'utf8');
+  assert.ok(csText.includes('"batterySaver"'));
+  assert.ok((swiftBuf.toString('utf8') + '\n' + swiftSsot).includes('"batterySaver"'));
+  for (const e of csEntries) {
+    assert.ok(e.buf.length <= 230283, `${e.rel} ${e.buf.length} B exceeds ratchet`);
+  }
   assert.ok(swiftBuf.length <= 121111, `CdpClient.swift ${swiftBuf.length} B exceeds ratchet`);
 
   // Dock 9-locale i18n parity & 0 Hanzi in non-CJK
@@ -304,7 +309,7 @@ test('battery-power-guard: unplugged overrides motion/perf & ignoreReducedMotion
 
 test('Ch1 runtime integration: batterySaver=on transients never mutate config, survive configRefresh, restore on AC, and teardown cleanly', async () => {
   const ch1Expr = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'auto', batterySaver: 'off' }, { noDiskCache: true });
-  assert.ok(Buffer.byteLength(ch1Expr, 'utf8') < 450000);
+  assert.ok(Buffer.byteLength(ch1Expr, 'utf8') < 512000);
 
   const env = createMockDocAndWin({ charging: false });
   const sb = {

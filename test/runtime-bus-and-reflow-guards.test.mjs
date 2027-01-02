@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -405,7 +406,7 @@ function createRichMockDom() {
 // ── 1) ui-runtime: isConvRunning(true) 透传 + onRootMutations 批量上限保护 (bS >= 40) + 编辑器光标保护 ──
 test('1) ui-runtime: forwards skipSyncVis=true to convAuraMod.isConvRunning on hot paths & caps bulk mutation classification at 40 while preserving inEditor caretDirty', () => {
   const env = createRichMockDom();
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
 
   const convRunCalls = [];
   const caretQueueCalls = [];
@@ -511,7 +512,7 @@ test('ui-runtime: de-duplicates repeated streaming childList nodes within one mu
   globalThis.requestAnimationFrame = env.win.requestAnimationFrame;
   globalThis.cancelAnimationFrame = env.win.cancelAnimationFrame;
   try {
-    const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+    const uiSrc = readUiRuntimeSource();
     vm.runInNewContext(uiSrc, env.win);
     env.win.__agCsUiMain({ ...cdp.DEFAULT_CONFIG, mascot: 'off', smoothCaret: false });
     env.flushRafs(16);
@@ -772,7 +773,7 @@ test('3) home-ripple-host: caches isCB() within 250ms, passes isConvRunning(true
 // ── 4) ui-runtime: #ag-prism-host-alert-css 在 LTR 默认页彻底剥离 6 条 RTL-has 规则，插入 RTL 时按需恢复，destroy 完整复原 ──
 test('4) ui-runtime: strips all 6 RTL-has rules from #ag-prism-host-alert-css on LTR pages, lazily restores on RTL insertion/attr, and restores original CSS on destroy', () => {
   const env = createRichMockDom();
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
 
   const alertCssWith6Rtl = [
     '/* remark-github-blockquote-alert/alert.css */',

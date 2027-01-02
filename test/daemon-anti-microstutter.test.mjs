@@ -499,11 +499,11 @@ test('3. pulse-vial-bridge 0 :has(), GPU-only pv-in, data-has-quota sync, domBus
   // Static + decoded CSS hygiene
   const bridgeSrc = fs.readFileSync(path.join(ROOT, 'pulse-vial-bridge.js'), 'utf8');
   assert.equal(bridgeSrc.includes(':has('), false, 'pulse-vial-bridge.js source must have 0 :has(');
-  const ctx = { G: {} };
-  vm.runInNewContext(bridgeSrc.slice(bridgeSrc.indexOf('let N=null'), bridgeSrc.indexOf(',L0=Z(')) + '; globalThis.__CSS = CSS;', ctx);
-  assert.equal(ctx.__CSS.includes(':has('), false, 'Decoded pulse-vial-bridge CSS must have 0 :has(');
-  assert.ok(ctx.__CSS.includes('#context-card[data-has-quota="1"]'), 'Decoded CSS must target #context-card[data-has-quota="1"]');
-  const pvInMatch = ctx.__CSS.match(/@keyframes pv-in\{[^}]*\}[^}]*\}/);
+  const bridgeCss = String(pulseBridgeMod.CSS || '');
+  assert.ok(bridgeCss.length > 1000, 'pulse-vial-bridge.js must expose decoded CSS');
+  assert.equal(bridgeCss.includes(':has('), false, 'Decoded pulse-vial-bridge CSS must have 0 :has(');
+  assert.ok(bridgeCss.includes('#context-card[data-has-quota="1"]'), 'Decoded CSS must target #context-card[data-has-quota="1"]');
+  const pvInMatch = bridgeCss.match(/@keyframes pv-in\{[^}]*\}[^}]*\}/);
   assert.ok(pvInMatch && !pvInMatch[0].includes('blur('), 'pv-in keyframes must use pure GPU opacity+transform without blur()');
 
   const fbSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'pulse-dashboard', 'inline-fallback.js'), 'utf8');

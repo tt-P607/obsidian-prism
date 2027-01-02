@@ -78,7 +78,7 @@ function unwrapConfigAndOpts(config, opts, cfgKeys) {
 
 // 纯数据静态压缩：复用共享 L1 packDeflateBase91Expr，优先调用 Ch1 __agB91 并对比 LZSS 择优
 function packDataPoolExpr(text) {
-  return packDeflateBase91Expr(text, { lzThreshold: 760, sharedGlobal: true, vmTimeoutMs: 6000 });
+  return packDeflateBase91Expr(text, { lzThreshold: 760, sharedGlobal: true, memLevel: 6, vmTimeoutMs: 6000 });
 }
 
 function stripNamedFunction(src, name, replacement) {
@@ -262,9 +262,7 @@ function preprocessTelemetryEntry(rel, rawSrc, tssMeta) {
         /\(function\s*\(\s*r\s*,\s*f\s*\)\s*\{[\s\S]*?\}\)\(typeof globalThis[^,]+,/,
         '(function(r,f){r.__agCsPulseVialRuntime=f(r,r.__agPrismTelemetryState)})(globalThis,'
       )
-      .replace(/const\s+S\s*=\s*ST\s*\|\|[^;]+;/, 'const S=G.__agPrismTelemetryState;')
-      .replace(/\|\|\s*BN\.K0/, '')
-      .replace(/,\s*\[c6,\s*ap,\s*setA,\s*tx,\s*s6,\s*fK\]\]\);/, ']);');
+      .replace(/const\s+S\s*=\s*ST\s*\|\|[^;]+;/, 'const S=G.__agPrismTelemetryState;');
     if (tssMeta) {
       Object.entries(tssMeta.exportMap).forEach(([k, v]) => {
         src = src.replace(new RegExp(`\\bS\\.${k}\\b`, 'g'), v);
@@ -279,49 +277,10 @@ function preprocessTelemetryEntry(rel, rawSrc, tssMeta) {
       src = rewriteLexicalAliases(r.src, r.map);
     }
   } else if (rel === 'pulse-vial-bridge.js') {
-    const iN = src.indexOf('let N=null');
-    const iCut = src.indexOf(',PV=');
-    const iL0 = src.indexOf(',L0=Z(');
-    if (iN >= 0 && iCut > iN && iL0 > iCut) {
-      try {
-        const ctx = { G: {} };
-        vm.runInNewContext(`${src.slice(iN, iL0)};globalThis.__C=CSS;globalThis.__U=U0;`, ctx, { timeout: 2500 });
-        if (typeof ctx.__C === 'string' && typeof ctx.__U === 'string') {
-          src = `${src.slice(0, iCut)},CSS=${serializeJsonForEval(ctx.__C)},U0=${serializeJsonForEval(ctx.__U)}${src.slice(iL0)}`;
-        }
-      } catch {}
-    }
+    // In Ch13, pulse-vial-runtime.js is always bundled immediately before pulse-vial-bridge.js,
+    // so mountStandaloneFallback is unreachable dead code while renderQuotaSection keeps its exact 23-arg contract.
     src = stripNamedFunction(src, 'mountStandaloneFallback', '');
     src = src.replace(/return mountStandaloneFallback\(opts\);/, 'return null;');
-    src = src.replace(/,L0=Z\('([^']+)'\.replace\([^)]+\)\.replace\([^)]+\)\)\.map\(r=>\{let p='';return r\.split\(','\)\.map\(c=>\(p=c\|\|p\)\)\}\)/, (m) => {
-      try {
-        const val = vm.runInNewContext(`const Z=s=>s.split('|'),CP='/compact';(${m.slice(4)})`, {}, { timeout: 2000 });
-        if (Array.isArray(val)) return `,L0=${serializeJsonForEval(val.map((r) => r.join('\t')).join('\n'))}.split("\\n").map(r=>r.split("\\t"))`;
-      } catch {}
-      return m;
-    });
-    src = src.replace(/,LP0=Z\('([^']+)'\)\.map\(r=>\{let p='';return r\.split\(','\)\.map\(c=>\(p=c\|\|p\)\)\}\)/, (m) => {
-      try {
-        const val = vm.runInNewContext(`const Z=s=>s.split('|');(${m.slice(5)})`, {}, { timeout: 2000 });
-        if (Array.isArray(val)) return `,LP0=${serializeJsonForEval(val.map((r) => r.join('\t')).join('\n'))}.split("\\n").map(r=>r.split("\\t"))`;
-      } catch {}
-      return m;
-    });
-    // Reuse shared Ch13 constants/helpers inside pulse-vial-bridge & strip dead destructuring aliases (0 eval)
-    const iPvbLet = src.indexOf('let N=null');
-    const iPvbCss = src.indexOf(',CSS=');
-    if (iPvbLet >= 0 && iPvbCss > iPvbLet) {
-      src = `${src.slice(0, iPvbLet)}const N=null,Z=s=>s.split('|'),T1='true',GM='gemini',C5='claude',ST='style',j='pv-',D='data-',HD='hidden',CL='click',WW='weekly',SK='agCs.pulseVialMode.v1',A1='aria-',A2=A1+'pressed',DW='data-warn',P='data-ag-pulse-'${src.slice(iPvbCss)}`;
-      src = src
-        .replace(/,\s*M\s*=\s*Math,[\s\S]*?cp\s*=\s*\(v,\s*a,\s*b\)\s*=>\s*x0\(a,\s*n0\(b,\s*v\)\),/, ',x0=mx,n0=mn,r0=rd,a0=ab,fn=fN,f0=fx,F=nw,')
-        .replace(/,ML=MK\+'Last'/, '')
-        .replace(/\[W,\s*sk,\s*st,\s*qS,\s*qT,\s*qP,\s*qB,\s*qR,\s*tk,\s*qK,\s*setK,\s*gs,\s*tu,\s*sN,\s*fb,\s*T,\s*TP,\s*mBtn,\s*mEl,\s*mDiv,\s*mSp,\s*ev,\s*u\]\s*=\s*a,\s*\[clr,\s*ap,\s*sA0,\s*tx,\s*stp,\s*fK\]\s*=\s*u;/, '[W,sk,st,qS,qT,qP,qB,qR,tk,qK,setK,gs,tu,sN,fb,T,TP,mBtn,mEl,mDiv,mSp,ev]=a,clr=c6,sA0=setA,stp=s6;');
-    }
-    src = src
-      .replace(/cR\s*=\s*\(u,\s*x,\s*p,\s*rt\s*=\s*G\.__agPrismTelemetryState\s*\|\|\s*RT0\)\s*=>\s*rt\?\.computeLayerRatios\?\.\(u,\s*x,\s*p\)\s*\|\|\s*\[0,\s*0,\s*0\],/, 'cR=layers,')
-      .replace(/const\s+BUNDLE\s*=\s*\{\s*K0,\s*/, 'const BUNDLE={')
-      .replace(/const M1 = \(opts = \{\}\) => \{[\s\S]*?return null;\s*\};/, 'const M1=(opts={})=>RT0.createBridge(opts,BUNDLE);')
-      .replace(/\(function\s*\(\s*r\s*,\s*f\s*\)\s*\{[\s\S]*?\}\)\(globalThis,/, '(function(r,f){r.__agCsPulseVialBridge=f(r,r.__agPrismCapsuleSkin,r.__agCsSideQuestionCid,r.__agCsTelemetrySpeedCard,r.__agCsPulseVialRuntime)})(globalThis,');
   }
 
   src = src
@@ -504,13 +463,13 @@ if((needDomMarkerOnReady||!doc.documentElement)&&doc.addEventListener)return doc
       if (t.type !== 'lit' || (t.val[0] !== "'" && t.val[0] !== '"')) continue;
       if (p?.val === '?' && nx?.val === ':') {
         const s = decodeSimpleJsString(t.val);
-        if (s && !s.includes('\x7f') && Buffer.byteLength(s, 'utf8') >= 10) {
+        if (s && !s.includes('\x7f') && Buffer.byteLength(s, 'utf8') >= 5) {
           if (!occurrences.has(s)) occurrences.set(s, []);
           occurrences.get(s).push({ kind: 'str', startIdx: i, endIdx: i, origBytes: Buffer.byteLength(t.val, 'utf8') });
         }
       } else if (nx?.val !== ':' && (!p || !['case', 'import', 'export', 'from'].includes(p.val))) {
         const s = decodeSimpleJsString(t.val);
-        if (s && !s.includes('\x7f') && Buffer.byteLength(s, 'utf8') >= 12) {
+        if (s && !s.includes('\x7f') && Buffer.byteLength(s, 'utf8') >= 5) {
           const list = occurrences.get(s) || [];
           if (!list.some((x) => x.startIdx === i)) {
             list.push({ kind: 'str', startIdx: i, endIdx: i, origBytes: Buffer.byteLength(t.val, 'utf8') });
@@ -527,7 +486,7 @@ if((needDomMarkerOnReady||!doc.documentElement)&&doc.addEventListener)return doc
       const hasStrLit = list.some((x) => x.kind === 'str');
       const replEst = list.reduce((s, x) => s + (x.kind === 'str' ? 2 : 4), 0);
       const netGain = totalOrig - replEst;
-      if ((count >= 2 && netGain > valBytes * 0.72 + 3) || (hasStrLit && valBytes >= 8)) {
+      if ((count >= 2 && netGain > valBytes * 0.42 + 3) || (hasStrLit && valBytes >= 5)) {
         selected.push({ strVal, list, totalOrig, netGain });
       }
     }
@@ -642,7 +601,7 @@ function createTelemetryChannelBuilders({ rootDir, readConfig, bundleCache }) {
       return { sig: '', minRuntime: '', codeHash: '' };
     }
 
-    const sig = `v2|${sigParts.join('|')}`;
+    const sig = `v3|${sigParts.join('|')}`;
     const cachePath = resolveBundleCachePathOption(opts);
     const hasCache = Boolean(
       bundleCache &&
@@ -668,6 +627,13 @@ function createTelemetryChannelBuilders({ rootDir, readConfig, bundleCache }) {
     });
   }
 
+  // Mirror the renderer CSV semantics before serializing user preferences.
+  function bootList(value, allowed) {
+    const tokens = (Array.isArray(value) ? value : String(value || '').split(','))
+      .map(item => String(item).trim().toLowerCase()).filter(item => allowed.includes(item));
+    return [...new Set(tokens)].join(',');
+  }
+
   function buildTelemetryChannelExpression(config = null, opts = null) {
     const { resolvedCfg, resolvedOpts } = unwrapConfigAndOpts(config, opts, TELEMETRY_CFG_KEYS);
     const cfg = resolveCfg(resolvedCfg);
@@ -675,12 +641,14 @@ function createTelemetryChannelBuilders({ rootDir, readConfig, bundleCache }) {
     const { minRuntime, codeHash } = readCompiledTelemetryAssets(resolvedOpts);
     if (!minRuntime || !codeHash) return '';
 
+    const metrics = bootList(cfg.telemetryMetrics, ['auto', 'five', 'week', 'speed', 'ttft', 'cache', 'tokens', 'context']);
+    const order = bootList(cfg.telemetryCardOrder, ['ctx', 'perf', 'quota']);
     const bootCfgJson = serializeJsonForEval({
       telemetryModule: cfg.telemetryModule,
       telemetryQuotaMode: cfg.telemetryQuotaMode,
-      ...(typeof cfg.telemetryMetrics === 'string' && cfg.telemetryMetrics ? { telemetryMetrics: cfg.telemetryMetrics } : {}),
+      ...(metrics ? { telemetryMetrics: metrics } : {}),
       ...(cfg.telemetrySpeedCard === true ? { telemetrySpeedCard: true } : {}),
-      ...(cfg.telemetryCardOrder !== undefined ? { telemetryCardOrder: cfg.telemetryCardOrder } : {}),
+      ...(order ? { telemetryCardOrder: order } : {}),
       ...(cfg.telemetryVialMode !== undefined ? { telemetryVialMode: cfg.telemetryVialMode } : {}),
       language: cfg.language,
       ...(cfg.__fallbackDelayMs !== undefined ? { __fallbackDelayMs: cfg.__fallbackDelayMs } : {}),

@@ -8,6 +8,7 @@ import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { PURGE_DATA_FILES as MANIFEST_PURGE_DATA_FILES } from '../src/platform/install-manifest.cjs';
 import { collectNativePluginEntries, createInstallManifestPayload } from '../scripts/build-common.mjs';
+import { readCommonCs } from './helpers/read-cs-sources.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -595,9 +596,21 @@ test('Phase 4D: schema.cjs, settings-panel bridge, cdp.js zombie pruning, instal
   assert.equal(typeof processProbe.isPidAlive, 'function');
   assert.equal(processProbe.isPidAlive(process.pid), true);
   assert.equal(processProbe.isPidAlive(-1), false);
-  const installPluginSrc = fs.readFileSync(path.join(ROOT, 'tools', 'install-plugin.cjs'), 'utf8');
-  assert.equal(installPluginSrc.includes('patch-asar.cjs'), false, 'tools/install-plugin.cjs must not require patch-asar.cjs');
-  assert.ok(installPluginSrc.includes('src/platform/process-probe.cjs'));
+  const installPluginDir = path.join(ROOT, 'src', 'platform', 'install-plugin');
+  const installPluginModules = fs
+    .readdirSync(installPluginDir)
+    .filter((f) => f.endsWith('.cjs'))
+    .sort()
+    .map((f) => fs.readFileSync(path.join(installPluginDir, f), 'utf8'));
+  const installPluginSrc = [
+    fs.readFileSync(path.join(ROOT, 'tools', 'install-plugin.cjs'), 'utf8'),
+    ...installPluginModules,
+  ].join('\n');
+  assert.equal(installPluginSrc.includes('patch-asar.cjs'), false, 'install-plugin modules must not require patch-asar.cjs');
+  assert.ok(
+    installPluginSrc.includes('process-probe.cjs'),
+    'install-plugin modules must decouple via src/platform/process-probe.cjs'
+  );
 
   // 5) REMOVE_EXPRESSION cleans all 16 audited globals + data-ag-prism-lang, preserves host data-theme, and drops 5 zombie deletes
   for (const zombieDel of ['__agCsCrabAssets', '__agCsEffortCore', '__agCsMascotCore', '__agCsPerfAssets', '__opChromaGatesSession']) {
@@ -734,8 +747,8 @@ test('Native CdpClient.cs & CdpClient.swift align 100% bidirectionally with all 
     assert.deepEqual(boolToOnOff, expectedBoolToOnOff, `${label} coerceBoolToOnOff keys must match schema.cjs 100%`);
   };
 
-  const cdpCs = fs.readFileSync(path.join(ROOT, 'installer', 'common', 'CdpClient.cs'), 'utf8');
-  verifyNativeSchema('CdpClient.cs', cdpCs, {
+  const cdpCs = readCommonCs();
+  verifyNativeSchema('installer/common/*.cs', cdpCs, {
     enumBlock: /EnumSchemaSpecs\s*=\s*new\s+string\[,\]\s*\{([\s\S]*?)\n\s*\};/,
     enumRow: /\{\s*"([^"]+)",\s*"([^"]*)",\s*"([^"]+)"\s*\}/g,
     boolTrue: /BoolSchemaDefaultTrueKeys\s*=\s*new\s+string\[\]\s*\{([^}]+)\}/,
@@ -766,18 +779,20 @@ test('Native CdpClient.cs & CdpClient.swift align 100% bidirectionally with all 
   });
 
   const cdpSwift = fs.readFileSync(path.join(ROOT, 'installer', 'macos', 'Common', 'CdpClient.swift'), 'utf8');
-  verifyNativeSchema('CdpClient.swift', cdpSwift, {
+  const genSwift = fs.readFileSync(path.join(ROOT, 'installer', 'macos', 'Common', 'GeneratedSsot.g.swift'), 'utf8');
+  const allSwift = `${genSwift}\n${cdpSwift}`;
+  verifyNativeSchema('installer/macos/Common/{GeneratedSsot.g,CdpClient}.swift', allSwift, {
     enumBlock: /enumSchemaSpecs:\s*\[\(String,\s*String,\s*String\)\]\s*=\s*\[([\s\S]*?)\n\s*\]/,
     enumRow: /\(\s*"([^"]+)",\s*"([^"]*)",\s*"([^"]+)"\s*\)/g,
-    boolTrue: /boolSchemaDefaultTrueKeys\s*=\s*\[([^\]]+)\]/,
-    boolFalse: /boolSchemaDefaultFalseKeys\s*=\s*\[([^\]]+)\]/,
-    strKeys: /stringSchemaKeys\s*=\s*\[([^\]]+)\]/,
+    boolTrue: /boolSchemaDefaultTrueKeys(?:\s*:\s*\[String\])?\s*=\s*\[([^\]]+)\]/,
+    boolFalse: /boolSchemaDefaultFalseKeys(?:\s*:\s*\[String\])?\s*=\s*\[([^\]]+)\]/,
+    strKeys: /stringSchemaKeys(?:\s*:\s*\[String\])?\s*=\s*\[([^\]]+)\]/,
     themeIdDefault: /d\["themeId"\]\s*=\s*\.string\("classic"\)/,
-    pollDefault: /d\["pollIntervalMs"\]\s*=\s*\.int\(2500\)/,
-    configVersionDefault: /d\["configVersion"\]\s*=\s*\.int\(1\)/,
-    strictOn: /strictOnBoolKeys\s*=\s*\[([^\]]+)\]/,
-    notOff: /notOffBoolKeys\s*=\s*\[([^\]]+)\]/,
-    boolToOnOff: /for k in \[([^\]]+)\] \{\s*\n\s*if let v = out\[k\], case \.bool/,
+    pollDefault: /(?:d\["pollIntervalMs"\]\s*=\s*\.int\((?:2500|GeneratedSsot\.defaultPollIntervalMs)\))/,
+    configVersionDefault: /(?:d\["configVersion"\]\s*=\s*\.int\((?:1|GeneratedSsot\.defaultConfigVersion)\))/,
+    strictOn: /strictOnBoolKeys(?:\s*:\s*\[String\])?\s*=\s*\[([^\]]+)\]/,
+    notOff: /notOffBoolKeys(?:\s*:\s*\[String\])?\s*=\s*\[([^\]]+)\]/,
+    boolToOnOff: /boolToOnOffKeys(?:\s*:\s*\[String\])?\s*=\s*\[([^\]]+)\]/,
     controlledTokens: [
       'iv >= 500 && iv <= 60000',
       'key == "autoPromptCdpRelaunch" || key == "autoRelaunchOnBareLaunch"',

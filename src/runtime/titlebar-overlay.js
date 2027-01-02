@@ -76,8 +76,19 @@
     return [0, 1, 2].map((i) => (a < 1 ? Math.round(q[i] * a + base[i] * (1 - a)) : cl8(q[i])));
   }
 
-  function dDk(doc, win) {
-    const es = [doc?.body, doc?.documentElement], has = (c, s) => s.split('|').some((k) => c.contains(k));
+  function dDk(doc, win, td) {
+    const h = doc?.documentElement;
+    const htb = win?.__agPrismHostThemeBridge || G.__agPrismHostThemeBridge;
+    if (htb?.isAvailable?.(doc, win)) {
+      const resolved = htb.getResolvedDark?.(doc, win);
+      if (typeof resolved === 'boolean') return resolved;
+    }
+    if (!td) {
+      const csTh = h?.getAttribute?.('data-ag-cs-theme');
+      if (csTh === 'dark') return true;
+      if (csTh === 'light') return false;
+    }
+    const es = [doc?.body, h], has = (c, s) => s.split('|').some((k) => c.contains(k));
     for (const e of es) {
       const c = e?.classList;
       if (c?.contains) {
@@ -116,8 +127,8 @@
     const pal = td ? 'host' : String(opts.palette || 'obsidian'), lp = String(opts.lightPreset || 'crystal'), sId = String(opts.styleId || 'ag-prism-css');
     const okC = td || pal === 'host' || Boolean(doc?.getElementById?.(sId)?.sheet);
     const lv = ga('data-ag-wp-live'), wpOn = !td && (ga('data-ag-prism-wallpaper') === 'on' || lv === '1' || lv === 'dark' || lv === 'light') && ga('data-ag-prism-wallpaper-hole') !== '1';
-    const dk = typeof opts.isDark === 'boolean' ? opts.isDark : dDk(doc, win);
-    const inVt = !td && h && (h.classList?.contains?.('ag-th-sw') || ga('data-ag-br-vt-freeze') === '1');
+    const dk = typeof opts.isDark === 'boolean' ? opts.isDark : dDk(doc, win, td);
+    const inVt = !td && h && (h.classList?.contains?.('ag-th-sw') || ga('data-ag-theme-vt-freeze') === '1' || ga('data-ag-br-vt-freeze') === '1');
     if (inVt && lO && !opts.force) return cc ? (wc(h, lO.color, lO.symbolColor), null) : { ...lO };
     if (td) ub();
     else {

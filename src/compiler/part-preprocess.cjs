@@ -13,6 +13,8 @@ const { minifyCss, serializeJsValue } = require('./css-pack.cjs');
 const { minifyGlsl } = require('./glsl-minifier.cjs');
 const { JS_KEYWORDS, tokenizeJs } = require('./js-tokenizer.cjs');
 const { buildGuardProvidersTable } = require('../compat/third-party-compat.cjs');
+const { assembleUiRuntimeSource } = require('../utils/ui-runtime-assembler.cjs');
+const { assembleRippleCoreSource } = require('../utils/ripple-core-assembler.cjs');
 const {
   serializeTokens,
   decodeSimpleJsString,
@@ -47,6 +49,7 @@ function getCh1CssFiles(rootDir) {
 
 const RUNTIME_PARTS = [
   'src/runtime/dom-bus.js',
+  'src/runtime/host-theme-bridge.js',
   'src/runtime/reduced-motion-guard.js',
   'src/runtime/markdown-single-tilde-guard.js',
   'src/runtime/font-customizer.js',
@@ -335,9 +338,11 @@ function stripUpstreamDeadVarsAndCalls(src) {
 function stripUnusedUpstreamMenuObserver(src) {
   const preCleaned = stripUpstreamDeadVarsAndCalls(src)
     .replace(/if\s*\(\s*typeof\s+window\s*!==\s*"undefined"\s*&&[\s\S]*?(?=\nreturn\s*\{)/, '')
-    .replace(/(var\s+SLIDER_CSS\s*=\s*)("(?:\\.|[^"\\])*")/, (full, p1, lit) => {
+    .replace(/(var\s+SLIDER_CSS\s*=\s*)((?:"(?:\\.|[^"\\])*"\s*(?:\+\s*)?)+)/, (full, p1, litExpr) => {
       try {
-        const rawCss = JSON.parse(lit);
+        const parts = litExpr.match(/"(?:\\.|[^"\\])*"/g);
+        if (!parts || !parts.length) return full;
+        const rawCss = parts.map((s) => JSON.parse(s)).join('');
         const cleaned = rawCss
           .replace(/(?<=^|\})[^{}]*\.ces-set[^{}]*\{[^{}]*\}/g, '')
           .replace(/\.ces-panel-shaking,\s*/g, '');
@@ -397,22 +402,6 @@ function preprocessPartToUnits(partName, rawSource, rootDir = path.resolve(__dir
   if (partName === 'i18n-locales.js') {
     return [{ key: partName, src: compactStaticStringArrayMap(glslCleaned, 'UI_TABLE'), prefix: '' }];
   }
-  if (partName === 'vendor/effort-slider/slider-coexist.js') {
-    const upstreamPath = path.join(rootDir, 'vendor', 'effort-slider', 'upstream-client.js');
-    if (fs.existsSync(upstreamPath) && !glslCleaned.includes('AntigravityCodexEffortSlider = exportsObj')) {
-      let upstreamRaw = stripUnusedUpstreamMenuObserver(fs.readFileSync(upstreamPath, 'utf8'));
-      if (opts?.stripBrowserCjs) upstreamRaw = stripBrowserRuntimeCjsWrappers(upstreamRaw);
-      return [
-        {
-          key: 'vendor/effort-slider/upstream-client.js',
-          src: upstreamRaw,
-          prefix:
-            'globalThis.__agCodexEffortSliderDisableAutoBoot=!0;if(typeof window!=="undefined")window.__agCodexEffortSliderDisableAutoBoot=!0;\n',
-        },
-        { key: partName, src: glslCleaned, prefix: '' },
-      ];
-    }
-  }
   if (partName === 'src/runtime/third-party-guard.js') {
     const toJs = (v) =>
       Array.isArray(v)
@@ -425,6 +414,14 @@ function preprocessPartToUnits(partName, rawSource, rootDir = path.resolve(__dir
       () => toJs(buildGuardProvidersTable())
     );
     return [{ key: partName, src: ssotReplaced, prefix: '' }];
+  }
+  if (partName === 'ui-runtime.js') {
+    const assembled = assembleUiRuntimeSource(rootDir, glslCleaned, { stripExportHints: true });
+    return [{ key: partName, src: assembled, prefix: '' }];
+  }
+  if (partName === 'ripple-core.js') {
+    const assembled = minifyEmbeddedGlslTemplates(assembleRippleCoreSource(rootDir, glslCleaned));
+    return [{ key: partName, src: assembled, prefix: '' }];
   }
   return [{ key: partName, src: glslCleaned, prefix: '' }];
 }

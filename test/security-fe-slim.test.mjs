@@ -5,6 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -30,7 +31,9 @@ function checkBalancedDelimiters(src) {
 }
 
 function extractGlslTemplates(relPath) {
-  const src = fs.readFileSync(path.join(ROOT, relPath), 'utf8');
+  const src = relPath === 'ripple-core.js'
+    ? require(path.join(ROOT, 'src', 'utils', 'ripple-core-assembler.cjs')).assembleRippleCoreSource(ROOT)
+    : fs.readFileSync(path.join(ROOT, relPath), 'utf8');
   const out = [];
   const re = /`(\s*#version\s+300\s+es\b[\s\S]*?)`/g;
   let m;
@@ -476,7 +479,7 @@ test('host-workbench-enhancer enforces iframe postMessage protocol/origin allowl
 });
 
 test('ui-runtime teardownCore cancels healBlockedExternalPulseBar 220ms timer and ignores late callbacks when destroyed', () => {
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const scheduled = new Map();
   let nextTid = 1;
   let clearedIds = [];

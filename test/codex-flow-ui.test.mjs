@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readSidebarClientSource } from './helpers/read-bundle-sources.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -778,7 +779,7 @@ test('Anti-flicker BackdropRoot & external-theme scrim parity across lightbox an
   const stylesSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'codex-flow', 'codex-flow-styles.js'), 'utf8');
   const shareSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'context-menu', 'context-menu-share-card.js'), 'utf8');
   const ctxStylesSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'context-menu', 'context-menu-styles.js'), 'utf8');
-  const sbSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'sidebar-studio', 'sidebar-client.js'), 'utf8');
+  const sbSrc = readSidebarClientSource(ROOT);
   const partSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'project-partitions', 'partitions-ui.js'), 'utf8');
   const ssSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'side-stage', 'side-stage-styles.js'), 'utf8');
 

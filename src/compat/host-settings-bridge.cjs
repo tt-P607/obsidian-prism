@@ -13,7 +13,7 @@
       (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`
     );
 
-  const CANONICAL_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+  const CANONICAL_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']);
   const IGNORED_ANCESTOR_SELECTORS = Object.freeze([
     '#ag-cs-settings-sec', '#ag-prism-periodic-picker-root', '.ag-cs-home-panel',
     '.ag-prism-thought-overlay', '[data-ag-prism-ui]', '[data-testid="step-plan"]',
@@ -31,6 +31,7 @@
     tr: Object.freeze(['düşünmeyi göster', 'düşünme modunu etkinleştir', 'düşünme modu', 'düşünme süreci']),
     vi: Object.freeze(['hiện suy luận', 'hiển thị suy luận', 'bật chế độ suy luận', 'chế độ suy luận', 'quá trình suy luận']),
     'pt-BR': Object.freeze(['mostrar pensamento', 'ativar modo de pensamento', 'modo de pensamento', 'processo de pensamento']),
+    ru: Object.freeze(['показать размышления', 'показывать размышления', 'включить режим размышления', 'режим размышления', 'процесс размышления']),
   });
 
   const OPEN_SETTINGS_KEYWORDS = Object.freeze({
@@ -45,12 +46,13 @@
     tr: Object.freeze(['ayarları aç', 'ayarlar menüsünü aç', 'ayarlar']),
     vi: Object.freeze(['mở cài đặt', 'mở menu cài đặt', 'cài đặt']),
     'pt-BR': Object.freeze(['abrir configurações', 'abrir menu de configurações', 'configurações']),
+    ru: Object.freeze(['открыть настройки', 'открыть меню настроек', 'настройки']),
   });
 
   const APPEARANCE_NAV_KEYWORDS = Object.freeze({
     'zh-CN': Object.freeze(['外观']), 'zh-TW': Object.freeze(['外觀']), en: Object.freeze(['appearance']), ja: Object.freeze(['外観']),
     ko: Object.freeze(['외관', '모양']), es: Object.freeze(['apariencia']), fr: Object.freeze(['apparence']),
-    de: Object.freeze(['darstellung', 'erscheinungsbild']), tr: Object.freeze(['görünüm']), vi: Object.freeze(['giao diện']), 'pt-BR': Object.freeze(['aparência']),
+    de: Object.freeze(['darstellung', 'erscheinungsbild']), tr: Object.freeze(['görünüm']), vi: Object.freeze(['giao diện']), 'pt-BR': Object.freeze(['aparência']), ru: Object.freeze(['оформление', 'внешний вид']),
   });
   const HOST_SETTINGS_BRIDGE_SPEC = Object.freeze({
     version: 1,

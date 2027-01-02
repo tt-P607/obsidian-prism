@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -717,7 +718,7 @@ test('thought-client: scroll with dom-bus/IntersectionObserver performs 0 getBou
 
 test('dom-bus & ui-runtime: runGuardedMut replays pre-existing host [role="dialog"] mutations to ui-runtime & host-i18n while dropping fn() mutations with 0 drainMutations, and dialog click heals settings mount', async () => {
   const cdp = require(path.join(ROOT, 'cdp.js'));
-  const uiSrc = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const uiSrc = readUiRuntimeSource();
   const { html, body, doc, win, mos } = createEnv();
 
   // Part A: dom-bus.replayRecords routes records to subtree subscribers without waking root-attr channel

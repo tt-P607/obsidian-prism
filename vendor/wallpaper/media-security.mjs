@@ -33,7 +33,7 @@ export const ALLOWED_ORIGIN_RE =
   /^(?:https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?|(?:vscode-file|app|plugin|chrome-extension):\/\/[a-z0-9._-]+)$/i;
 export const ALLOWED_EXT_ORIGIN_RE = /^(?:vscode-file|app|plugin|chrome-extension):\/\/[a-z0-9._-]+$/i;
 
-const BLOCKED_DIR_SEGMENTS = new Set([
+export const BLOCKED_DIR_SEGMENTS = new Set([
   '.ssh', '.aws', '.azure', '.kube', '.gnupg', '.gpg', '.docker',
   '.gemini', '.antigravity', '.claude', '.codex', '.cursor', '.vscode-server',
   'keychains', '1password', 'bitwarden',

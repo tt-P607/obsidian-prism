@@ -11,6 +11,7 @@ const ROOT = path.resolve(import.meta.dirname, '..', '..');
 // Adding new ad-hoc files to the repository root fails this gate.
 const ALLOWED_ROOT_FILES = new Set([
   // Repository & package metadata
+  '.editorconfig',
   '.gitattributes',
   '.gitignore',
   'AGENTS.md',
@@ -21,7 +22,10 @@ const ALLOWED_ROOT_FILES = new Set([
   'README.md',
   'README.en.md',
   'THIRD_PARTY_NOTICES.md',
+  'biome.json',
   'config.example.json',
+  'jsconfig.json',
+  'package-lock.json',
   'package.json',
   'plugin.json',
   // Legacy runtime modules pending Phase 2 src/ consolidation
@@ -112,21 +116,26 @@ function listTrackedRootFiles() {
   }
 }
 
-const ADR_FILES = [
-  'docs/adr/README.md',
-  'docs/adr/ADR-001-zero-runtime-deps.md',
-  'docs/adr/ADR-002-host-safety-and-cdp-allowlist.md',
-  'docs/adr/ADR-003-anti-av-and-two-step-signing.md',
-  'docs/adr/ADR-004-ch1-budget-and-single-channel-registry.md',
-  'docs/adr/ADR-005-explicit-fsm-and-composition.md',
-  'docs/adr/ADR-006-zero-innerhtml-and-cssom-hygiene.md',
-  'docs/adr/ADR-007-dlc-module-paradigm.md',
-  'docs/adr/ADR-008-budget-headroom-and-anti-obfuscation.md',
-  'docs/adr/ADR-009-ch25-ch26-gate-admission.md',
-  'docs/adr/ADR-010-11-locales-gate-admission.md',
-  'docs/adr/ADR-013-theme-pack-channel-and-borealis.md',
-  'docs/adr/ADR-014-12-locales-russian-gate-admission.md',
-];
+function listAdrFiles() {
+  const adrDir = path.join(ROOT, 'docs', 'adr');
+  const entries = fs
+    .readdirSync(adrDir, { withFileTypes: true })
+    .filter((d) => d.isFile() && (/^ADR-\d{3}-.+\.md$/i.test(d.name) || d.name === 'README.md'))
+    .map((d) => `docs/adr/${d.name}`)
+    .sort();
+  return entries;
+}
+
+function listGateFiles() {
+  const gatesDir = path.join(ROOT, 'test', 'gates');
+  return fs
+    .readdirSync(gatesDir, { withFileTypes: true })
+    .filter((d) => d.isFile() && d.name.endsWith('.test.mjs'))
+    .map((d) => d.name)
+    .sort();
+}
+
+const ADR_FILES = listAdrFiles();
 
 test('Phase 1 directory hygiene: community docs live in .github/, multilingual docs in docs/, Windows bat scripts in scripts/win/, and root stays within allowlist', () => {
   // 1) Relocated & governance files exist at their canonical destinations
@@ -161,6 +170,15 @@ test('Phase 1 directory hygiene: community docs live in .github/, multilingual d
   const agentsText = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
   assert.ok(/\.github\/ARCHITECTURE\.md/.test(agentsText), 'AGENTS.md must link to .github/ARCHITECTURE.md');
   assert.ok(/docs\/adr\/README\.md/.test(agentsText), 'AGENTS.md must link to docs/adr/README.md');
+  // 1c) Dynamic ADR discovery verifies README.md indexes every ADR-NNN-*.md file (never misses ADR-011/012/015+)
+  const discoveredAdrCards = ADR_FILES.filter((f) => /^docs\/adr\/ADR-\d{3}-/.test(f));
+  assert.ok(discoveredAdrCards.length >= 14, `Expected >= 14 ADR cards in docs/adr/, found ${discoveredAdrCards.length}`);
+  const adrReadmeText = fs.readFileSync(path.join(ROOT, 'docs', 'adr', 'README.md'), 'utf8');
+  for (const rel of discoveredAdrCards) {
+    const base = path.basename(rel);
+    assert.ok(adrReadmeText.includes(base), `docs/adr/README.md must index ${base}`);
+  }
+
   for (const rel of ['AGENTS.md', ...ADR_FILES]) {
     const txt = fs.readFileSync(path.join(ROOT, rel), 'utf8');
     assert.equal(/八方旅人|octopath/i.test(txt), false, `Forbidden terminology detected in governance doc: ${rel}`);
@@ -256,17 +274,29 @@ test('Phase 1 test naming ratchet & package.json fast/gates scripts + shared Min
     typeof pkg.scripts['version:check'] === 'string' && pkg.scripts['version:check'].includes('bump-version.mjs'),
     'package.json must expose version:check'
   );
+  assert.ok(
+    typeof pkg.scripts.health === 'string' && pkg.scripts.health.includes('health-report.mjs'),
+    'package.json must expose health'
+  );
+  assert.ok(
+    typeof pkg.scripts['release:check'] === 'string' && pkg.scripts['release:check'].includes('release-check.mjs'),
+    'package.json must expose release:check'
+  );
   assert.ok(pkg.scripts.test.includes('test/gates/'), 'npm test must include test/gates/*.test.mjs');
 
-  // 2b) All 5 architectural fitness gate suites are present in test/gates/
-  for (const gateFile of [
+  // 2b) All 6 canonical architectural fitness gate suites are present and dynamically discovered in test/gates/
+  const requiredGateSuites = [
     'repo-hygiene.test.mjs',
     'architecture-fitness.test.mjs',
     'bundle-budget.test.mjs',
     'security-redteam.test.mjs',
     'i18n-and-version-sync.test.mjs',
-  ]) {
-    assert.ok(fs.existsSync(path.join(ROOT, 'test', 'gates', gateFile)), `Expected gate test to exist: test/gates/${gateFile}`);
+    'performance-fitness.test.mjs',
+  ];
+  const discoveredGates = listGateFiles();
+  assert.ok(discoveredGates.length >= requiredGateSuites.length, `Expected >= ${requiredGateSuites.length} gate suites in test/gates/`);
+  for (const gateFile of requiredGateSuites) {
+    assert.ok(discoveredGates.includes(gateFile), `Expected gate test to exist: test/gates/${gateFile}`);
   }
 
   // 3) Shared test/helpers/mini-dom.mjs works cleanly

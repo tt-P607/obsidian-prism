@@ -107,7 +107,10 @@ function renderModules(ct,ctx){
   };
 
   const applyFocus=()=>{
-    const rawT=S0(st._pendingFocus||st.highlightSection||pend||'').trim(),sT=rawT.replace(/[^a-zA-Z0-9_:.-]/g,'');pend='';
+    const rawT=S0(st._pendingFocus||st.highlightSection||pend||'').trim();
+    const sT0=rawT.replace(/[^a-zA-Z0-9_:.-]/g,'');
+    const sT=/^(?:codexFlow|sideStage|nativeSkin)$/.test(sT0)?'codexSuite':sT0;
+    pend='';
     const tg=sT&&(tree.querySelector?.(`.dock-dlc-node[data-dlc-id="${sT}"],.dock-mod-card[data-module-id="${sT}"]`)||tree.querySelector?.(`[data-dlc-id="${sT}"],[data-module-id="${sT}"]`));
     if(tg&&pulse(tg)){if(st._pendingFocus===rawT)st._pendingFocus='';if(st.highlightSection===rawT)st.highlightSection='';}
   };
@@ -125,8 +128,8 @@ function renderModules(ct,ctx){
     if(!p1.length&&!p2.length&&!p3.length&&!ex.length){tree.appendChild(E('p','dock-muted',s('noModules')));return;}
     const spMod=gSp(ctx);clr(statHost);
     if(spMod?.renderSwissStatusHeader){
-      const enCnt=ms.filter((m)=>m&&m.enabled).length,ver=S0(st.prismVersion||G.__agPrismVersion||b?.version||'1.1.7-beta.2').trim().replace(/^v/i,'');
-      statHost.appendChild(spMod.renderSwissStatusHeader(ctx,{text:`${enCnt}/${ms.length} ${t('swStatModRun','Modules Active')}`,meta:`v${ver||'1.1.7-beta.2'}`,active:enCnt>0,testId:'prism-sys-status-bar'}));
+      const enCnt=ms.filter((m)=>m&&m.enabled).length,ver=S0(st.prismVersion||G.__agPrismVersion||b?.version||'1.1.7-beta.6').trim().replace(/^v/i,'');
+      statHost.appendChild(spMod.renderSwissStatusHeader(ctx,{text:`${enCnt}/${ms.length} ${t('swStatModRun','Modules Active')}`,meta:`v${ver||'1.1.7-beta.6'}`,active:enCnt>0,testId:'prism-sys-status-bar'}));
     }
     if(p1.length)tree.appendChild(sc('modules-standalone',`01 / ${t('sysModGrpStandalone')}`,[E('p','ctrl-desc',t('sysModPrimaryDesc')),mList(p1)]));
     if(p2.length)tree.appendChild(sc('modules-suite',`02 / ${t('sysModGrpEmbedded')}`,[mList(p2)]));
@@ -157,7 +160,7 @@ function renderModules(ct,ctx){
 
 function getModulesSearchItems(ctx){
   const sL=tx(ctx,'sysSubModules');
-  return`modules|hiddenDockTabs|modules|sysSubModules|module tab;codexSuite|codexFlow|modules-suite|modTitleCodexSuite|codex suite;dlc|showDownloadableContent|dlc|sysShowDlcToggle|dlc pack install uninstall;dlc-zip||dlc-offline-import|dlcOfflineTitle|offline zip import;dlc-3d||${P3D}|dlcPeriodic3dName|3d keyboard dlc;dlc-scene||${WSE}|dlcSceneName|wallpaper scene engine dlc`.split(';').map((r)=>{const[id,key,section,k,keywords]=r.split('|'),o={id:'sys-'+id,tab:'system',subtab:'modules',subTab:'modules',section,sectionId:section,sectionLabel:sL,fieldId:key||section,label:tx(ctx,k),keywords};if(key)o.key=key;return o;});
+  return`modules|hiddenDockTabs|modules|sysSubModules|module tab|;codexSuite|codexFlow|modules-suite|modTitleCodexSuite|codex suite side stage native skin codexFlow sideStage nativeSkin|codexSuite;dlc|showDownloadableContent|dlc|sysShowDlcToggle|dlc pack install uninstall|;dlc-zip||dlc-offline-import|dlcOfflineTitle|offline zip import|;dlc-3d||${P3D}|dlcPeriodic3dName|3d keyboard dlc|;dlc-scene||${WSE}|dlcSceneName|wallpaper scene engine dlc|`.split(';').map((r)=>{const[id,key,section,k,keywords,fid]=r.split('|'),o={id:'sys-'+id,tab:'system',subtab:'modules',subTab:'modules',section,sectionId:section,sectionLabel:sL,fieldId:fid||key||section,label:tx(ctx,k),keywords};if(key)o.key=key;return o;});
 }
 const api=Object.freeze({renderModules,getModulesSearchItems});
 G.__agPrismDockSystemModules=api;

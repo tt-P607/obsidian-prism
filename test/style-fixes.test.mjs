@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { assertCssHygiene, assertFileHygiene } from './helpers/mini-dom.mjs';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -541,7 +542,7 @@ test('[TH-011] Issue #545: ui-runtime measureConvPin/syncConvPin exempts interac
     };
     sb.window = sb;
     sb.globalThis = sb;
-    vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8'), sb);
+    vm.runInNewContext(readUiRuntimeSource(), sb);
     sb.__agCsUiMain({ themeId });
 
     assert.equal(compWrap.getAttribute('data-ag-cs-comp-overflow'), null, `[${themeId}] takeover compWrap must NEVER get 58vh comp-overflow`);

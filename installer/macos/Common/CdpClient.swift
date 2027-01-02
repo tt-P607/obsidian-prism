@@ -98,7 +98,7 @@ final class PluginManifest {
         if let rawDef = raw["defaultConfig"]?.objectValue { for (k, v) in rawDef { if case .null = v { continue }; defaultConfig[k] = v } }
         var validators = CdpHelper.createDefaultValidators()
         if let rawVal = raw["validators"]?.objectValue { for (k, v) in rawVal { if case .null = v { continue }; validators[k] = v } }
-        let version = raw["version"]?.stringValue ?? "1.1.7-beta.2"
+        let version = raw["version"]?.stringValue ?? GeneratedSsot.pluginVersion
         return PluginManifest(
             version: version,
             styleId: raw["styleId"]?.stringValue ?? "ag-prism-css",
@@ -394,44 +394,23 @@ enum CdpHelper {
         return String(h, radix: 36)
     }
 
-    private static let canonicalLangValues = ["auto","zh-CN","zh-TW","en","ja","ko","es","fr","de","tr","vi","pt-BR","ru"]
-    private static let onOffValues = ["on","off"]
-    private static let autoOnOffValues = ["auto","on","off"]
-    private static let strictOnBoolKeys = ["ignoreReducedMotion","sidebarCompact","codeLigatures","autoArchiveOnExit","prismDockPinned","telemetrySpeedCard"]
-    private static let notOffBoolKeys = ["homeGlow","titlebarIconBlend","smoothCaret","contextMenu","showDownloadableContent","telemetryPassiveQuotaOnly","themeAutoUpdate"]
-
-    // Schema (83 keys)
-    private static let enumSchemaSpecs: [(String, String, String)] = [
-        ("borealisHomePreset", "terracotta", "terracotta,porcelain,lilac_mint,deep_night"),
-    ("language","auto","L"),("lang","auto","L"),("palette","obsidian","host,obsidian,warm,claude"),("preAstraPalette","",",obsidian,warm,claude"),("themeOverride","auto","auto,dark,light"),("lightPreset","crystal","crystal,alabaster"),("darkAuraStyle","prism","prism,neon"),
-    ("motionLevel","ultra","off,subtle,standard,ultra"),("performanceMode","balanced","balanced,performance,quality,auto,eco"),("targetFps","180","60,120,180,native"),("telemetryModule","auto","A"),("telemetryQuotaMode","compact","compact,both"),("telemetryVialMode","vial","vial,bar"),
-    ("effortSliderModule","auto","A"),("effortMemory","on","O"),("periodicModelPicker","standard","standard,keyboard3d,off"),("thoughtTranslate","off","off,machine,ai"),("thoughtTrigger","preload","preload,expand"),
-    ("homeLayout","studio","studio,classic,off"),("homeMode","studio","studio,classic,off"),("convRipple","off","off,subtle,medium,full"),("ripple","on","O"),("composer","on","O"),("composerPrismRim","on","on,silver,off"),("spinnerTone","classic","classic,camp"),("placeholderStyle","studio","studio,host"),("promptStyle","studio","studio,host"),
-    ("mascot","crab","crab,minis,quad,quad-minis,dual,off"),("logoInk","accent","accent,foreground"),("sidebar","on","O"),("sidebarNavFold","off","off,on"),("projectPartitions","off","O"),("scrollBottomMotion","smooth","smooth,instant"),
-    ("accentTone","follow","follow,cobalt,iris,amber,mono"),("userBubbleStyle","classic","classic,prism,aura"),("permissionIconTone","off","off,duotone"),("cornerStyle","balanced","sharp,balanced,soft"),
-    ("chatFont","default","default,system-sans,noto-sans,inter,harmony,custom"),("chatFontWeight","standard","standard,medium"),("uiFontSize","default","default,12px,14px,16px,18px"),("codeFont","default","default,jetbrains,cascadia,sfmono,custom"),("ambientIntensity","100","0,35,70,100"),
-    ("darkAura","subtle","subtle,balanced,vivid"),("thoughtView","immersive","immersive,bilingual"),("omniModule","on","O"),("linkTarget","builtin","builtin,external"),("sidebarStudio","off","O"),("hostLocalization","auto","A"),
-    ("autoUpdate","off","O"),("updateChannel","stable","stable,beta"),("sidePanelVerticalTabs","off","O"),("customCss","off","O"),("uiFont","default","default,system-sans,noto-sans,inter,harmony,custom"),
-    ("terminalFont","default","default,jetbrains,cascadia,sfmono,nerd-mono,custom"),("promptEnhancer","off","O"),("contextGuard","off","O"),("compactThreshold","80","off,75,80,85,90"),("storageGuard","on","O"),("hostPerf","on","O"),("composerDrafts","off","O"),("inlineDiff","on","O"),("strictInputFocus","on","O"),("batterySaver","off","O"),("codexFlow","on","O"),("sideStage","on","O"),("sideStageMiniPod","off","O"),("nativeSkin","on","O"),("convReorder","on","O"),
-    ]
-    private static let boolSchemaDefaultTrueKeys = ["homeRipple","homeGlow","composerRestyle","titlebarIconBlend","sidebarRestyle","smoothCaret","contextMenu","showDownloadableContent","themeAutoUpdate"]
-    private static let boolSchemaDefaultFalseKeys = ["ignoreReducedMotion","sidebarCompact","codeLigatures","autoArchiveOnExit","prismDockPinned","telemetrySpeedCard","telemetryPassiveQuotaOnly"]
-    private static let stringSchemaKeys = ["chatFontCustom","codeFontCustom","themeId","hiddenDockTabs","uiFontCustom","terminalFontCustom","telemetryMetrics","telemetryCardOrder"]
-
+    // Schema sourced directly from GeneratedSsot.g.swift (SSOT generated from src/config/schema.cjs)
     private static func expandEnumSpec(_ spec: String) -> JsonValue {
-        let items = spec == "L" ? canonicalLangValues : (spec == "A" ? autoOnOffValues : (spec == "O" ? onOffValues : spec.split(separator: ",", omittingEmptySubsequences: false).map(String.init)))
+        let items = spec == "L"
+            ? GeneratedSsot.canonicalLangValues
+            : (spec == "A" ? GeneratedSsot.autoOnOffValues : (spec == "O" ? GeneratedSsot.onOffValues : spec.split(separator: ",", omittingEmptySubsequences: false).map(String.init)))
         return .array(items.map { .string($0) })
     }
 
     static func createDefaultConfig() -> [String: JsonValue] {
         var d: [String: JsonValue] = [:]
-        for (k, def, _) in enumSchemaSpecs { d[k] = .string(def) }
-        for k in boolSchemaDefaultTrueKeys { d[k] = .bool(true) }
-        for k in boolSchemaDefaultFalseKeys { d[k] = .bool(false) }
-        for k in stringSchemaKeys { d[k] = .string("") }
+        for (k, def, _) in GeneratedSsot.enumSchemaSpecs { d[k] = .string(def) }
+        for k in GeneratedSsot.boolSchemaDefaultTrueKeys { d[k] = .bool(true) }
+        for k in GeneratedSsot.boolSchemaDefaultFalseKeys { d[k] = .bool(false) }
+        for k in GeneratedSsot.stringSchemaKeys { d[k] = .string("") }
         d["themeId"] = .string("classic")
-        d["pollIntervalMs"] = .int(2500)
-        d["configVersion"] = .int(1)
+        d["pollIntervalMs"] = .int(GeneratedSsot.defaultPollIntervalMs)
+        d["configVersion"] = .int(GeneratedSsot.defaultConfigVersion)
         d["effortMemoryMap"] = .object([:])
         d["themePrefs"] = .object([:])
         return d
@@ -439,7 +418,7 @@ enum CdpHelper {
 
     static func createFreshInstallConfig() -> [String: JsonValue] {
         var d = createDefaultConfig()
-        d["configVersion"] = .int(2); d["compatSeeded"] = .bool(false); d["mascot"] = .string("off"); d["homeGlow"] = .bool(false); d["homeRipple"] = .bool(false); d["ripple"] = .string("off")
+        d["configVersion"] = .int(GeneratedSsot.freshInstallConfigVersion); d["compatSeeded"] = .bool(false); d["mascot"] = .string("off"); d["homeGlow"] = .bool(false); d["homeRipple"] = .bool(false); d["ripple"] = .string("off")
         d["convRipple"] = .string("off"); d["hiddenDockTabs"] = .string("wallpaper,mascot,ai")
         d["features"] = .object(["wallpaper": .bool(false), "mascot": .bool(false), "ai": .bool(false)])
         return d
@@ -447,10 +426,10 @@ enum CdpHelper {
 
     static func createDefaultValidators() -> [String: JsonValue] {
         var v: [String: JsonValue] = [:]
-        for (k, _, spec) in enumSchemaSpecs { v[k] = expandEnumSpec(spec) }
-        for k in boolSchemaDefaultTrueKeys { v[k] = .string("boolean") }
-        for k in boolSchemaDefaultFalseKeys { v[k] = .string("boolean") }
-        for k in stringSchemaKeys { v[k] = .string("string") }
+        for (k, _, spec) in GeneratedSsot.enumSchemaSpecs { v[k] = expandEnumSpec(spec) }
+        for k in GeneratedSsot.boolSchemaDefaultTrueKeys { v[k] = .string("boolean") }
+        for k in GeneratedSsot.boolSchemaDefaultFalseKeys { v[k] = .string("boolean") }
+        for k in GeneratedSsot.stringSchemaKeys { v[k] = .string("string") }
         return v
     }
 
@@ -533,12 +512,16 @@ enum CdpHelper {
     }
     private static func toBoolOnOff(_ val: JsonValue?) -> Bool {
         if let b = val?.boolValue { return b }
-        if let s = val?.stringValue?.lowercased() { return s != "off" && s != "false" }
+        if let s = val?.stringValue.map({ trim($0).lowercased() }) {
+            return !s.isEmpty && s != "off" && s != "false" && s != "0"
+        }
         return true
     }
     private static func toStrictOnBool(_ val: JsonValue?) -> Bool {
         if let b = val?.boolValue { return b }
-        if let s = val?.stringValue?.lowercased() { return s == "on" || s == "true" }
+        if let s = val?.stringValue.map({ trim($0).lowercased() }) {
+            return s == "on" || s == "true" || s == "1"
+        }
         return false
     }
     static func reconcileConfigAliases(_ raw: [String: JsonValue]) -> [String: JsonValue] {
@@ -547,14 +530,14 @@ enum CdpHelper {
             if let w = f["wallpaper"]?.stringValue.map({ trim($0).lowercased() }), w == "on" || w == "true" || w == "off" || w == "false" { f["wallpaper"] = .bool(w == "on" || w == "true") }
             out["features"] = .object(f)
         }
-        for (a, b) in [("language","lang"),("homeLayout","homeMode"),("placeholderStyle","promptStyle")] {
+        for (a, b) in GeneratedSsot.stringAliasPairs {
             if let v = out[a] { out[b] = v } else if let v = out[b] { out[a] = v }
         }
         if let s = out["language"]?.stringValue {
             let l = trim(s).lowercased().replacingOccurrences(of: "_", with: "-")
             if l == "yue" || l.hasPrefix("yue-") || l == "zh-yue" || l.contains("cantonese") { out["language"] = .string("zh-CN"); out["lang"] = .string("zh-CN") }
         }
-        for (bk, sk) in [("homeRipple","ripple"),("composerRestyle","composer"),("sidebarRestyle","sidebar")] {
+        for (bk, sk) in GeneratedSsot.boolOnOffAliasPairs {
             if out[bk] != nil || out[sk] != nil { let on = toBoolOnOff(out[bk] ?? out[sk]); out[bk] = .bool(on); out[sk] = .string(on ? "on" : "off") }
         }
         if let cr = out["convRipple"] {
@@ -581,14 +564,14 @@ enum CdpHelper {
                 else if s == "off" || s == "false" { out["composerPrismRim"] = .string("off") }
             }
         }
-        for k in strictOnBoolKeys { if let v = out[k], v.boolValue != nil || v.stringValue != nil { out[k] = .bool(toStrictOnBool(v)) } }
-        for k in notOffBoolKeys { if let v = out[k], v.boolValue != nil || v.stringValue != nil { out[k] = .bool(toBoolOnOff(v)) } }
-        for k in ["telemetryModule","effortSliderModule","effortMemory","omniModule","sidebarStudio","autoUpdate","sidebarNavFold","projectPartitions","sidePanelVerticalTabs","customCss","promptEnhancer","contextGuard","storageGuard","hostPerf","composerDrafts","inlineDiff","strictInputFocus","batterySaver","codexFlow","sideStage","sideStageMiniPod","nativeSkin","convReorder"] {
+        for k in GeneratedSsot.strictOnBoolKeys { if let v = out[k], v.boolValue != nil || v.stringValue != nil { out[k] = .bool(toStrictOnBool(v)) } }
+        for k in GeneratedSsot.notOffBoolKeys { if let v = out[k], v.boolValue != nil || v.stringValue != nil { out[k] = .bool(toBoolOnOff(v)) } }
+        for k in GeneratedSsot.boolToOnOffKeys {
             if let v = out[k], case .bool(let b) = v { out[k] = .string(b ? "on" : "off") }
         }
-        if out["palette"]?.stringValue == "claude" { out["palette"] = .string("warm") }
-        if out["preAstraPalette"]?.stringValue == "claude" { out["preAstraPalette"] = .string("warm") }
-        if let pm = out["performanceMode"]?.stringValue { if pm == "auto" { out["performanceMode"] = .string("balanced") } else if pm == "eco" { out["performanceMode"] = .string("performance") } }
+        for (k, fromVal, toVal) in GeneratedSsot.legacyValueMaps {
+            if out[k]?.stringValue == fromVal { out[k] = .string(toVal) }
+        }
         if out["mascot"]?.stringValue == "dual" { out["mascot"] = .string("crab") }
         else if let ms = out["mascot"]?.stringValue, let nm = normalizeMascotConfigValue(ms) { out["mascot"] = .string(nm) }
         for fk in ["chatFontCustom","codeFontCustom","uiFontCustom","terminalFontCustom"] { if let v = out[fk] { out[fk] = .string(sanitizeCustomFont(v)) } }
@@ -1437,8 +1420,10 @@ enum CdpHelper {
         let normalizedAppPath = normalizeAntigravityAppPath(host.appPath)
         let appBaseName = (normalizedAppPath as NSString).lastPathComponent
 
-        // Prefer native terminate(); fallback to AppleScript/SIGTERM.
+        // Silent recovery is PID-specific and never escalates a declined or stalled quit.
+        if abortIfStillAlive && !isCurrentBareInstance(host) { return false }
         var quitSent = requestNativeGracefulQuit(pid: host.pid)
+        if abortIfStillAlive && !quitSent { return false }
         if !quitSent {
             let quitScript: String
             if normalizedAppPath == "/Applications/Antigravity.app" ||
@@ -1474,7 +1459,7 @@ enum CdpHelper {
             lockHeld = isSingletonLockHeld(lockPath: lockPath)
         }
 
-        if !aliveFamilyPids.isEmpty {
+        if !aliveFamilyPids.isEmpty && !abortIfStillAlive {
             for pid in aliveFamilyPids {
                 if pid > 0 && pid != getpid() && pid != getppid() && kill(pid, 0) == 0 {
                     _ = kill(pid, SIGTERM)

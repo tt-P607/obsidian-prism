@@ -11,6 +11,7 @@ import {
   cdp,
   createManifest,
   resolveActiveConfigPayload,
+  readCompiledCssForInstaller,
   collectOptionalOmniTopEntries,
   collectNativePluginEntries,
   assembleInstallerPayload,
@@ -32,7 +33,7 @@ function escapeXml(str) {
 function generateInfoPlist(version = cdp.PLUGIN_VERSION) {
   const safeShortVersion = escapeXml(version);
   const numericMatch = String(version).match(/^\d+(?:\.\d+){0,2}/);
-  const safeBundleVersion = escapeXml(numericMatch ? numericMatch[0] : '1.1.7.2');
+  const safeBundleVersion = escapeXml(numericMatch ? numericMatch[0] : '1.1.7.6');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -173,6 +174,7 @@ function buildMacosApp({
   createDmg = true,
   configPath,
   version = cdp.PLUGIN_VERSION,
+  useEsbuild = true,
 } = {}) {
   const { sdkPath, swiftc, lipo } = ensureMacosTools();
   const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-prism-macos-build-'));
@@ -235,17 +237,24 @@ function buildMacosApp({
     const manifest = createManifest();
     const manifestJson = JSON.stringify(manifest, null, 2) + '\n';
     const activeConfigPayload = resolveActiveConfigPayload(configPath);
+    const compiledCss = readCompiledCssForInstaller({ useEsbuild });
+    const optionalOmniTopEntries = collectOptionalOmniTopEntries({ useEsbuild });
+    const esbuildSavedBytes =
+      compiledCss.savedBytes +
+      optionalOmniTopEntries.reduce((acc, item) => acc + (Number(item.savedBytes) || 0), 0);
+    const usedEsbuild =
+      compiledCss.usedEsbuild || optionalOmniTopEntries.some((item) => Boolean(item.usedEsbuild));
 
     const topEntries = [
       { name: 'manifest.json', data: Buffer.from(manifestJson, 'utf8') },
-      { name: 'style.css', data: Buffer.from(cdp.readCss(), 'utf8') },
+      { name: 'style.css', data: compiledCss.data },
       { name: 'config.json', data: activeConfigPayload },
       { name: 'config.example.json', data: fs.readFileSync(path.join(ROOT_DIR, 'config.example.json')) },
       ...manifest.parts.map((part) => ({
         name: part,
         data: Buffer.from(cdp.prepareRuntimePart(part, fs.readFileSync(path.join(ROOT_DIR, part), 'utf8')), 'utf8'),
       })),
-      ...collectOptionalOmniTopEntries(),
+      ...optionalOmniTopEntries,
     ];
     const nativeEntries = collectNativePluginEntries(activeConfigPayload);
     const payloadEntries = assembleInstallerPayload(version, topEntries, nativeEntries);
@@ -285,6 +294,8 @@ function buildMacosApp({
       dmgSizeBytes,
       watcherSizeBytes: fs.statSync(watcherOut).size,
       fileCount: payloadEntries.length,
+      usedEsbuild,
+      esbuildSavedBytes,
     };
   } finally {
     fs.rmSync(stageDir, { recursive: true, force: true });
@@ -297,6 +308,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   let appOut = path.join(ROOT_DIR, 'Obsidian Prism.app');
   let createDmg = true;
   let version = cdp.PLUGIN_VERSION;
+  let useEsbuild = true;
   for (let i = 0; i < args.length; i++) {
     if ((args[i] === '--out' || args[i] === '-o' || args[i] === '--dmg') && i + 1 < args.length) {
       dmgOut = path.resolve(args[++i]);
@@ -306,15 +318,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
       version = args[++i];
     } else if (args[i] === '--no-dmg') {
       createDmg = false;
+    } else if (args[i] === '--no-esbuild') {
+      useEsbuild = false;
     }
   }
-  const res = buildMacosApp({ appOut, dmgOut, createDmg, version });
+  const res = buildMacosApp({ appOut, dmgOut, createDmg, version, useEsbuild });
   const dmgMsg = res.dmgOut
     ? `, DMG ${(res.dmgSizeBytes / 1024).toFixed(1)} KB (${res.dmgOut})`
     : '';
+  const esbuildMsg = res.usedEsbuild ? `, esbuild+B91 -${res.esbuildSavedBytes} B` : ', native zero-dep';
   console.log(
     `[✓] Built ${res.appOut} (${(res.appSizeBytes / 1024).toFixed(1)} KB; ` +
-    `${res.fileCount} payload files${dmgMsg})`
+    `${res.fileCount} payload files${dmgMsg}${esbuildMsg})`
   );
 }
 

@@ -745,9 +745,9 @@ enum InstallerCore {
     }
 
     static func generateLauncherInfoPlist(version: String) -> String {
-        let safeShort = xmlEscape(version.isEmpty ? "1.1.7-beta.2" : version)
-        let numericParts = version.split(separator: "-").first.map(String.init) ?? "1.1.7"
-        let safeBundleVer = xmlEscape(numericParts.isEmpty ? "1.1.7" : numericParts)
+        let safeShort = xmlEscape(version.isEmpty ? GeneratedSsot.pluginVersion : version)
+        let numericParts = version.split(separator: "-").first.map(String.init) ?? GeneratedSsot.pluginNumericVersion
+        let safeBundleVer = xmlEscape(numericParts.isEmpty ? GeneratedSsot.pluginNumericVersion : numericParts)
         return """
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

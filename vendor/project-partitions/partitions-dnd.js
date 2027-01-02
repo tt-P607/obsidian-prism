@@ -11,16 +11,19 @@ const { safe: sf, isFn, qs, qsa, ga, sa1: sa, ra, rmNode, cls, isOwned, getDomBu
 const { DND_I18N: I18N, resolveLang: normalizeLang } = I18N_MOD;
 const DROP_A='data-sidebar-section-drop-id',SHIFT_A='data-ag-pp-shift-item',MAIN_HDR='main-section-header',ROOT_C='ag-prism-partitions-root',ROOT_S='.'+ROOT_C,PART_A='data-part-id',PROJ_A='data-project-id',SEC_S='.ag-prism-part-section',PROJ_SEL=`.ag-prism-part-project[${PROJ_A}],.ag-prism-part-proj-row[${PROJ_A}]`,VIRT_A='virtual-after-projects',ANCHOR_A='data-ag-part-anchor',TID_A='data-testid';
 const MAIN_SEL=`[${DROP_A}="${MAIN_HDR}"]`,ANCHOR_SEL=`${MAIN_SEL},[${TID_A}="projects-section-header"],[${TID_A}="pinned-section-header"],[${TID_A}="pinned-section"],[data-pinned-section="true"]`;
-const isOwn=(n,r)=>!n||n===r||isOwned(n)||n.classList?.contains?.(ROOT_C);
+const isArr=Array.isArray,isOwn=(n,r)=>!n||n===r||isOwned(n)||n.classList?.contains?.(ROOT_C);
 const hasAnchor=(nl,r,any)=>{for(const n of nl||[])if(n?.nodeType===1&&!isOwn(n,r)&&(any||n.matches?.(ANCHOR_SEL)||qs(n,ANCHOR_SEL)))return true;return false;};
-const isAnchorMut=(m,l,r)=>m&&(m.type==='childList'?((!m.addedNodes?.length&&!m.removedNodes?.length)?!isOwn(m.target,r):hasAnchor(m.addedNodes,r,m.target===l)||hasAnchor(m.removedNodes,r,m.target===l)):m.type==='attributes'&&!isOwn(m.target,r)&&(m.attributeName==='style'?(ga(m.target,DROP_A)===MAIN_HDR||Boolean(qs(m.target,MAIN_SEL))):(m.attributeName===DROP_A||m.attributeName===TID_A||m.attributeName==='data-pinned-section')));
+const isAnchorMut=(m,l,r)=>m&&(m.type==='childList'?((!m.addedNodes?.length&&!m.removedNodes?.length)?!isOwn(m.target,r):hasAnchor(m.addedNodes,r,m.target===l)||hasAnchor(m.removedNodes,r,m.target===l)):m.type==='attributes'&&!isOwn(m.target,r)&&(m.attributeName==='style'?(ga(m.target,DROP_A)===MAIN_HDR||!!qs(m.target,MAIN_SEL)):(m.attributeName===DROP_A||m.attributeName===TID_A||m.attributeName==='data-pinned-section')));
 const DRAG_THRESHOLD_PX=5,EDGE_ZONE_PX=40,AUTO_ASSIGN_TTL_MS=60000;
 const SUPPORTED_LOCALES = Object.freeze(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']);
-const DND_CSS='html[data-ag-cs-style]{& .ag-prism-part-sec-head,& .ag-prism-part-proj-row{touch-action:none}& .ag-pp-drag-src{opacity:.42!important;transition:opacity .12s}& .ag-pp-drop-target{background:var(--ag-prism-accent-soft)!important;box-shadow:inset 0 0 0 1px var(--ag-prism-accent-border);border-radius:var(--ag-cs-r-md,6px)}& .ag-pp-drop-line{position:fixed;left:0;top:0;z-index:10001;height:2px;border-radius:2px;background:var(--ag-prism-accent);box-shadow:0 0 8px var(--ag-prism-accent-border);pointer-events:none;opacity:0;visibility:hidden;will-change:transform}& .ag-pp-drag-ghost{position:fixed;left:0;top:0;z-index:10002;max-width:220px;padding:5px 10px;border-radius:10px;background:var(--ag-prism-bg-popover);border:1px solid var(--ag-prism-border-default);box-shadow:inset 0 1px 0 var(--ag-prism-glass-sheen),var(--ag-prism-shadow-popover);color:var(--ag-prism-text-primary);font:500 12px/1.3 var(--font-sans,system-ui,sans-serif);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;will-change:transform}& .ag-pp-sec-expall,& .ag-pp-sec-addproj{appearance:none;width:20px;height:20px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted-foreground,var(--ag-prism-text-muted));display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background-color .12s,color .12s;&:hover{background:var(--sidebar-secondary,var(--ag-prism-bg-hover,rgba(255,255,255,.08)));color:var(--foreground,var(--ag-prism-text-primary))}}& [data-ag-pp-virtual-host="1"]{padding-bottom:var(--ag-pp-shift-y,0px);box-sizing:content-box}& [data-ag-pp-shift-item="1"]{margin-top:var(--ag-pp-shift-y,0px)!important}& .ag-prism-partitions-root[data-ag-part-anchor="virtual-after-projects"]{position:absolute;left:0;right:0;top:var(--ag-pp-anchor-y,60px);z-index:15}}';
+const DND_CSS='html[data-ag-cs-style]{& .ag-prism-part-sec-head,& .ag-prism-part-proj-row{touch-action:none}& .ag-pp-drag-src{opacity:.42!important;transition:opacity .12s}& .ag-pp-drop-target{background:var(--ag-prism-accent-soft)!important;box-shadow:inset 0 0 0 1px var(--ag-prism-accent-border);border-radius:var(--ag-cs-r-md,6px)}& .ag-pp-drop-line{position:fixed;left:0;top:0;z-index:10001;height:2px;border-radius:2px;background:var(--ag-prism-accent);box-shadow:0 0 8px var(--ag-prism-accent-border);pointer-events:none;opacity:0;visibility:hidden;will-change:transform}& .ag-pp-drag-ghost{position:fixed;left:0;top:0;z-index:10002;max-width:220px;padding:5px 10px;border-radius:10px;background:var(--ag-prism-bg-popover);border:1px solid var(--ag-prism-border-default);box-shadow:inset 0 1px 0 var(--ag-prism-glass-sheen),var(--ag-prism-shadow-popover);color:var(--ag-prism-text-primary);font:500 12px/1.3 var(--font-sans,system-ui,sans-serif);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;will-change:transform}& .ag-pp-sec-expall,& .ag-pp-sec-addproj{appearance:none;width:20px;height:20px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted-foreground,var(--ag-prism-text-muted));display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background-color .12s,color .12s;&:hover{background:var(--sidebar-secondary,var(--ag-prism-bg-hover,rgba(255,255,255,.08)));color:var(--foreground,var(--ag-prism-text-primary))}}& [data-ag-pp-virtual-host="1"]{padding-bottom:var(--ag-pp-shift-y,0px);box-sizing:content-box;overflow-anchor:none}& [data-ag-pp-shift-item="1"]{margin-top:var(--ag-pp-shift-y,0px)!important}& .ag-prism-partitions-root[data-ag-part-anchor="virtual-after-projects"]{position:absolute;left:0;right:0;top:var(--ag-pp-anchor-y,60px);z-index:15}}';
 const t=(lang,key,vars)=>{const s=(I18N[I18N[lang]?lang:normalizeLang(lang)]||I18N.en)[key]||I18N.en[key]||key;return vars?s.split('{name}').join(String(vars.name)):s;};
 function parseTranslateY(el){const m=String(el?.style?.transform||ga(el,'style')||'').match(/translateY\(\s*(-?\d+(?:\.\d+)?)px\s*\)/i);return m?Number(m[1]):null;}
-function findVirtualCanvas(listEl){for(const ch of listEl?.children||[])if(!isOwn(ch)&&qs(ch,`${MAIN_SEL},[${DROP_A}="pinned"],[${TID_A}="pinned-section-header"]`))return ch;return null;}
+function findVirtualCanvas(listEl){for(const ch of listEl?.children||[])if(!isOwn(ch)&&(ga(ch,'data-ag-pp-virtual-host')==='1'||qs(ch,`${MAIN_SEL},[${DROP_A}="pinned"],[${TID_A}="pinned-section-header"]`)))return ch;return null;}
+const dropOf=c=>ga(c,DROP_A)||ga(qs(c,`[${DROP_A}]`),DROP_A)||'';
 const findVirtualProjectsHdr=cv=>[...(cv?.children||[])].find(c=>c&&(ga(c,DROP_A)===MAIN_HDR||qs(c,MAIN_SEL)))||null;
+const isListScrolled=l=>{for(let e=l,i=0;e&&i<5;e=e.parentElement,i++)if(Number(e.scrollTop)>0)return true;return false;};
+function isVirtualHostLost(listEl,canvas){const mHdr=findVirtualProjectsHdr(canvas);if(mHdr)return !isListScrolled(listEl)&&parseTranslateY(mHdr)===null;return[...(canvas?.children||[])].some(c=>dropOf(c).startsWith('status-'))||(!isListScrolled(listEl)&&!qs(canvas,`[${TID_A}="project-header"]`));}
 const boxHOf=el=>+el.offsetHeight||+el.getBoundingClientRect?.().height||0;
 const isHiddenBox=el=>el?.offsetHeight===0&&isFn(el?.getBoundingClientRect)&&!(+el.getBoundingClientRect()?.height>0);
 function measureVirtualAnchorY(canvas) {
@@ -42,7 +45,7 @@ const h = boxHOf(ch);
 if (h > 0) pinnedBottom = Math.round(((ty ?? parseTranslateY(ch)) ?? 0) + h);
 }
 }
-return (canvas._agPpAnchorY = projBottom ?? pinnedBottom ?? canvas._agPpAnchorY ?? 60);
+return (canvas._agPpAnchorY = projBottom ?? (canvas._agPpAnchorY || pinnedBottom || 60));
 }
 const findProjectsHeader = (listEl, doc) => { const s = `[${TID_A}="section-header"][data-section-id="${MAIN_HDR}"]`; return qs(listEl, s) || qs(doc, s) || null; };
 function isNativeProjectsCollapsed(listEl, doc) {
@@ -50,18 +53,19 @@ const hdr = findProjectsHeader(listEl, doc);
 if (!hdr) return false;
 if (ga(hdr, 'data-collapsed') === 'true') return true;
 const btn = qs(hdr, 'button[aria-expanded]');
-return Boolean(btn && ga(btn, 'aria-expanded') === 'false');
+return !!(btn && ga(btn, 'aria-expanded') === 'false');
 }
 const rootHeightCache = new WeakMap();
+const saIf = (e, k, v) => { if (ga(e, k) !== v) sa(e, k, v); };
 function applyProjectsCollapseState(rootEl, collapsed) {
 if (!rootEl) return false;
 const c = !!collapsed, nd = c ? 'none' : (rootEl.style?.display === 'none' ? '' : rootEl.style?.display);
 if (rootEl.hidden !== c) rootEl.hidden = c;
 if (rootEl.style && rootEl.style.display !== nd) rootEl.style.display = nd;
-if (c) { if (ga(rootEl, 'data-ag-projects-collapsed') !== '1') sa(rootEl, 'data-ag-projects-collapsed', '1'); } else ra(rootEl, 'data-ag-projects-collapsed');
+if (c) saIf(rootEl, 'data-ag-projects-collapsed', '1'); else ra(rootEl, 'data-ag-projects-collapsed');
 return c;
 }
-const readCssVar = (sty, key) => (sty ? (isFn(sty.getPropertyValue) ? sty.getPropertyValue(key) : sty[key]) : '');
+const setVar = (sty, k, v) => { if (sty && (isFn(sty.getPropertyValue) ? sty.getPropertyValue(k) : sty[k]) !== v) sty.setProperty?.(k, v); };
 function syncVirtualCanvasShift(canvas, rootEl, anchorY) {
 if (!canvas || !rootEl || isHiddenBox(canvas)) return;
 const collapsed = ga(rootEl, 'data-ag-projects-collapsed') === '1' || isNativeProjectsCollapsed(canvas.parentElement, rootEl.ownerDocument);
@@ -71,16 +75,16 @@ if (wasHid && !collapsed) applyProjectsCollapseState(rootEl, false);
 const boxH = collapsed ? 0 : (cachedH > 0 ? cachedH : Math.ceil(boxHOf(rootEl)));
 if (!wasHid || collapsed) applyProjectsCollapseState(rootEl, collapsed);
 const yPx = y + 'px', shiftPx = (!collapsed && boxH > 0 ? boxH + 4 : 0) + 'px';
-if (readCssVar(rootEl.style, '--ag-pp-anchor-y') !== yPx) rootEl.style?.setProperty?.('--ag-pp-anchor-y', yPx);
+setVar(rootEl.style, '--ag-pp-anchor-y', yPx);
 if (rootEl.style && rootEl.style.top !== yPx) rootEl.style.top = yPx;
-if (ga(canvas, 'data-ag-pp-virtual-host') !== '1') sa(canvas, 'data-ag-pp-virtual-host', '1');
-if (readCssVar(canvas.style, '--ag-pp-shift-y') !== shiftPx) canvas.style?.setProperty?.('--ag-pp-shift-y', shiftPx);
+saIf(canvas, 'data-ag-pp-virtual-host', '1');
+setVar(canvas.style, '--ag-pp-shift-y', shiftPx);
 for (const ch of canvas.children || []) {
 if (!ch || ch === rootEl || isOwned(ch)) continue;
 const ty = collapsed ? null : parseTranslateY(ch);
-const drop = ty !== null && ty >= y - 1 ? (ga(ch, DROP_A) || ga(qs(ch, `[${DROP_A}]`), DROP_A) || '') : null;
+const drop = ty !== null && ty >= y - 1 ? dropOf(ch) : null;
 const want = drop !== null && drop !== 'pinned' && drop !== MAIN_HDR && !ga(ch, 'data-ag-pp-hidden-more');
-if (want) { if (ga(ch, SHIFT_A) !== '1') sa(ch, SHIFT_A, '1'); } else ra(ch, SHIFT_A);
+if (want) saIf(ch, SHIFT_A, '1'); else ra(ch, SHIFT_A);
 }
 }
 function clearVirtualCanvasShift(canvas) {
@@ -92,20 +96,21 @@ for (const ch of canvas.children || []) ra(ch, SHIFT_A);
 function resolvePartitionsMountAnchor(listEl) {
 if (!listEl?.children) return { parent: listEl, before: listEl?.firstChild || null, anchorKind: 'top-fallback' };
 const kids = [...listEl.children];
-let afterNode = null, anchorKind = 'top-fallback';
+const activeHost = kids.find((ch) => !isOwn(ch) && ga(ch, 'data-ag-pp-virtual-host') === '1');
+if (activeHost && !isVirtualHostLost(listEl, activeHost)) return { parent: activeHost, before: null, anchorKind: VIRT_A, canvas: activeHost, anchorY: measureVirtualAnchorY(activeHost) };
+let afterIdx = -1, anchorKind = 'top-fallback';
 for (let i = 0; i < kids.length; i++) {
 const ch = kids[i];
 if (isOwn(ch)) continue;
-const tid = String(ga(ch, TID_A) || ''), dropId = String(ga(ch, DROP_A) || '');
-if (dropId === MAIN_HDR || tid === 'projects-section-header') { afterNode = ch; anchorKind = 'after-projects-header'; break; }
-const isPinnedBlock = tid === 'pinned-section-header' || tid === 'pinned-section' || ga(ch, 'data-pinned-section') === 'true' || Boolean(qs(ch, `[${TID_A}="pinned-section-header"]`) && !qs(ch, MAIN_SEL));
-if (isPinnedBlock) { afterNode = ch; anchorKind = 'below-pinned'; continue; }
+const tid = ga(ch, TID_A) || '', dropId = ga(ch, DROP_A) || '';
+if (dropId === MAIN_HDR || tid === 'projects-section-header') { afterIdx = i; anchorKind = 'after-projects-header'; break; }
+if (tid === 'pinned-section-header' || tid === 'pinned-section' || ga(ch, 'data-pinned-section') === 'true' || (qs(ch, `[${TID_A}="pinned-section-header"]`) && !qs(ch, MAIN_SEL))) { afterIdx = i; anchorKind = 'below-pinned'; continue; }
 if (anchorKind === 'below-pinned') {
-if (ga(ch, 'data-pinned') === 'true' || Boolean(qs(ch, '[data-pinned="true"]')) || tid === 'pinned-conversation-row') { afterNode = ch; continue; }
+if (ga(ch, 'data-pinned') === 'true' || qs(ch, '[data-pinned="true"]') || tid === 'pinned-conversation-row') { afterIdx = i; continue; }
 break;
 }
 }
-if (afterNode) { const idx = kids.indexOf(afterNode); return { parent: listEl, before: idx >= 0 && idx + 1 < kids.length ? kids[idx + 1] : null, anchorKind }; }
+if (afterIdx >= 0) return { parent: listEl, before: afterIdx + 1 < kids.length ? kids[afterIdx + 1] : null, anchorKind };
 const vCanvas = findVirtualCanvas(listEl), mHdr = vCanvas ? findVirtualProjectsHdr(vCanvas) : null;
 if (mHdr && parseTranslateY(mHdr) !== null) return { parent: vCanvas, before: null, anchorKind: VIRT_A, canvas: vCanvas, anchorY: measureVirtualAnchorY(vCanvas) };
 return { parent: listEl, before: kids.find((ch) => !isOwn(ch)) || null, anchorKind: 'before-canvas' };
@@ -115,7 +120,8 @@ if (!listEl || !rootEl) return 'none';
 const info = resolvePartitionsMountAnchor(listEl), { parent, before, anchorKind } = info;
 applyProjectsCollapseState(rootEl, anchorKind === VIRT_A ? isNativeProjectsCollapsed(listEl, rootEl.ownerDocument) : false);
 sa(rootEl, ANCHOR_A, anchorKind);
-if (!(rootEl.parentNode === parent && rootEl.nextSibling === before)) {
+const inPlace = anchorKind === VIRT_A ? rootEl.parentNode === parent : (rootEl.parentNode === parent && rootEl.nextSibling === before);
+if (!inPlace) {
 if (before && before !== rootEl && before.parentNode === parent && isFn(parent.insertBefore)) parent.insertBefore(rootEl, before);
 else if (!before || before !== rootEl) parent.appendChild(rootEl);
 }
@@ -124,7 +130,7 @@ else { clearVirtualCanvasShift(findVirtualCanvas(listEl)); rootEl.style?.removeP
 return anchorKind;
 }
 function applyReorderPartition(state,srcId,dstId,before){
-const p=state?.partitions;if(!Array.isArray(p))return false;
+const p=state?.partitions;if(!isArr(p))return false;
 const from=p.findIndex(x=>x.id===srcId),to0=p.findIndex(x=>x.id===dstId);
 if(from<0||to0<0||from===to0)return false;
 const[it]=p.splice(from,1),to=p.findIndex(x=>x.id===dstId);
@@ -133,18 +139,18 @@ function applyReorderProject(state,projectOrder,allProjects,normKey,projectId,ta
 const pid=normKey(projectId),tpid=normKey(targetProjectId);
 if(!pid||!targetPartId||!state?.partitions?.some?.(p=>p.id===targetPartId))return false;
 state.projectToPartition[pid]=targetPartId;
-const ord=Array.isArray(projectOrder[targetPartId])?projectOrder[targetPartId].filter(x=>x!==pid):[];
+const ord=isArr(projectOrder[targetPartId])?projectOrder[targetPartId].filter(x=>x!==pid):[];
 for(const p of allProjects||[]){const id=normKey(p.id);if(id&&id!==pid&&state.projectToPartition[id]===targetPartId&&!ord.includes(id))ord.push(id);}
 const ti=tpid?ord.indexOf(tpid):-1;if(ti>=0)ord.splice(before?ti:ti+1,0,pid);else ord.push(pid);
 projectOrder[targetPartId]=ord;return true;}
 function applyTogglePartitionProjectsAll(state,allProjects,normKey,partId){
 const ids=(allProjects||[]).map(p=>normKey(p.id)).filter(id=>id&&state?.projectToPartition?.[id]===partId);
 if(!ids.length)return false;
-const allOpen=ids.every(id=>Boolean(state.expandedProjects[id]));
+const allOpen=ids.every(id=>!!state.expandedProjects[id]);
 for(const id of ids){if(allOpen)delete state.expandedProjects[id];else state.expandedProjects[id]=true;}
 return true;}
 function sortProjectsByOrder(projectsByPart,projectOrder){
-for(const[partId,list]of projectsByPart.entries()){const ord=projectOrder[partId];if(Array.isArray(ord)&&ord.length>1)list.sort((a,b)=>(ord.indexOf(a.id)+1||9999)-(ord.indexOf(b.id)+1||9999));}}
+for(const[partId,list]of projectsByPart.entries()){const ord=projectOrder[partId];if(isArr(ord)&&ord.length>1)list.sort((a,b)=>(ord.indexOf(a.id)+1||9999)-(ord.indexOf(b.id)+1||9999));}}
 function createPartitionsDndController(opts={}){
 const win=opts.win||(typeof window!=='undefined'?window:G);
 const doc=opts.doc||win?.document||(typeof document!=='undefined'?document:null);
@@ -229,7 +235,7 @@ else if(drop.kind==='project-remove')onAssign(d.id,null);}
 function onKeyDown(ev){if(drag&&ev?.key==='Escape'){ev.preventDefault?.();cancelDrag();}}
 function armNewProjectForPartition(partId){pendingAutoAssign=partId?{partId:String(partId),ts:Date.now()}:null;}
 function consumeAutoAssign(ids){
-if(!pendingAutoAssign||!Array.isArray(ids)||!ids.length)return false;
+if(!pendingAutoAssign||!isArr(ids)||!ids.length)return false;
 if(Date.now()-pendingAutoAssign.ts>AUTO_ASSIGN_TTL_MS){pendingAutoAssign=null;return false;}
 const tp=pendingAutoAssign.partId,part=getState()?.partitions?.find?.(p=>p.id===tp);pendingAutoAssign=null;
 if(!part)return false;onAssign(ids[0],tp);onToast(tr('autoAssigned',{name:part.name}));return true;}
@@ -237,7 +243,7 @@ function clrShiftRaf(){caf(vShiftRaf);vShiftRaf=0;}
 const reanchor=(l,r)=>{if(!dead&&l?.isConnected!==false&&r?.isConnected!==false){mountPartitionsRoot(l,r);syncAfterRender(l,r);sf(()=>onCollapseSync?.(l,r));}};
 function flushVirtualShift(){
 vShiftRaf=0;if(dead)return;
-if(vCanvasEl){if(vRootEl?.isConnected===false){detachVirtualObservers();return;}if(!isHiddenBox(vCanvasEl)&&vListEl?.isConnected!==false&&(vRootEl.parentNode!==vCanvasEl||parseTranslateY(findVirtualProjectsHdr(vCanvasEl))===null)){reanchor(vListEl,vRootEl);return;}syncVirtualCanvasShift(vCanvasEl,vRootEl);sf(()=>onCollapseSync?.(vListEl,vRootEl));}
+if(vCanvasEl){if(vRootEl?.isConnected===false){detachVirtualObservers();return;}if(!isHiddenBox(vCanvasEl)&&vListEl?.isConnected!==false){if(vRootEl.parentNode!==vCanvasEl||isVirtualHostLost(vListEl,vCanvasEl)){reanchor(vListEl,vRootEl);return;}}syncVirtualCanvasShift(vCanvasEl,vRootEl);sf(()=>onCollapseSync?.(vListEl,vRootEl));}
 else if(vAnchorMo&&vListEl?.isConnected!==false&&vRootEl?.isConnected!==false&&!isHiddenBox(vListEl)){const info=resolvePartitionsMountAnchor(vListEl);if(info.anchorKind!==ga(vRootEl,ANCHOR_A)||vRootEl.parentNode!==info.parent||vRootEl.nextSibling!==info.before)reanchor(vListEl,vRootEl);}}
 function scheduleVirtualShift(){if(!dead)(isFn(win?.requestAnimationFrame)?(!vShiftRaf&&(vShiftRaf=raf(flushVirtualShift))):flushVirtualShift());}
 function detachVirtualObservers(){clrShiftRaf();sf(()=>vCanvasMo?.disconnect?.());sf(()=>vRootRo?.disconnect?.());vCanvasMo=null;vRootRo=null;if(vCanvasEl){clearVirtualCanvasShift(vCanvasEl);vCanvasEl=null;}if(vRootEl){rootHeightCache.delete(vRootEl);vRootEl=null;}}
@@ -251,7 +257,7 @@ function bindProjectsHeaderObserver(listEl,rootEl){
 const hdr=findProjectsHeader(listEl,doc),collapsed=applyProjectsCollapseState(rootEl,isNativeProjectsCollapsed(listEl,doc));
 if(!hdr){detachProjectsHeaderObserver();return collapsed;}
 vListEl=listEl;if(vProjEl===hdr&&vProjMo)return collapsed;
-detachProjectsHeaderObserver();vProjEl=hdr;vListEl=listEl;
+detachProjectsHeaderObserver();vProjEl=hdr;
 vProjMo=mkMo(()=>{if(dead)return;const r=vRootEl||qs(vListEl,ROOT_S)||qs(doc,ROOT_S);if(!r)return;applyProjectsCollapseState(r,isNativeProjectsCollapsed(vListEl,doc));if(vCanvasEl&&r.isConnected!==false)syncVirtualCanvasShift(vCanvasEl,r);sf(()=>onCollapseSync?.(vListEl,r));},hdr,{attributes:true,subtree:true,attributeFilter:['data-collapsed','aria-expanded']});
 return collapsed;}
 function bindVirtualObservers(canvas, rootEl) {
@@ -260,14 +266,14 @@ if (vCanvasEl === canvas && vRootEl === rootEl) { syncVirtualCanvasShift(canvas,
 detachVirtualObservers(); vCanvasEl = canvas; vRootEl = rootEl; syncVirtualCanvasShift(canvas, rootEl);
 const RO = win?.ResizeObserver || G.ResizeObserver;
 vCanvasMo = mkMo((muts) => {
-if(dead||(Array.isArray(muts)&&muts.length&&!muts.some((m)=>(m.type==='childList'&&(m.target===canvas||hasAnchor(m.addedNodes,vRootEl)||hasAnchor(m.removedNodes,vRootEl)))||(m.type==='attributes'&&(m.target===canvas||(m.target?.parentNode===canvas&&m.target!==vRootEl&&!isOwn(m.target)))))))return;
+if(dead||(isArr(muts)&&muts.length&&!muts.some((m)=>(m.type==='childList'&&(m.target===canvas||hasAnchor(m.addedNodes,vRootEl)||hasAnchor(m.removedNodes,vRootEl)))||(m.type==='attributes'&&(m.target===canvas||(m.target?.parentNode===canvas&&m.target!==vRootEl&&!isOwn(m.target)))))))return;
 scheduleVirtualShift();
 }, canvas, { childList: true, attributes: true, subtree: true, attributeFilter: ['style', 'data-index'] });
 if (isFn(RO)) {
 let prevH = rootHeightCache.get(rootEl) || 0;
 vRootRo = new RO((entries) => {
 if (dead || !vCanvasEl || vRootEl?.isConnected === false) return;
-const e = Array.isArray(entries) ? entries[entries.length - 1] : null, bs = e?.borderBoxSize ? (Array.isArray(e.borderBoxSize) ? e.borderBoxSize[0] : e.borderBoxSize) : null, h = Number(bs?.blockSize) || Number(e?.contentRect?.height) || 0;
+const e = isArr(entries) ? entries[entries.length - 1] : null, bs = e?.borderBoxSize ? (isArr(e.borderBoxSize) ? e.borderBoxSize[0] : e.borderBoxSize) : null, h = Number(bs?.blockSize) || Number(e?.contentRect?.height) || 0;
 if (h > 0) rootHeightCache.set(vRootEl, Math.ceil(h));
 syncVirtualCanvasShift(vCanvasEl, vRootEl);
 if (prevH === 0 && h > 0) scheduleVirtualShift();
@@ -326,7 +332,7 @@ const reorderPartition=(a,b,bef)=>{if(applyReorderPartition(s(),a,b,bef))cm(true
 const reorderProject=(p,dp,tp,bef)=>{if(applyReorderProject(s(),ord,gp(),nk,p,dp,tp,bef))cm(true);};
 const togglePartitionProjectsAll=pid=>{if(applyTogglePartitionProjectsAll(s(),gp(),nk,pid))cm(true);};
 const ctl=createPartitionsDndController({win:w,doc:d,getLang:gl,getState:s,onAssign:as,onReorderPart:reorderPartition,onReorderProj:reorderProject,onTogglePartAll:togglePartitionProjectsAll,onToast:ts,onCollapseSync:oc});
-return{a:added=>{const r=ready&&added.length>0&&ctl.consumeAutoAssign(added);ready=true;return Boolean(r);},s:m=>sortProjectsByOrder(m,ord),c:(l,r)=>applyProjectsCollapseState(r,isNativeProjectsCollapsed(l,d)),m:(l,r)=>{mountPartitionsRoot(l,r);ctl.syncAfterRender(l,r);},e:ctl.destroy,api:{reorderPartition,reorderProject,togglePartitionProjectsAll,armNewProjectForPartition:ctl.armNewProjectForPartition}};}
+return{a:added=>{const r=ready&&added.length>0&&ctl.consumeAutoAssign(added);ready=true;return !!r;},s:m=>sortProjectsByOrder(m,ord),c:(l,r)=>applyProjectsCollapseState(r,isNativeProjectsCollapsed(l,d)),m:(l,r)=>{mountPartitionsRoot(l,r);ctl.syncAfterRender(l,r);},e:ctl.destroy,api:{reorderPartition,reorderProject,togglePartitionProjectsAll,armNewProjectForPartition:ctl.armNewProjectForPartition}};}
 const api={STYLE_ID,DND_CSS,SUPPORTED_LOCALES,I18N,normalizeLang,t,isNativeProjectsCollapsed,applyProjectsCollapseState,resolvePartitionsMountAnchor,mountPartitionsRoot,applyReorderPartition,applyReorderProject,applyTogglePartitionProjectsAll,sortProjectsByOrder,createPartitionsDndController,attach};
 G.__agPrismPartitionsDnd=api;if(typeof window!=='undefined'&&window&&window!==G)window.__agPrismPartitionsDnd=api;
 if(typeof module==='object'&&module.exports)module.exports=api;

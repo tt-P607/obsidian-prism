@@ -10,6 +10,7 @@ import { parseSafeZipBuffer, validateZipEntryPath } from '../src/dlc/dlc-zip.mjs
 import { assertNoSymlink } from '../src/security/net-guard.mjs';
 
 import { buildZip } from './build-common.mjs';
+import { assemblePeriodic3dSources } from './lib/assemble-periodic-3d.mjs';
 import { PERIODIC_3D_ONLY_FILES } from '../src/channels/builders-studio.cjs';
 import { buildDlcIntegritySignPayload } from '../src/config/dlc-trust-roots.cjs';
 
@@ -232,15 +233,7 @@ export function mergeCatalogManifest({ resolvedOut, newSummary, mergeManifest = 
 }
 
 function readSources(rootDir) {
-  const sourceDir = path.join(rootDir, 'vendor', 'periodic-picker');
-  const files = new Map();
-  for (const name of PERIODIC_3D_ONLY_FILES) {
-    const filePath = path.join(sourceDir, name);
-    const stat = fs.lstatSync(filePath);
-    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`missing_periodic_3d_source:${name}`);
-    files.set(name, fs.readFileSync(filePath));
-  }
-  return files;
+  return assemblePeriodic3dSources(rootDir, PERIODIC_3D_ONLY_FILES);
 }
 
 function makeManifest(files) {

@@ -4,12 +4,13 @@ import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
+import { readUiRuntimeSource } from './helpers/read-ui-runtime.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
 
 function loadModuleInSandbox(relPath, extraGlobals = {}) {
-  const code = fs.readFileSync(path.join(ROOT, relPath), 'utf8');
+  const code = relPath === 'ui-runtime.js' ? readUiRuntimeSource() : fs.readFileSync(path.join(ROOT, relPath), 'utf8');
   const mod = { exports: {} };
   const ctx = vm.createContext({
     console,
@@ -41,7 +42,7 @@ function loadModuleInSandbox(relPath, extraGlobals = {}) {
 }
 
 test('B10-1: ui-runtime.js isMascotEnabled checks cfg.features?.mascot !== false and dispatches composer geom dirty', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'ui-runtime.js'), 'utf8');
+  const src = readUiRuntimeSource();
   assert.match(
     src,
     /const\s+isMascotEnabled\s*=\s*\(\)\s*=>\s*(?:!isExtTheme\(\)\s*&&\s*)?cfg\.features\?\.mascot\s*!==\s*false\s*&&\s*cfg\.mascot\s*!==\s*'off'\s*&&\s*cfg\.mascot\s*!==\s*false/,

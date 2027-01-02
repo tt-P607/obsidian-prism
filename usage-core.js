@@ -161,7 +161,20 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
     const burn=used/mx(el,wk==='weekly'?72e5:9e5),er=mx(0,mn(rem,rem-burn*lf)),id=el/sp,pr=id>.02?used/id:used/.02,tz=burn>0?rem/burn:Infinity,we=rem<=.01||(tz<lf*.95&&(rem<=.35||pt==='fast'||tz<=72e5));
     return mk(er,mx(0,rem-er),we,fin(tz)&&we?mx(0,rd(tz)):null,+pr.toFixed(2),we?'exhaust':pr>1.18&&used>=.05&&(rem<=.35||pt==='fast')?'tight':'ok',rMs,lf,ex,pd,pt);
   };
-  const quotaPaceMeta=(fc,lz)=>{if(!isObj(fc)||!isN(fc.expectedRemaining)||!fin(fc.expectedRemaining))return null;const l=resolveLang(lz),rem=isN(fc.remaining)?mx(0,mn(1,fc.remaining)):0,exp=mx(0,mn(1,fc.expectedRemaining)),delta=isN(fc.paceDelta)?fc.paceDelta:+(rem-exp).toFixed(4),th=fc.window==='weekly'?.1:.05,trend=fc.paceTrend==='fast'||fc.paceTrend==='slow'||fc.paceTrend==='on_track'?fc.paceTrend:fc.paceTrend==='steady'?'on_track':((rem<=.01&&exp>.02)||delta<=-th?'fast':delta>=th?'slow':'on_track'),sev=trend==='fast'?(rem<=.15||delta<=-.2?2:1):0,label=t8(trend==='fast'?10:trend==='slow'?12:11,l),remPct=rd(rem*100),expPct=rd(exp*100),signedDiff=remPct-expPct,diffPct=M.abs(signedDiff),expectedText=t8(13,l).replace('{p}',S(expPct)),diffTag=trend==='fast'&&diffPct>0?` (-${diffPct}%)`:trend==='slow'&&diffPct>0?` (+${diffPct}%)`:'',full=`${expectedText} · ${label}${diffTag}`;return{expectedRemaining:exp,expectedPct:expPct,remainingPct:remPct,delta,signedDiff,diffPct,trend,sev,onFill:exp<=rem,label,expectedText,detail:expectedText,full};};
+  const quotaPaceMeta = (fc, langOrZh) => {
+    if (!isObj(fc) || !isN(fc.expectedRemaining) || !fin(fc.expectedRemaining)) return null;
+    const l = resolveLang(langOrZh), rem = isN(fc.remaining) ? mx(0, mn(1, fc.remaining)) : 0, exp = mx(0, mn(1, fc.expectedRemaining));
+    const delta = isN(fc.paceDelta) ? fc.paceDelta : +(rem - exp).toFixed(4);
+    const th = fc.window === 'weekly' ? 0.1 : 0.05;
+    const trend = fc.paceTrend === 'fast' || fc.paceTrend === 'slow' || fc.paceTrend === 'on_track' ? fc.paceTrend : fc.paceTrend === 'steady' ? 'on_track' : ((rem <= 0.01 && exp > 0.02) || delta <= -th ? 'fast' : delta >= th ? 'slow' : 'on_track');
+    const sev = trend === 'fast' ? (rem <= 0.15 || delta <= -0.2 ? 2 : 1) : 0;
+    const label = t8(trend === 'fast' ? 10 : trend === 'slow' ? 12 : 11, l);
+    const remPct = rd(rem * 100), expPct = rd(exp * 100), signedDiff = remPct - expPct, diffPct = M.abs(signedDiff);
+    const expectedText = t8(13, l).replace('{p}', S(expPct));
+    const diffTag = trend === 'fast' && diffPct > 0 ? ` (-${diffPct}%)` : trend === 'slow' && diffPct > 0 ? ` (+${diffPct}%)` : '';
+    const full = `${expectedText} · ${label}${diffTag}`;
+    return { expectedRemaining: exp, expectedPct: expPct, remainingPct: remPct, delta, signedDiff, diffPct, trend, sev, onFill: exp <= rem, label, expectedText, detail: expectedText, full };
+  };
   const durSec=d=>!d?0:isObj(d)?toNum(d.seconds)+toNum(d.nanos)/1e9:toNum(d),tsSec=ts=>!ts?0:isS(ts)?(fin(Date.parse(ts))?Date.parse(ts)/1e3:toNum(ts)):durSec(ts),Q_IDX={exhaust:5,tight:6,ok:7,idle:8},capW=w=>w?w[0].toUpperCase()+w.slice(1).toLowerCase():'';
   const fmtEff=e=>(!e||e==='n'||e==='tiered'||e==='default'?'':e==='xhigh'?'XHigh':e==='extra-high'||e==='extra'?'Extra High':e==='med'?'Medium':capW(e));
   const EFF_S=new Set('off|minimal|low|medium|med|high|xhigh|extra|ultra|max|thinking|default'.split('|'));
@@ -192,12 +205,66 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
     HOME_CHART_DAYS: 30, HOME_MODEL_ROWS: 6, HOME_RANGES, HOME_BOOKS,
     resolveLang, homeDayKey: hDayK, formatHomeCount: fmtHC, formatHomeHour: fmtHH, splitModelEffort,
     isSubagentSummary: isSub, extractWorkspaceId: extWs, homeHeatGrid: hGrid, quotaGroupKind, quotaRemaining, quotaWindows, shortEta, quotaForecast, quotaPaceMeta, durSec, tsSec,
-    analyzeTrajectoryForUsage:(t0,s0,cid)=>{const t=t0?.response?.trajectory||t0?.trajectory||t0||{},st=isA(t.steps)?t.steps:[],gmL=isA(t.generatorMetadata)?t.generatorMetadata:[],sTm=new Map();for(let i=0;i<st.length;i++){const ms=tsToMs(st[i]?.metadata?.createdAt||st[i]?.createdAt);if(ms>0)sTm.set(i,ms);}const cMs=tsToMs(s0?.createdTime)||tsToMs(t?.metadata?.createdAt)||0,lMs=tsToMs(s0?.lastModifiedTime)||0,fbMs=lMs||cMs||0,span=mx(1,toNum(s0?.stepCount??t0?.numTotalSteps??st.length??1)),days={};let calls=0;for(const gm of gmL){const val=gm?.metadata?.value||gm?.chatModel,u=val&&(val.usage||val.retryInfos?.[val.retryInfos.length-1]?.usage||gm?.usage);if(!u)continue;const i0=toNum(u.inputTokens),cr=toNum(u.cacheReadTokens),cw=toNum(u.cacheWriteTokens),o0=toNum(u.outputTokens),tot=i0+cr+cw+o0;if(tot<=0&&!i0&&!o0)continue;calls+=1;const sI=isA(gm.stepIndices)?gm.stepIndices:[];let ts=0;for(const idx of sI)if((ts=sTm.get(numOr(idx))||0))break;if(!ts){const cm=tsToMs(val?.chatStartMetadata?.createdAt);ts=cm>0?cm:!st.length&&cMs>0&&lMs>cMs&&sI.length>0?rd(cMs+mn(1,mx(0,toNum(sI[0])/span))*(lMs-cMs)):fbMs;}if(!ts)continue;const d=new Date(ts),day=days[hDayK(d)]||=mkDay(),mod=day.models[cleanM(val)]||=mkMod();for(const o of[day,mod]){o.calls+=1;o.input+=i0;o.output+=o0;o.cacheRead+=cr;o.cacheWrite+=cw;o.total+=tot;}day.hours[d.getHours()]=(day.hours[d.getHours()]||0)+1;}return{cascadeId:S(cid||t.cascadeId||''),stepCount:mx(toNum(s0?.stepCount),toNum(t0?.numTotalSteps),st.length),lastModifiedSec:toNum(s0?.lastModifiedSec)||toNum(s0?.lastModifiedTime?.seconds)||(lMs>0?fl(lMs/1e3):0),gmCount:toNum(t0?.numTotalGeneratorMetadata??gmL.length),subagent:isSub(s0,cid),workspace:extWs(s0,t),parentId:extPar(s0,t,cid),calls,days};},
-    mergeUsageRecordDelta:(b0,d0,nm={})=>{if(!b0?.days)return d0;const days={};for(const src of[b0.days,d0?.days])for(const dk in src||{}){const dd=src[dk];if(!dd)continue;const dst=days[dk]||=mkDay();for(const k of M_KEYS)dst[k]+=toNum(dd[k]);addHrs(dst.hours,dd.hours);for(const mk in dd.models||{})if(dd.models[mk]){const dm=dst.models[mk]||=mkMod();for(const k of M_KEYS)dm[k]+=toNum(dd.models[mk][k]);}}const cid=S(nm.cascadeId??d0?.cascadeId??b0.cascadeId??''),p=S(nm.parentId??d0?.parentId??b0.parentId??'').trim(),r=S(nm.rootId??d0?.rootId??b0.rootId??'').trim(),sp=eqId(p,cid)||(!p&&eqId(r,cid)),bp=eqId(b0.parentId,cid)||(!b0.parentId&&eqId(b0.rootId||b0.rootConversationId,cid));return{cascadeId:cid,stepCount:toNum(nm.stepCount??d0?.stepCount??b0.stepCount??0),lastModifiedSec:toNum(nm.lastModifiedSec??d0?.lastModifiedSec??b0.lastModifiedSec??0),gmCount:toNum(nm.gmCount??d0?.gmCount??b0.gmCount??0),subagent:sp?false:Boolean(nm.subagent??d0?.subagent??(bp?false:b0.subagent)),workspace:S(nm.workspace??d0?.workspace??b0.workspace??''),parentId:sp?'':p,calls:toNum(b0.calls)+toNum(d0?.calls),days};},
+    analyzeTrajectoryForUsage: (t0, s0, cid) => {
+      const t = t0?.response?.trajectory || t0?.trajectory || t0 || {}, st = isA(t.steps) ? t.steps : [], gmL = isA(t.generatorMetadata) ? t.generatorMetadata : [], sTm = new Map();
+      for (let i = 0; i < st.length; i++) { const ms = tsToMs(st[i]?.metadata?.createdAt || st[i]?.createdAt); if (ms > 0) sTm.set(i, ms); }
+      const cMs = tsToMs(s0?.createdTime) || tsToMs(t?.metadata?.createdAt) || 0, lMs = tsToMs(s0?.lastModifiedTime) || 0, fbMs = lMs || cMs || 0;
+      const span = mx(1, toNum(s0?.stepCount ?? t0?.numTotalSteps ?? st.length ?? 1)), days = {};
+      let calls = 0;
+      for (const gm of gmL) {
+        const val = gm?.metadata?.value || gm?.chatModel, u = val && (val.usage || val.retryInfos?.[val.retryInfos.length - 1]?.usage || gm?.usage);
+        if (!u) continue;
+        const i0 = toNum(u.inputTokens), cr = toNum(u.cacheReadTokens), cw = toNum(u.cacheWriteTokens), o0 = toNum(u.outputTokens), tot = i0 + cr + cw + o0;
+        if (tot <= 0 && !i0 && !o0) continue;
+        calls += 1;
+        const sI = isA(gm.stepIndices) ? gm.stepIndices : [];
+        let ts = 0;
+        for (const idx of sI) if ((ts = sTm.get(numOr(idx)) || 0)) break;
+        if (!ts) {
+          const cm = tsToMs(val?.chatStartMetadata?.createdAt);
+          ts = cm > 0 ? cm : !st.length && cMs > 0 && lMs > cMs && sI.length > 0 ? rd(cMs + mn(1, mx(0, toNum(sI[0]) / span)) * (lMs - cMs)) : fbMs;
+        }
+        if (!ts) continue;
+        const d = new Date(ts), day = days[hDayK(d)] ||= mkDay(), mod = day.models[cleanM(val)] ||= mkMod();
+        for (const o of [day, mod]) { o.calls += 1; o.input += i0; o.output += o0; o.cacheRead += cr; o.cacheWrite += cw; o.total += tot; }
+        day.hours[d.getHours()] = (day.hours[d.getHours()] || 0) + 1;
+      }
+      return {
+        cascadeId: S(cid || t.cascadeId || ''),
+        stepCount: mx(toNum(s0?.stepCount), toNum(t0?.numTotalSteps), st.length),
+        lastModifiedSec: toNum(s0?.lastModifiedSec) || toNum(s0?.lastModifiedTime?.seconds) || (lMs > 0 ? fl(lMs / 1000) : 0),
+        gmCount: toNum(t0?.numTotalGeneratorMetadata ?? gmL.length),
+        subagent: isSub(s0, cid), workspace: extWs(s0, t), parentId: extPar(s0, t, cid), calls, days,
+      };
+    },
+    mergeUsageRecordDelta: (b0, d0, nm = {}) => {
+      if (!b0?.days) return d0;
+      const days = {};
+      for (const src of [b0.days, d0?.days]) {
+        for (const dk in src || {}) {
+          const dd = src[dk];
+          if (!dd) continue;
+          const dst = days[dk] ||= mkDay();
+          for (const k of M_KEYS) dst[k] += toNum(dd[k]);
+          addHrs(dst.hours, dd.hours);
+          for (const mk in dd.models || {}) if (dd.models[mk]) { const dm = dst.models[mk] ||= mkMod(); for (const k of M_KEYS) dm[k] += toNum(dd.models[mk][k]); }
+        }
+      }
+      const cid = S(nm.cascadeId ?? d0?.cascadeId ?? b0.cascadeId ?? '');
+      const p = S(nm.parentId ?? d0?.parentId ?? b0.parentId ?? '').trim(), r = S(nm.rootId ?? d0?.rootId ?? b0.rootId ?? '').trim();
+      const sp = eqId(p, cid) || (!p && eqId(r, cid)), bp = eqId(b0.parentId, cid) || (!b0.parentId && eqId(b0.rootId || b0.rootConversationId, cid));
+      return {
+        cascadeId: cid, stepCount: toNum(nm.stepCount ?? d0?.stepCount ?? b0.stepCount ?? 0),
+        lastModifiedSec: toNum(nm.lastModifiedSec ?? d0?.lastModifiedSec ?? b0.lastModifiedSec ?? 0),
+        gmCount: toNum(nm.gmCount ?? d0?.gmCount ?? b0.gmCount ?? 0),
+        subagent: sp ? false : Boolean(nm.subagent ?? d0?.subagent ?? (bp ? false : b0.subagent)),
+        workspace: S(nm.workspace ?? d0?.workspace ?? b0.workspace ?? ''), parentId: sp ? '' : p, calls: toNum(b0.calls) + toNum(d0?.calls), days,
+      };
+    },
     aggregateUsageRollup: (recs, rId, bPk, zh, nowD, opts = {}) => {
       const list=isA(recs)?recs:[],rObj=HOME_RANGES.find(r=>r.id===rId)||HOME_RANGES[0],st0=hRngS(rObj.days,nowD),cSt=hRngS(rObj.days&&rObj.days<30?rObj.days:30,nowD),todayK=hDayK(nowD||new Date()),d7St=hRngS(7,nowD);
       const inR=d=>st0===null||d>=st0,wsF=isS(opts?.workspace)&&opts.workspace&&opts.workspace!=='all'?opts.workspace:'',incA=opts?.includeArchived!==false;
-      const bil=opts?.metricMode==='billable',metricMode=bil?'billable':'all',mEff=opts?.mergeEffort===true;
+      const bil=opts?.metricMode==='billable',metricMode=bil?'billable':'all',mEff=opts?.mergeEffort===true,mProj=mEff||opts?.mergeProjectEffort===true;
       const pickTok=o=>{if(!o)return 0;const t=toNum(o.total);return !bil?t:o.input!=null||o.output!=null||o.cacheWrite!=null?mx(0,toNum(o.input)+toNum(o.cacheWrite)+toNum(o.output)):mx(0,t-toNum(o.cacheRead));};
       const byId=new Map();for(const r of list)if(r?.cascadeId)byId.set(r.cascadeId,r);
       const walk=(rec,fn)=>{for(let c=rec,h=0;c&&h<5;h++){const v=fn(c);if(v)return v;if(!c.parentId||eqId(c.parentId,c.cascadeId))break;c=byId.get(c.parentId);}return'';};
@@ -219,7 +286,7 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
           const rawDT=toNum(day.total),dT=pickTok(day),dC=toNum(day.calls),okR=inR(dk);
           if(wsE&&okR){wsE.tokens+=dT;wsE.calls+=dC;if(!isS0&&(rawDT>0||dC>0))isC?(!hitW&&(wsE.c+=cN,hitW=true)):wsE.s.add(rid);}
           const mods=day.models;
-          if(wsE&&okR&&mods){for(const mId in mods){const mt=pickTok(mods[mId]);if(mt>0){const rn=normRollupModel(mId),bn=mEff?splitModelEffort(rn)[0]:rn;wsE.m[bn]=(wsE.m[bn]||0)+mt;}}}
+          if(wsE&&okR&&mods){for(const mId in mods){const mt=pickTok(mods[mId]);if(mt>0){const rn=normRollupModel(mId),bn=mProj?splitModelEffort(rn)[0]:rn;wsE.m[bn]=(wsE.m[bn]||0)+mt;}}}
           if(!okW)continue;
           dTot[dk]=(dTot[dk]||0)+dT;dCalls[dk]=(dCalls[dk]||0)+dC;
           if(dk===todayK){tdT+=dT;tdC+=dC;}
@@ -240,7 +307,7 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
                 const en=mTot[nm]||={id:nm,...mkMod(),tokens:0,subagentTokens:0,s:new Set(),c:0,eff:{}};
                 for(const k of M_KEYS)if(k!=='total')en[k]+=toNum(md[k]);en.tokens+=mt;
                 if(mEff&&(mt>0||toNum(md.calls)>0)){const tk=tier||'Default',ef=en.eff[tk]||={tier:tk,tokens:0,calls:0,input:0,cacheRead:0,output:0};ef.tokens+=mt;ef.calls+=toNum(md.calls);ef.input+=toNum(md.input);ef.cacheRead+=toNum(md.cacheRead);ef.output+=toNum(md.output);}
-                if(cvE&&mt>0){const cm=cvE.m[nm]||={id:nm,tokens:0,calls:0};cm.tokens+=mt;cm.calls+=toNum(md.calls);}
+                if(cvE&&mt>0){const cvNm=mProj?splitModelEffort(rawNm)[0]:nm,cm=cvE.m[cvNm]||={id:cvNm,tokens:0,calls:0};cm.tokens+=mt;cm.calls+=toNum(md.calls);}
                 if(isS0)en.subagentTokens+=mt;else if(cMod){if(!cMod.has(nm)){cMod.add(nm);en.c+=cN;}}else en.s.add(rid);
               }
             }
@@ -269,10 +336,38 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
     homeShortDateFormat:l=>new Intl.DateTimeFormat(pick8('zh-CN,zh-TW,en-US,ja-JP,ko-KR,es-ES,fr-FR,de-DE,tr-TR,vi-VN,pt-BR,ru-RU'.split(','),l),{month:'short',day:'numeric'}),
     homeShortDate:(f,d)=>{const p=S(d||'').split('-');return p.length===3?f.format(new Date(+p[0],+p[1]-1,+p[2])):S(d||'');},
     quotaGroupLabel:(g,l)=>Q_KIND_LBL[quotaGroupKind(g)]||S(g?.name||g?.id||'').trim()||t8(3,l),
-    chooseQuotaGroup:(groups,models,sid)=>{const list=isA(groups)?groups.filter(isObj):[];if(!list.length)return null;if(sid){const hit=list.find(g=>g.id===sid||g.name===sid);if(hit)return hit;}const byK=k=>list.find(g=>quotaGroupKind(g)===k),ms=(isA(models)?models.join(' '):S(models||'')).toLowerCase();return(/claude|anthropic|sonnet|opus|haiku|gpt|openai|o1|o3|o4/.test(ms)?byK('claude'):/gemini|orchestrator|pro|flash/.test(ms)||Q_GM.test(ms)?byK('gemini'):null)||list.find(g=>quotaWindows(g).length>0)||list[0];},
-    groupQuotaPace:(group,lz,nowMs=Date.now())=>{const l=resolveLang(lz),forecasts=quotaWindows(group).map(([wk,b])=>quotaForecast(b,wk,nowMs)).filter(Boolean),rank={exhaust:3,tight:2,ok:1,idle:0};let primary=null;for(const f of forecasts)if(!primary||(rank[f.status]??0)>(rank[primary.status]??0))primary=f;const status=primary?primary.status:'idle',det=!primary?'':primary.willExhaust&&primary.exhaustInMs!==null?t8(1,l).replace('{e}',shortEta(primary.exhaustInMs,l)):primary.resetInMs>0?t8(2,l).replace('{e}',shortEta(primary.resetInMs,l)).replace('{p}',S(rd(primary.endRemaining*100))):'';return{status,label:t8(Q_IDX[status]??8,l),detail:det,primary,forecasts};},
-    axisMax:peak=>{const p=numOr(peak);if(!(p>0))return 0;const m=10**fl(M.log10(p)),s=p/m;return(s<=1?1:s<=2?2:s<=2.5?2.5:s<=5?5:10)*m;},
-    homeChartTicks:(widths,axisW,gap=8,colGap=2)=>{const n=widths.length,col=n&&axisW>0?(axisW-colGap*(n-1))/n:0;if(!(col>0))return[];const w0=mx(0,...widths),need=w0+gap+mx(0,(w0-col)/2);let step=1;while(step<n&&step*(col+colGap)<need)step+=1;const boxes=[],kept=[];for(let i=n-1;i>=0;i-=step)boxes.unshift({index:i,left:mn(mx(i*(col+colGap)+(col-widths[i])/2,0),mx(axisW-widths[i],0))});for(let i=boxes.length-1;i>=0;i--)if(!kept[0]||boxes[i].left+widths[boxes[i].index]+gap<=kept[0].left)kept.unshift(boxes[i]);return kept;},
+    chooseQuotaGroup: (groups, models, sid) => {
+      const list = isA(groups) ? groups.filter(isObj) : [];
+      if (!list.length) return null;
+      if (sid) { const hit = list.find((g) => g.id === sid || g.name === sid); if (hit) return hit; }
+      const byK = (k) => list.find((g) => quotaGroupKind(g) === k), ms = (isA(models) ? models.join(' ') : S(models || '')).toLowerCase();
+      return (/claude|anthropic|sonnet|opus|haiku|gpt|openai|o1|o3|o4/.test(ms) ? byK('claude') : /gemini|orchestrator|pro|flash/.test(ms) || Q_GM.test(ms) ? byK('gemini') : null) || list.find((g) => quotaWindows(g).length > 0) || list[0];
+    },
+    groupQuotaPace: (group, langOrZh, nowMs = Date.now()) => {
+      const l = resolveLang(langOrZh), forecasts = quotaWindows(group).map(([wk, b]) => quotaForecast(b, wk, nowMs)).filter(Boolean), rank = { exhaust: 3, tight: 2, ok: 1, idle: 0 };
+      let primary = null;
+      for (const f of forecasts) if (!primary || (rank[f.status] ?? 0) > (rank[primary.status] ?? 0)) primary = f;
+      const status = primary ? primary.status : 'idle';
+      const det = !primary ? '' : primary.willExhaust && primary.exhaustInMs !== null ? t8(1, l).replace('{e}', shortEta(primary.exhaustInMs, l)) : primary.resetInMs > 0 ? t8(2, l).replace('{e}', shortEta(primary.resetInMs, l)).replace('{p}', S(rd(primary.endRemaining * 100))) : '';
+      return { status, label: t8(Q_IDX[status] ?? 8, l), detail: det, primary, forecasts };
+    },
+    axisMax: (peak) => {
+      const p = numOr(peak);
+      if (!(p > 0)) return 0;
+      const m = 10 ** fl(M.log10(p)), s = p / m;
+      return (s <= 1 ? 1 : s <= 2 ? 2 : s <= 2.5 ? 2.5 : s <= 5 ? 5 : 10) * m;
+    },
+    homeChartTicks: (widths, axisW, gap = 8, colGap = 2) => {
+      const n = widths.length, col = n && axisW > 0 ? (axisW - colGap * (n - 1)) / n : 0;
+      if (!(col > 0)) return [];
+      const w0 = mx(0, ...widths), need = w0 + gap + mx(0, (w0 - col) / 2);
+      let step = 1;
+      while (step < n && step * (col + colGap) < need) step += 1;
+      const boxes = [], kept = [];
+      for (let i = n - 1; i >= 0; i -= step) boxes.unshift({ index: i, left: mn(mx(i * (col + colGap) + (col - widths[i]) / 2, 0), mx(axisW - widths[i], 0)) });
+      for (let i = boxes.length - 1; i >= 0; i--) if (!kept[0] || boxes[i].left + widths[boxes[i].index] + gap <= kept[0].left) kept.unshift(boxes[i]);
+      return kept;
+    },
     fmtPct:(p,d=1)=>toNum(p).toFixed(d)+'%',fmtSec:s=>{const v=toNum(s);return v<=0?'—':v<1?rd(v*1e3)+'ms':v.toFixed(1)+'s';},fmtResetTime:(ts,l,nowS)=>{const n0=numOr(nowS),sec=(isObj(ts)?tsSec(ts):toNum(ts))-(isN(n0)?n0:Date.now()/1e3);return sec<=0?t8(4,l):fmtEtaSec(sec,resolveLang(l));},
   };
 });

@@ -18,7 +18,7 @@
   const FOREIGN_IDS = new Set(['agy-theme-switcher', 'agy-theme-menu', 'antigravity-quota-widget']);
   const FOREIGN_TESTIDS = new Set();
   const FOREIGN_CLASSES = new Set(['agy-telemetry-bar']);
-  const attrSet = new Set(['data-ag-ext-plugin']);
+  const authenticAttrSet = new Set();
   const foreignSels = [];
   for (const [, , sels, sids] of PROVIDERS) {
     for (const sid of sids) FOREIGN_IDS.add(sid);
@@ -27,15 +27,49 @@
       if (s.startsWith('#')) FOREIGN_IDS.add(s.slice(1));
       else if (s.startsWith('.')) FOREIGN_CLASSES.add(s.slice(1));
       else if (s.startsWith('[data-testid="')) FOREIGN_TESTIDS.add(s.slice(14, -2));
-      else if (s.startsWith('[')) { const eq = s.indexOf('='); attrSet.add(s.slice(1, eq > 0 ? eq : -1)); }
+      else if (s.startsWith('[')) {
+        const eq = s.indexOf('=');
+        const attrName = s.slice(1, eq > 0 ? eq : -1);
+        if (attrName && attrName !== 'data-ag-ext-plugin') authenticAttrSet.add(attrName);
+      }
     }
   }
-  const FOREIGN_ATTRS = [...attrSet];
+  const FOREIGN_CLASS_LIST = Object.freeze([...FOREIGN_CLASSES]);
+  const AUTHENTIC_FOREIGN_ATTRS = Object.freeze([...authenticAttrSet]);
+  const FOREIGN_OBSERVE_ATTRS = Object.freeze([
+    ...new Set(['id', 'data-testid', 'class', 'data-ag-ext-plugin', ...AUTHENTIC_FOREIGN_ATTRS]),
+  ]);
   const FOREIGN_NODE_SEL = foreignSels.join(',');
   const NATIVE_RIGHT_SEL = '[data-testid="send-button"],[data-testid="input-send-button"],[data-testid="voice-live-pill"],[data-testid="voice-start-button"],[data-tooltip-id="input-send-button-record-tooltip"],[data-testid="input-cancel-button"],[data-testid="stop-button"]';
   const MAIN_ANCHOR_SEL = '.agy-composer-footer,[data-testid="agent-input-box"],[data-testid="home-greeting"],[data-testid="conversation-view"]';
 
   const _foreignCache = new WeakMap();
+  const _prismStampedExt = new WeakSet();
+  let _prismStampedCount = 0;
+  let _cacheEpoch = 1;
+
+  function invalidateForeignCache() {
+    _cacheEpoch += 1;
+    return _cacheEpoch;
+  }
+
+  function getCacheEpoch() {
+    return _cacheEpoch;
+  }
+
+  function getActiveDomBus() {
+    const winBus = typeof window !== 'undefined' && window ? window.__agPrismDomBus || window.__agDomBus : null;
+    const bus = winBus || (G && (G.__agPrismDomBus || G.__agDomBus)) || null;
+    return bus && typeof bus.isObserving === 'function' ? bus : null;
+  }
+
+  function isDomBusCacheTrusted(busArg) {
+    const bus = busArg || getActiveDomBus();
+    if (!bus) return false;
+    if (typeof bus.isForeignCacheObserving === 'function') return bus.isForeignCacheObserving() === true;
+    return bus.isObserving() === true;
+  }
+
   const hasA = (el, k) => Boolean(el && (typeof el.hasAttribute === 'function' ? el.hasAttribute(k) : typeof el.getAttribute === 'function' && el.getAttribute(k) !== null));
   const getA = (el, k) => (el && typeof el.getAttribute === 'function' ? el.getAttribute(k) : null);
   const parentOf = (el) => (el && (el.parentElement || el.parentNode)) || null;
@@ -43,29 +77,80 @@
   const isEl = (n) => Boolean(n && (n.nodeType === 1 || (n.nodeType === undefined && typeof n.tagName === 'string')));
   const isPrismOwn = (el) => Boolean(el && (el.id === 'ag-prism-pulse-bar' || el.id === 'ag-claude-style-css' || hasA(el, 'data-ag-owned') || hasA(el, 'data-ag-prism-fallback') || hasA(el, 'data-ag-prism-pulse-bar')));
   const isPrismPulse = (el) => Boolean(el && (el.id === 'ag-prism-pulse-bar' || hasA(el, 'data-ag-prism-pulse-bar') || hasA(el, 'data-ag-prism-fallback')));
+
+  function markPrismForeignStamp(el) {
+    if (!isEl(el) || isPrismOwn(el)) return false;
+    if (hasA(el, 'data-ag-ext-plugin')) return false;
+    if (typeof el.setAttribute !== 'function') return false;
+    el.setAttribute('data-ag-ext-plugin', '1');
+    if (!_prismStampedExt.has(el)) {
+      _prismStampedExt.add(el);
+      _prismStampedCount += 1;
+    }
+    return true;
+  }
+
+  function clearPrismForeignStamp(el) {
+    if (!isEl(el) || !_prismStampedExt.has(el)) return false;
+    _prismStampedExt.delete(el);
+    if (_prismStampedCount > 0) _prismStampedCount -= 1;
+    if (getA(el, 'data-ag-ext-plugin') === '1') {
+      el.removeAttribute?.('data-ag-ext-plugin');
+    }
+    return true;
+  }
+
+  function isPrismForeignStamped(el) {
+    return Boolean(isEl(el) && _prismStampedExt.has(el));
+  }
+
   const hasForeignClass = (el) => {
     const cl = el.classList;
-    if (cl && typeof cl.contains === 'function' && (cl.contains('agy-telemetry-bar') || cl.contains('__gravitybox_hud_host__'))) return true;
-    const cn = typeof el.className === 'string' ? el.className : '';
-    return Boolean(cn && (cn.includes('agy-telemetry-bar') || cn.includes('__gravitybox_hud_host__')) && cn.split(/\s+/).some((c) => FOREIGN_CLASSES.has(c)));
+    if (cl && typeof cl.contains === 'function') {
+      for (let i = 0; i < FOREIGN_CLASS_LIST.length; i++) {
+        if (cl.contains(FOREIGN_CLASS_LIST[i])) return true;
+      }
+    }
+    const rawCls = typeof el.className === 'string' ? el.className : '';
+    if (!rawCls) return false;
+    for (let i = 0; i < FOREIGN_CLASS_LIST.length; i++) {
+      if (!rawCls.includes(FOREIGN_CLASS_LIST[i])) continue;
+      const tokens = rawCls.trim().split(/\s+/);
+      for (let j = 0; j < tokens.length; j++) {
+        if (FOREIGN_CLASSES.has(tokens[j])) return true;
+      }
+      return false;
+    }
+    return false;
   };
+
   const isSelfForeign = (el) => {
     const id = String(el.id || getA(el, 'id') || '');
     if (id && (FOREIGN_IDS.has(id) || id.startsWith('ag-pulse-status-bar-') || id.startsWith('gemini-neko-'))) return true;
     const tid = String(getA(el, 'data-testid') || '');
     if (tid && FOREIGN_TESTIDS.has(tid)) return true;
     if (hasForeignClass(el)) return true;
-    for (let i = 0; i < FOREIGN_ATTRS.length; i++) if (hasA(el, FOREIGN_ATTRS[i])) return true;
+    if (hasA(el, 'data-ag-ext-plugin') && !_prismStampedExt.has(el)) return true;
+    for (let i = 0; i < AUTHENTIC_FOREIGN_ATTRS.length; i++) {
+      if (hasA(el, AUTHENTIC_FOREIGN_ATTRS[i])) return true;
+    }
     return false;
   };
 
   function isForeignPluginNode(rawEl) {
     const el = normEl(rawEl);
-    if (!isEl(el) || isPrismOwn(el)) return false;
-    const id = String(el.id || getA(el, 'id') || ''), tid = String(getA(el, 'data-testid') || '');
-    const p = parentOf(el), cls = typeof el.className === 'string' ? el.className : '';
-    const hit = _foreignCache.get(el);
-    if (hit && hit.id === id && hit.tid === tid && hit.p === p && hit.cls === cls && (hit.v || (!hasA(el, 'data-ag-ext-plugin') && !hasA(el, 'data-ag-icon-fallback')))) return hit.v;
+    if (!isEl(el)) return false;
+    if (isPrismOwn(el)) {
+      if (_prismStampedExt.has(el)) clearPrismForeignStamp(el);
+      return false;
+    }
+    const bus = getActiveDomBus();
+    const canUseCache = Boolean(bus && isDomBusCacheTrusted(bus) && el.isConnected !== false);
+    if (canUseCache) {
+      bus.drainPendingForeignEpoch?.();
+      const hit = _foreignCache.get(el);
+      if (hit && hit.ep === _cacheEpoch) return hit.v;
+    }
     let res = false;
     for (let cur = el, d = 0; cur && d < 16; d++) {
       const tag = String(cur.tagName || '').toUpperCase();
@@ -74,22 +159,40 @@
       if (isSelfForeign(cur)) { res = true; break; }
       cur = parentOf(cur);
     }
-    try { _foreignCache.set(el, { v: res, id, tid, p, cls }); } catch {}
+    if (!res && _prismStampedExt.has(el)) {
+      clearPrismForeignStamp(el);
+    }
+    if (canUseCache) {
+      try { _foreignCache.set(el, { ep: _cacheEpoch, v: res }); } catch {}
+    }
     return res;
   }
 
   const EXT_SUB_SEL = '[role="menu"],div[role="dialog"],.ces-ag-effort-row,.agy-overlay,.surface-glass,[data-testid="context-menu-popup"],[data-testid="context-menu-submenu-popup"]';
   const markExtSub = (el) => {
-    if (getA(el, 'data-ag-ext-plugin') !== '1') el.setAttribute?.('data-ag-ext-plugin', '1');
+    markPrismForeignStamp(el);
     if (el.querySelectorAll && (el.firstElementChild || el.children?.length)) {
       const subs = el.querySelectorAll(EXT_SUB_SEL) || [];
-      for (let i = 0; i < subs.length; i++) if (getA(subs[i], 'data-ag-ext-plugin') !== '1') subs[i].setAttribute?.('data-ag-ext-plugin', '1');
+      for (let i = 0; i < subs.length; i++) markPrismForeignStamp(subs[i]);
+    }
+  };
+  const clearStalePrismStampsInSubtree = (rootEl) => {
+    if (_prismStampedCount <= 0 || !isEl(rootEl) || !rootEl.querySelectorAll || !(rootEl.firstElementChild || rootEl.children?.length)) return;
+    const tag = String(rootEl.tagName || '').toUpperCase();
+    if (tag === 'HTML' || tag === 'BODY') return;
+    const stamped = rootEl.querySelectorAll('[data-ag-ext-plugin="1"]') || [];
+    for (let i = 0; i < stamped.length; i++) {
+      if (_prismStampedExt.has(stamped[i])) isForeignPluginNode(stamped[i]);
     }
   };
   function stampForeignMutation(m) {
     if (!m) return;
-    if (isEl(m.target) && isForeignPluginNode(m.target) && getA(m.target, 'data-ag-ext-plugin') !== '1') {
-      m.target.setAttribute?.('data-ag-ext-plugin', '1');
+    if (isEl(m.target)) {
+      if (isForeignPluginNode(m.target)) {
+        markPrismForeignStamp(m.target);
+      } else if (_prismStampedCount > 0 && m.type !== 'childList') {
+        clearStalePrismStampsInSubtree(m.target);
+      }
     }
     const aN = m.addedNodes;
     if (!aN || !aN.length) return;
@@ -98,9 +201,12 @@
       const nd = aN[j];
       if (!isEl(nd)) continue;
       if (isForeignPluginNode(nd)) markExtSub(nd);
-      else if (canWalk && nd.querySelectorAll && (nd.firstElementChild || nd.children?.length)) {
-        const hits = nd.querySelectorAll(FOREIGN_NODE_SEL) || [];
-        for (let k = 0; k < hits.length; k++) if (isForeignPluginNode(hits[k])) markExtSub(hits[k]);
+      else {
+        if (_prismStampedCount > 0) clearStalePrismStampsInSubtree(nd);
+        if (canWalk && nd.querySelectorAll && (nd.firstElementChild || nd.children?.length)) {
+          const hits = nd.querySelectorAll(FOREIGN_NODE_SEL) || [];
+          for (let k = 0; k < hits.length; k++) if (isForeignPluginNode(hits[k])) markExtSub(hits[k]);
+        }
       }
     }
   }
@@ -279,7 +385,14 @@
 
   return {
     FOREIGN_NODE_SEL,
+    AUTHENTIC_FOREIGN_ATTRS,
+    FOREIGN_OBSERVE_ATTRS,
     markNoTranslate,
+    markPrismForeignStamp,
+    clearPrismForeignStamp,
+    isPrismForeignStamped,
+    invalidateForeignCache,
+    getCacheEpoch,
     isForeignPluginNode,
     isForeignMutation,
     stampForeignMutation,

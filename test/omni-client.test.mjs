@@ -2953,18 +2953,48 @@ test('revealInFolder retires host revealInFilePicker bomb, distinguishes REMOTE_
     const toast2 = document.querySelector('[data-omni-toast="1"]');
     assert.ok(toast2 && /not found/i.test(toast2.textContent), `expected en not-found toast, got: ${toast2?.textContent}`);
 
-    // 3) All 8 non-CJK locales emit zero CJK characters for both toast keys
+    // 2b) Issue #613: Security-blocked codes (BLOCKED_SENSITIVE / BLOCKED_UNC / SYMLINK_BLOCKED / blocked:true)
+    //     must display security-policy toast instead of misleading NOT_FOUND, with 0 revealInFilePicker calls
+    document.documentElement.setAttribute('data-ag-cs-lang', 'zh-CN');
+    for (const blockedReply of [
+      { ok: false, code: 'BLOCKED_SENSITIVE', error: 'Access to sensitive path blocked' },
+      { ok: false, code: 'BLOCKED_UNC', error: 'Blocked remote UNC path' },
+      { ok: false, code: 'SYMLINK_BLOCKED', error: 'Access to symbolic link blocked' },
+      { ok: false, blocked: true, error: 'Blocked by policy' },
+    ]) {
+      nextReply = blockedReply;
+      const rBlocked = await client.revealInFolder('C:\\Users\\Alice\\.gemini\\config.json');
+      assert.equal(rBlocked, false);
+      assert.equal(revealedFiles.length, 0, 'Security-blocked reveal must NEVER fallback to host revealInFilePicker');
+      const toastBlocked = document.querySelector('[data-omni-toast="1"]')?.textContent || '';
+      assert.ok(toastBlocked.includes('安全策略'), `expected zh-CN security-blocked toast for ${JSON.stringify(blockedReply)}, got: ${toastBlocked}`);
+      assert.equal(toastBlocked.includes('找不到'), false, `security-blocked toast must NOT misreport not-found: ${toastBlocked}`);
+    }
+
+    // 3) All 12 locales emit distinct toast copy & all 9 non-CJK locales emit zero CJK characters for remote/blocked/not-found
     const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-    for (const loc of ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+    const NON_CJK = new Set(['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']);
+    for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR', 'ru']) {
       document.documentElement.setAttribute('data-ag-cs-lang', loc);
       nextReply = { ok: false, code: 'REMOTE_PATH' };
       await client.revealInFolder('/home/u/a.ts');
       const tRemote = document.querySelector('[data-omni-toast="1"]')?.textContent || '';
-      assert.ok(tRemote.length > 0 && !CJK_RE.test(tRemote), `${loc} remote toast leaked CJK or empty: ${tRemote}`);
+      assert.ok(tRemote.length > 0, `${loc} remote toast empty`);
+      nextReply = { ok: false, code: 'BLOCKED_SENSITIVE' };
+      await client.revealInFolder('C:\\Users\\Alice\\.gemini\\config.json');
+      const tBlocked = document.querySelector('[data-omni-toast="1"]')?.textContent || '';
+      assert.ok(tBlocked.length > 0, `${loc} blocked toast empty`);
       nextReply = { ok: false, code: 'NOT_FOUND' };
       await client.revealInFolder('C:\\missing.txt');
       const tMissing = document.querySelector('[data-omni-toast="1"]')?.textContent || '';
-      assert.ok(tMissing.length > 0 && !CJK_RE.test(tMissing), `${loc} not-found toast leaked CJK or empty: ${tMissing}`);
+      assert.ok(tMissing.length > 0, `${loc} not-found toast empty`);
+      assert.notEqual(tBlocked, tMissing, `${loc} blocked toast must be distinct from not-found toast`);
+      assert.notEqual(tBlocked, tRemote, `${loc} blocked toast must be distinct from remote toast`);
+      if (NON_CJK.has(loc)) {
+        assert.equal(CJK_RE.test(tRemote), false, `${loc} remote toast leaked CJK: ${tRemote}`);
+        assert.equal(CJK_RE.test(tBlocked), false, `${loc} blocked toast leaked CJK: ${tBlocked}`);
+        assert.equal(CJK_RE.test(tMissing), false, `${loc} not-found toast leaked CJK: ${tMissing}`);
+      }
     }
   } finally {
     client.destroy();
@@ -2988,5 +3018,64 @@ test('revealInFolder retires host revealInFilePicker bomb, distinguishes REMOTE_
     assert.equal(envOff.revealedFiles[0], 'file:///D:/Work/demo/README.md');
   } finally {
     clientOff.destroy();
+  }
+});
+
+test('discoverWorkspaceRoot refreshes workspaceRoot across in-place workspace switches and preserves last known root during transient unmounts', async () => {
+  const { window, document } = createFakeDomEnvironment();
+  const composerA = document.createElement('div');
+  composerA.setAttribute('data-testid', 'agent-input-box');
+  composerA.__reactFiber$host = {
+    return: {
+      memoizedProps: {
+        agentScripts: {
+          workspaceScriptsDir: 'file:///C:/Users/alice/.gemini/antigravity/workspace/proj-a/.agents',
+        },
+      },
+    },
+  };
+  document.body.appendChild(composerA);
+
+  const client = omniMod.createOmniClient({ window, document });
+  try {
+    client.sync({ omniModule: 'on' });
+    assert.equal(
+      client.getState().workspaceRoot.replace(/\\/g, '/'),
+      'C:/Users/alice/.gemini/antigravity/workspace/proj-a',
+      'initial workspaceRoot resolves from composer fiber'
+    );
+
+    // Switch conversation to another workspace without changing window.location
+    composerA.__reactFiber$host = {
+      return: {
+        memoizedProps: {
+          agentScripts: {
+            workspaceScriptsDir: 'file:///C:/Users/alice/.gemini/antigravity/workspace/proj-b/.agents',
+          },
+        },
+      },
+    };
+    assert.equal(
+      client.getState().workspaceRoot.replace(/\\/g, '/'),
+      'C:/Users/alice/.gemini/antigravity/workspace/proj-b',
+      'workspaceRoot must update immediately when switching workspaces in the same window'
+    );
+
+    // Transient unmount during navigation preserves last valid workspaceRoot as fallback
+    composerA.remove();
+    assert.equal(
+      client.getState().workspaceRoot.replace(/\\/g, '/'),
+      'C:/Users/alice/.gemini/antigravity/workspace/proj-b',
+      'transient composer unmount falls back to last discovered workspaceRoot'
+    );
+    const a = 'file:///C:/proj-a', b = 'file:///C:/proj-b';
+    const state = { vcsWorkspaceState: { byWorkspaceUri: { [a]: {}, [b]: {} } }, settingsScreen: { selectedWorkspaceUri: b } };
+    document.body.__reactContainer$roots = { memoizedProps: { store: { dispatch() {}, getState: () => state } } };
+    assert.equal(client.getState().workspaceRoot.replace(/\\/g, '/'), 'C:/proj-b');
+    state.settingsScreen.selectedWorkspaceUri = '';
+    assert.equal(client.getState().workspaceRoot, '');
+    assert.equal(await client.openFile('notes.md'), false);
+  } finally {
+    client.destroy();
   }
 });

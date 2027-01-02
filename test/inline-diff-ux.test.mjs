@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
 import { parseInlineUnifiedDiff } from '../src/daemon/inline-diff-filter.mjs';
+import { readCommonCs } from './helpers/read-cs-sources.mjs';
 import { readSafeInlineDiff } from '../src/daemon/inline-diff-service.mjs';
 
 const require = createRequire(import.meta.url);
@@ -709,7 +710,7 @@ test('Inline Diff Ch6 binary toggle: 0 B when off, liveCfg skip guard, configRef
   assert.deepEqual(runRefresh('on'), ['sync']);
 
   // 4) C# and Swift installer parity
-  const csSrc = fs.readFileSync(path.join(ROOT, 'installer', 'common', 'CdpClient.cs'), 'utf8');
+  const csSrc = readCommonCs();
   const swiftSrc = fs.readFileSync(path.join(ROOT, 'installer', 'macos', 'Common', 'CdpClient.swift'), 'utf8');
   assert.ok(csSrc.includes('ShouldEnableInlineDiff') && csSrc.includes('if (!ShouldEnableInlineDiff(cfg)) return "";'));
   assert.ok(swiftSrc.includes('shouldEnableInlineDiff') && swiftSrc.includes('if !shouldEnableInlineDiff(cfg) { return "" }'));

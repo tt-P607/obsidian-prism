@@ -27,7 +27,12 @@ test('R2 hostI18n[ru] & swarmI18n[ru]: full key/pattern parity, 0 CJK, valid reg
   }
   for (let i = 0; i < viHost.patterns.length; i++) {
     const bp = viHost.patterns[i], rp = ruHost.patterns[i];
-    assert.equal(rp.regex, bp.regex);
+    if (i >= 31 && i <= 42) {
+      assert.match(rp.regex, /^\(\?<=\\b\\d\{1,2\}\\s\+\)(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\b$/);
+      assert.equal(CJK_RE.test(rp.regex), false, `CJK 日 lookahead must not remain in ru.json patterns[${i}]`);
+    } else {
+      assert.equal(rp.regex, bp.regex);
+    }
     assert.doesNotThrow(() => new RegExp(rp.regex));
     assert.equal(CJK_RE.test(rp.replacement), false, `CJK leak in host ru.json patterns[${i}]`);
     const bc = (bp.replacement.match(/\$\d+/g) || []).sort().join(',');
@@ -40,7 +45,10 @@ test('R2 hostI18n[ru] & swarmI18n[ru]: full key/pattern parity, 0 CJK, valid reg
   assert.equal(ruSwarm.locale, 'ru');
   assert.deepEqual(Object.keys(ruSwarm.exact), Object.keys(viSwarm.exact));
   assert.equal(ruSwarm.patterns.length, viSwarm.patterns.length);
-  assert.deepEqual(ruSwarm.protectedUiKeys, viSwarm.protectedUiKeys);
+  assert.deepEqual(Object.keys(ruSwarm.protectedUiKeys), Object.keys(viSwarm.protectedUiKeys));
+  for (const [k, v] of Object.entries(ruSwarm.protectedUiKeys)) {
+    assert.equal(CYR_RE.test(v), true, `swarm-ru.json protectedUiKeys[${k}] must be Russian, got: ${v}`);
+  }
   assert.equal(ruSwarm.optionPatterns.length, viSwarm.optionPatterns.length);
   assert.equal(CJK_RE.test(JSON.stringify(ruSwarm)), false);
 
@@ -135,4 +143,45 @@ test('R2 addons (inline-diff, wallpaper, prompt-enhancer, context-guard, prompt-
 
   const sgSvc = await import(pathToFileURL(path.join(ROOT, 'vendor', 'prompt-suggester', 'suggester-service.mjs')).href);
   assert.equal(sgSvc.detectConversationLang([{ role: 'user', text: 'Проверь обработку ошибок в этом модуле' }], 'en'), 'ru');
+});
+
+test('R2 Russian polish regressions: host-i18n dates/plurals, swarm-ru protectedUiKeys, and effort-slider Russian label parsing', () => {
+  const ruHost = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'host-i18n', 'ru.json'), 'utf8'));
+  const engFactory = require(path.join(ROOT, 'vendor', 'host-i18n', 'host-i18n-engine.js'));
+  const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const [, , createHostI18nEngine] = engFactory.createHostI18nEngineMod(globalThis, /[A-Za-z]/, /[\u4e00-\u9fa5]/, hasOwn, (v) => typeof v === 'function');
+  const hostEng = createHostI18nEngine(ruHost, { locale: 'ru' });
+  assert.equal(hostEng.translateUnit('Dec 28'), '28 дек.');
+  assert.equal(hostEng.translateUnit('May 9, 2026'), '9 мая 2026');
+  assert.equal(hostEng.translateUnit('Dec 25 – 28'), '25–28 дек.');
+  assert.equal(hostEng.translateUnit('Dec 25 – Jan 2'), '25 дек. – 2 янв.');
+  assert.equal(hostEng.translateUnit('Dec 28, 3:45 PM'), '28 дек., 3:45 PM');
+  assert.equal(hostEng.translateUnit('1 subagent'), 'Субагентов: 1');
+  assert.equal(hostEng.translateUnit('1 insertion(+)'), 'Добавлений: 1 (+)');
+
+  const ruSwarm = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'host-i18n', 'swarm-ru.json'), 'utf8'));
+  const swarmEng = createHostI18nEngine(ruSwarm, { locale: 'ru' });
+  assert.equal(swarmEng.translateUnit('1 needs you'), 'Ждут вас: 1');
+  assert.equal(swarmEng.translateUnit('1 thread open'), 'Открыто потоков: 1');
+  assert.equal(swarmEng.translateUnit('last seen 5m ago'), '5 мин назад');
+
+  const slider = require(path.join(ROOT, 'vendor', 'effort-slider', 'upstream-client.js'));
+  const ruDoc = { documentElement: { getAttribute: (k) => (k === 'data-ag-cs-lang' ? 'ru' : '') } };
+  const ruModels = [
+    { label: 'Gemini Neon Выключено', modelId: 'gn-off' },
+    { label: 'Gemini Neon Низкий', modelId: 'gn-low' },
+    { label: 'Gemini Neon (Средний)', modelId: 'gn-med' },
+    { label: 'Gemini Neon Высокий', modelId: 'gn-high' },
+    { label: 'Gemini Neon (Сверхвысокий)', modelId: 'gn-xhigh' },
+  ];
+  const idx = slider.normalizeEffortIndex(null, ruModels);
+  const prof = slider.resolveModelEffortProfile({ selectedModel: ruModels[3], modelOptions: ruModels, effortIndex: idx }, null, null, null, ruDoc, {});
+  assert.equal(prof?.baseName, 'Gemini Neon');
+  assert.equal(prof?.currentEffort, 'high');
+  assert.deepEqual(prof?.levels.map((l) => l.effort), ['off', 'low', 'medium', 'high', 'xhigh']);
+  const profShort = slider.resolveModelEffortProfile(
+    { selectedModel: { label: 'Gemini Neon Выс.', modelId: 'gn-high-short' }, modelOptions: ruModels, effortIndex: idx },
+    null, null, null, ruDoc, {}
+  );
+  assert.equal(profShort?.currentEffort, 'high');
 });

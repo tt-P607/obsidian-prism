@@ -1247,7 +1247,7 @@ test('Ch18 Item 1 — Collapsed pinned tabs: all DOM/9-locale patterns, pure vs 
     r.prelude.includes('[data-ag-vtabs-tab="1"][data-ag-vtabs-pinned="1"]') &&
     r.body.includes('linear-gradient(135deg, transparent 50%')
   );
-  assert.ok(pipLightRule && pipLightRule.prelude.includes('.theme-light'), 'Light theme (.theme-light & [data-ag-cs-theme="light"]) must style corner pinned pip');
+  assert.ok(pipLightRule && !pipLightRule.prelude.includes('.theme-light'), 'Light theme ([data-ag-cs-theme="light"] single source) must style corner pinned pip');
 
   const pipMonoRule = themeRules.find((r) =>
     r.prelude.includes('[data-ag-cs-accent="mono"]') &&
@@ -1793,7 +1793,7 @@ test('Ch18 Item 5 — Top-right cluster Plan B (stamp-only sibling, 42px vertica
   assert.ok(layoutRules.some((r) => r.prelude.includes('[data-ag-vtabs-top-cluster="1"]:is(:not([data-ag-vtabs-collapsed="1"]), [data-ag-vtabs-hover-expanded="1"])') && r.body.includes('flex-direction: row !important')));
   assert.ok(layoutRules.some((r) => r.prelude.includes('[data-ag-vtabs-top-cluster="1"] [data-ag-vtabs-top-cluster-row="1"]') && r.body.includes('width: 100% !important')));
   assert.ok(layoutRules.some((r) => r.prelude.includes('[data-ag-vtabs-top-cluster="1"]:not([data-has-browser-hole="true"]):not([data-ag-vtabs-hole="1"])') && r.body.includes('border-left: 1px solid var(--ag-cs-border-1) !important')));
-  assert.ok(themeRules.some((r) => r.prelude.includes('[data-ag-cs-theme="light"]') && r.prelude.includes('[data-ag-vtabs-top-cluster') && r.prelude.includes('.theme-light')));
+  assert.ok(themeRules.some((r) => r.prelude.includes('[data-ag-cs-theme="light"]') && r.prelude.includes('[data-ag-vtabs-top-cluster') && !r.prelude.includes('.theme-light')));
 
   // 3) Live sibling cluster under .agy-inset-shell (0 reparenting!)
   const env = createVtabsTestEnv({ sheetW: 1400, hostW: 560, dockW: 420, lang: 'en' });
@@ -2143,11 +2143,15 @@ test('Ch18 P1-7 — Mouse pointerdown+focusin never locks keyHold, keyboard Tab/
   await sleepMs(260);
   assert.equal(ctl.getState().hoverExpanded, true);
 
+  const waitForCollapse = async (timeoutMs = 1500) => {
+    const deadline = Date.now() + timeoutMs;
+    while (ctl.getState().hoverExpanded && Date.now() < deadline) await sleepMs(25);
+  };
   const { cluster: cluster2 } = buildCluster('2');
   shell.removeChild(cluster1);
   shell.appendChild(cluster2);
   env.flushMutations();
-  await sleepMs(360);
+  await waitForCollapse(1500);
   assert.equal(ctl.getState().hoverExpanded, false, 'Replacing Top Cluster node must clear stale keyHold and collapse rail');
   assert.equal(cluster2.getAttribute('data-ag-vtabs-top-cluster'), '1');
 
@@ -2167,7 +2171,7 @@ test('Ch18 P1-7 — Mouse pointerdown+focusin never locks keyHold, keyboard Tab/
   assert.equal(ctl.getState().hoverExpanded, true);
   shell.removeChild(cluster2);
   env.flushMutations();
-  await sleepMs(340);
+  await waitForCollapse(1500);
   assert.equal(ctl.getState().hoverExpanded, false, 'Removing Top Cluster while hovered must clear clusterInside and collapse');
   assert.equal(host.hasAttribute('data-ag-vtabs-hover-expanded'), false);
 
@@ -2367,16 +2371,16 @@ test('Ch18 B7-10 — Semantic role icons (director/audit/eng/agent), native SVG 
   );
   assert.equal(/M8 2\.2 L13\.4 12\.6 L2\.6 12\.6 Z/.test(domActionsSrc), false, 'warning-triangle director path must be gone');
 
-  // 3d) Light theme perf-mode degradation selector must hang the :is(...) on <html>, never on <body>
+  // 3d) Light theme perf-mode degradation selector uses html[data-ag-cs-theme="light"] single source with 0 body OR tear
   const lightCss = fs.readFileSync(path.join(VENDOR_DIR, 'vtabs-theme-light.css'), 'utf8');
   assert.equal(
-    /> body:is\(\.theme-light, \.light-theme, \.light\):is\(\[data-ag-cs-motion="off"\]/.test(lightCss),
+    /> body:is\(\.theme-light/.test(lightCss),
     false,
-    'light perf-mode selector must not attach :is([data-ag-cs-motion="off"], ...) to body'
+    'vtabs-theme-light.css must use html[data-ag-cs-theme="light"] without > body:is(.theme-light) OR tear'
   );
   assert.ok(
-    /\[data-ag-cs-side-panel-vertical-tabs="on"\]:is\(\[data-ag-cs-motion="off"\], \[data-ag-cs-perf-mode="performance"\], \[data-ag-cs-perf-mode="eco"\]\) > body:is\(\.theme-light, \.light-theme, \.light\) \[data-ag-vtabs-strip="1"\]\[data-ag-vtabs-hover-expanded="1"\]/.test(lightCss),
-    'light perf-mode selector must place :is([data-ag-cs-motion="off"], ...) on html before > body'
+    /\[data-ag-cs-side-panel-vertical-tabs="on"\]\[data-ag-cs-theme="light"\]:is\(\[data-ag-cs-motion="off"\], \[data-ag-cs-perf-mode="performance"\], \[data-ag-cs-perf-mode="eco"\]\) \[data-ag-vtabs-strip="1"\]\[data-ag-vtabs-hover-expanded="1"\]/.test(lightCss),
+    'light perf-mode selector must hang [data-ag-cs-theme="light"]:is(...) directly on html'
   );
 
   // 4) Runtime: role icons replace indistinguishable host double-circle SVGs on subagent tabs
