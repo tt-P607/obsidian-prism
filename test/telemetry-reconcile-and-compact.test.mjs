@@ -10,6 +10,8 @@ import {
   reconcileLocalTranscriptUsage,
   RECONCILE_MAX_TRANSCRIPT_BYTES,
 } from '../src/daemon/telemetry-transcript-reconcile.mjs';
+import { quotaMetrics } from '../vendor/pulse-dashboard/sidecars/panel/metrics.mjs';
+import { fallbackQuotaFromUserStatus } from '../vendor/pulse-dashboard/sidecars/panel/quota-fallback.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -489,4 +491,46 @@ test('composer right-click menu restores direct /compact shortcut and inserts /c
   assert.equal(await convSpec.items[0].run(), true);
   assert.equal(convPicked, 1);
   assert.equal(edConv.value, '[pill:compact] ');
+});
+
+test('quotaMetrics and fallbackQuotaFromUserStatus clamp slight >1.0 remainingFraction overshoot to 1 while rejecting percentages', () => {
+  const now = Date.parse('2027-01-02T01:28:00.000Z');
+  const reset5h = '2027-01-02T02:00:32.000Z';
+  const resetWk = '2027-01-02T21:51:25.000Z';
+
+  const qm = quotaMetrics({
+    groups: [
+      {
+        displayName: 'Gemini',
+        buckets: [
+          { bucketId: 'gemini-5h', window: '5h', remainingFraction: 1.0016121, resetTime: reset5h },
+          { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.9996035, resetTime: resetWk },
+        ],
+      },
+      {
+        displayName: 'BadPercent',
+        buckets: [
+          { bucketId: 'bad-5h', window: '5h', remainingFraction: 85, resetTime: reset5h },
+        ],
+      },
+    ],
+  }, now);
+  assert.equal(qm[0].windows['5h'].remaining, 1, '1.0016121 overshoot must clamp to 1 instead of dropping to null');
+  assert.equal(qm[0].windows.weekly.remaining, 0.9996035);
+  assert.equal(qm[1].windows['5h'].remaining, null, 'out-of-range percentage 85 must still be rejected');
+
+  const fb = fallbackQuotaFromUserStatus({
+    userStatus: {
+      cascadeModelConfigData: {
+        clientModelConfigs: [
+          { label: 'Gemini Neon (High)', modelOrAlias: { model: 'MODEL_PLACEHOLDER_M532' }, quotaInfo: { remainingFraction: 1.0016121, resetTime: reset5h } },
+          { label: 'Bad Model', modelOrAlias: { model: 'MODEL_BAD' }, quotaInfo: { remainingFraction: 100, resetTime: reset5h } },
+        ],
+      },
+    },
+  }, now);
+  const gem = fb.find((g) => g.id === 'gemini');
+  assert.ok(gem, 'fallbackQuotaFromUserStatus must keep Gemini group when remainingFraction slightly exceeds 1.0');
+  assert.equal(gem.windows['5h'].remaining, 1);
+  assert.equal(fb.find((g) => g.id === 'model-bad'), undefined, 'fallback must still reject percentage 100');
 });

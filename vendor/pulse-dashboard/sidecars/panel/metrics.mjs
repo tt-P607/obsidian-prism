@@ -559,7 +559,7 @@ export function quotaMetrics(response, now = Date.now()) {
     // Proto JSON uses a number. Also accept decimal text from legacy adapters,
     // but never turn null, blanks, booleans or arrays into an exhausted quota.
     if(typeof value!=='number'&&!(typeof value==='string'&&/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value)))return null;
-    const result=Number(value);return Number.isFinite(result)&&result>=0&&result<=1?result:null;
+    const result=Number(value);return Number.isFinite(result)&&result>=0&&result<=1.2?Math.min(1,result):null;
   };
   let groups=Array.isArray(root.groups)?root.groups.filter(object):[];
   if(!groups.length&&Array.isArray(root.buckets)){

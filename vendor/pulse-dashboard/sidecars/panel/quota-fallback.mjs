@@ -115,7 +115,8 @@ export function fallbackQuotaFromUserStatus(user, now = Date.now(), knownAnchors
     const rawFrac = qi.remainingFraction ?? qi.remaining?.remainingFraction ?? qi.remaining;
     let fracNum = typeof rawFrac === 'number' || (typeof rawFrac === 'string' && rawFrac.trim() !== '') ? Number(rawFrac) : NaN;
     if (rawFrac == null && Number.isFinite(resetMs) && resetMs > now) fracNum = 0;
-    if (!Number.isFinite(fracNum) || fracNum < 0 || fracNum > 1) continue;
+    if (!Number.isFinite(fracNum) || fracNum < 0 || fracNum > 1.2) continue;
+    if (fracNum > 1) fracNum = 1;
     if (fracNum === 0 && !resetTime && qi.remainingAmount === undefined) continue;
     const label = String(cfg.label || cfg.displayName || cfg.modelId || cfg.modelOrAlias?.model || cfg.model || cfg.id || '').trim();
     const modelId = String(cfg.modelId || cfg.modelOrAlias?.choice?.value || cfg.modelOrAlias?.model || cfg.model || cfg.id || '').trim();
